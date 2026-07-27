@@ -272,6 +272,16 @@ be N dead ends pointing at one blocker.
   for. `nil` is a notice posted before this was recorded and keeps the old
   behaviour; widening it would discard work, narrowing it would disarm the only
   stop control an in-flight wait has.
+- **…and it is recorded on the waiter too.** `tasks.waiting_notice_scope` says
+  which kind of notice speaks for a parked waiter, written by both enqueue doors
+  inside the transaction that creates the row. A waiter commits before its notice
+  does — park first, post second — so "does a per-deferral notice name this task?"
+  answers *no* for the whole of that gap, and a shared notice dismissed inside it
+  cancels an opted-out waiter it never represented, with no notice going up
+  afterwards to show that it happened. Recorded at production time the answer does
+  not depend on which rows have committed yet. `nil` is a waiter parked before the
+  column and is still judged by the surviving notices. An admitted (`running`) row
+  waits for nothing and records nothing.
 - `topic_concurrency_notice_exists?` counts `"topic"` and legacy notices only. A
   per-deferral notice speaks for one waiter, so letting it answer would leave a
   coalescing agent's waiters with no notice whenever an opted-out agent deferred
@@ -279,8 +289,9 @@ be N dead ends pointing at one blocker.
 - **A notice is on screen exactly as long as it represents a queued waiter.**
   What it represents is `Comment#represented_queued_waiters` — the same statement
   its stop button cancels through, so "what this notice is for" has one answer:
-  its own waiter for a `"task"` notice, every unclaimed queued waiter for a
-  shared one, the single newest waiter for a legacy one. Asked per notice, never
+  its own waiter for a `"task"` notice, every queued waiter not independently
+  owned for a shared one (by `tasks.waiting_notice_scope`, or for a legacy row by
+  a surviving per-deferral notice), the single newest waiter for a legacy notice. Asked per notice, never
   per topic: "is anything queued here?" is nobody's question, and a promotion
   that leaves only *claimed* waiters behind reads as "still busy" while the
   shared notice it kept up speaks for none of them — a second "⏳" line whose

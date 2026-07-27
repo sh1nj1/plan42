@@ -694,6 +694,8 @@ module Collavre
         creative_id = @context.dig("creative", "id")
         waiter = nil
 
+        coalescing = policy_resolver.coalesce_pending_tasks_for?(agent)
+
         Task.transaction do
           TopicSlot.lock!(topic_id, creative_id)
           waiter = Task.create!(
@@ -703,9 +705,13 @@ module Collavre
             trigger_event_payload: @context,
             agent: agent,
             topic_id: topic_id,
-            creative_id: creative_id
+            creative_id: creative_id,
+            # Which notice will speak for this waiter, recorded here because the
+            # notice itself commits later — see
+            # Comment#represented_queued_waiters.
+            waiting_notice_scope: coalescing ? Comment::WAITING_NOTICE_TOPIC : Comment::WAITING_NOTICE_TASK
           )
-          TaskCoalescer.coalesce!(waiter) if policy_resolver.coalesce_pending_tasks_for?(agent)
+          TaskCoalescer.coalesce!(waiter) if coalescing
         end
 
         waiter

@@ -489,11 +489,22 @@ module Collavre
         # all once that waiter has been folded away or promoted.
         queued_topic_waiters.select { |task| task.id == waiting_notice_task_id }
       when WAITING_NOTICE_TOPIC
-        # Every queued waiter in the topic except those a surviving per-deferral
-        # notice still speaks for: the shared notice was never their signal, and
-        # their own stop control is still on screen.
+        # Every queued waiter in the topic except those independently owned: an
+        # opted-out waiter's signal is a per-deferral notice, never this one.
+        #
+        # Read off the waiter's own row, because a waiter commits before the
+        # notice that speaks for it — park first, post second, two transactions —
+        # and asking "does a per-deferral notice name this task?" answers *no* for
+        # the whole of that gap. This notice's stop button would then cancel a
+        # waiter it never represented, and no notice would ever go up to show it:
+        # the work is discarded silently. The row says what it was parked as.
+        #
+        # The surviving-notice lookup stays for rows parked before the mode was
+        # recorded, which have nothing else to be judged by.
         claimed = sibling_notice_waiter_ids
-        queued_topic_waiters.reject { |task| claimed.include?(task.id) }
+        queued_topic_waiters.reject do |task|
+          task.waiting_notice_scope == WAITING_NOTICE_TASK || claimed.include?(task.id)
+        end
       else
         # Posted before this was recorded. Nothing on the row says which kind it
         # was, so keep the behaviour those notices were created under rather than

@@ -1025,5 +1025,107 @@ module Collavre
       assert_not_equal "cancelled", waiter.reload.status,
                        "the scheduled turn must be delivered, not silently dropped"
     end
+
+    # A waiter's row commits before the notice that speaks for it: park first,
+    # post second, in two transactions. Deciding what a shared notice represents
+    # by looking for a surviving per-deferral notice therefore reads the opt-out's
+    # waiter as unowned for the length of that gap — and the shared notice's stop
+    # button cancels it, with no notice of its own ever going up to show it
+    # happened. The work is discarded silently.
+    #
+    # Injected at waiting_reason_text, the call each notice door makes after its
+    # waiter has committed and before the notice transaction opens.
+    def opt_out_parked_without_its_notice!(dispatch)
+      OrchestratorPolicy.create!(
+        policy_type: "scheduling", scope_type: "User", scope_id: second_agent.id,
+        config: { "coalesce_pending_tasks" => false }
+      )
+      occupy_slot!
+      AiAgentJob.new.perform(@agent.id, "comment_created", context_for(comment("coalescing")))
+      shared = Comment.find_by(creative_id: @creative.id, topic_id: @topic.id, user_id: nil,
+                               waiting_notice_scope: Comment::WAITING_NOTICE_TOPIC)
+      assert shared, "premise: the coalescing agent's deferral posts a shared notice"
+
+      delete_shared_in_window = lambda do |*_args|
+        # The user dismisses the topic's shared notice in the gap between the
+        # opt-out's row committing and its own notice being created.
+        shared.destroy! if Comment.exists?(shared.id)
+        "another task is running"
+      end
+
+      Orchestration::AgentOrchestrator.stub :waiting_reason_text, delete_shared_in_window do
+        dispatch.call
+      end
+
+      Task.where(agent: second_agent, topic_id: @topic.id).sole
+    end
+
+    test "the late admission door keeps an opt-out waiter whose notice has not committed" do
+      waiter = opt_out_parked_without_its_notice!(lambda do
+        AiAgentJob.new.perform(second_agent.id, "comment_created", context_for(comment("opt-out")))
+      end)
+
+      assert_equal "queued", waiter.reload.status,
+                   "a shared notice never spoke for an opted-out waiter — cancelling it drops the turn"
+    end
+
+    test "the enqueue door keeps an opt-out waiter whose notice has not committed" do
+      waiter = opt_out_parked_without_its_notice!(lambda do
+        orchestrator = Orchestration::AgentOrchestrator.new(
+          event_name: "comment_created", context: context_for(comment("opt-out"))
+        )
+        orchestrator.send(:enqueue_jobs,
+                          [ { agent: second_agent, timing: :deferred, reason: :topic_concurrency } ])
+      end)
+
+      assert_equal "queued", waiter.reload.status,
+                   "the same gap is open on the door that parks and then posts"
+    end
+
+    # …and the shared notice must still cancel the waiters it really does speak
+    # for. "Never cancel a waiter whose notice is missing" would pass both tests
+    # above while disarming the only stop control a coalescing wait ever has.
+    test "the shared notice still cancels a coalescing waiter whose notice is missing" do
+      occupy_slot!
+      first = comment("coalescing first")
+      AiAgentJob.new.perform(@agent.id, "comment_created", context_for(first))
+      shared = Comment.find_by(creative_id: @creative.id, topic_id: @topic.id, user_id: nil,
+                               waiting_notice_scope: Comment::WAITING_NOTICE_TOPIC)
+      assert shared, "premise: a shared notice is up"
+      waiter = Task.where(agent: @agent, topic_id: @topic.id, status: "queued").sole
+
+      shared.destroy!
+
+      assert_equal "cancelled", waiter.reload.status,
+                   "the shared notice is the only stop control this waiter has"
+    end
+
+    # Waiters parked before the mode was recorded have nothing on the row to
+    # read, so they keep the behaviour they were created under: a surviving
+    # per-deferral notice is still what marks one as independently owned.
+    test "a waiter with no recorded mode is still claimed by its own notice" do
+      occupy_slot!
+      shared = Comment.create!(
+        creative: @creative, topic: @topic, content: "#{Comment::WAITING_NOTICE_PREFIX} waiting",
+        skip_default_user: true, topic_concurrency_defer: true,
+        waiting_notice_scope: Comment::WAITING_NOTICE_TOPIC
+      )
+      legacy = Task.create!(
+        name: "Legacy waiter", status: "queued", trigger_event_name: "comment_created",
+        agent: second_agent, topic_id: @topic.id, creative_id: @creative.id,
+        trigger_event_payload: context_for(comment("legacy"))
+      )
+      assert_nil legacy.waiting_notice_scope, "premise: nothing on the row says which kind it was"
+      Comment.create!(
+        creative: @creative, topic: @topic, content: "#{Comment::WAITING_NOTICE_PREFIX} waiting",
+        skip_default_user: true, topic_concurrency_defer: true,
+        waiting_notice_scope: Comment::WAITING_NOTICE_TASK, waiting_notice_task_id: legacy.id
+      )
+
+      shared.destroy!
+
+      assert_equal "queued", legacy.reload.status,
+                   "its own notice is still on screen, so the shared one was never its stop control"
+    end
   end
 end

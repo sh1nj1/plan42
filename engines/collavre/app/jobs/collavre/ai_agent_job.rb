@@ -302,13 +302,34 @@ module Collavre
       Task.transaction do
         Orchestration::TopicSlot.lock!(topic_id, creative_id)
         admitted = Orchestration::TopicSlot.available_for?(agent.id, topic_id, creative_id, context)
-        task = Task.create!(attrs.merge(status: admitted ? "running" : "queued"))
+        task = Task.create!(
+          attrs.merge(
+            status: admitted ? "running" : "queued",
+            # A parked row records which notice will speak for it, here rather
+            # than when that notice commits a transaction later — see
+            # Comment#represented_queued_waiters. An admitted row waits for
+            # nothing and no notice speaks for it.
+            waiting_notice_scope: (waiting_notice_scope_for(agent, context) unless admitted)
+          )
+        )
       end
 
       return task if admitted
 
       park_deferred_waiter(task, agent, event_name, context, topic_id, creative_id)
       nil
+    end
+
+    # Which kind of "⏳" notice will speak for a waiter parked here. The same
+    # predicate post_topic_concurrency_notice uses to decide what to post, asked
+    # one transaction earlier so a shared notice deleted in between cannot mistake
+    # an opted-out waiter for one of its own.
+    def waiting_notice_scope_for(agent, context)
+      if Orchestration::PolicyResolver.new(context || {}).coalesce_pending_tasks_for?(agent)
+        Comment::WAITING_NOTICE_TOPIC
+      else
+        Comment::WAITING_NOTICE_TASK
+      end
     end
 
     # Record a created turn for the loop breaker's creative-retry count.
