@@ -38,12 +38,6 @@ en:
         chat:
           title: "Real-time Chat & Topics"
           desc: "Every block has a chat. Organize conversations with topics, move messages between blocks, and keep discussions focused."
-        integrations:
-          title: "Integrations"
-          desc: "GitHub PRs auto-analyzed, Slack messages synced, Google Calendar events linked, MCP tools built-in."
-        progress:
-          title: "Live Progress"
-          desc: "Track completion from leaf to root. Filter by tags, plans, or status. See your project's real health at a glance."
       interface:
         title: "The document is the tree"
         subtitle: "A heading, a paragraph, a code block, a table — each one is a block, carrying its own progress on the right and its own thread inside. You do not fill in a tracker. You write the spec, and the plan is already there."

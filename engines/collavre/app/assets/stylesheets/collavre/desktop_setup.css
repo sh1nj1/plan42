@@ -72,11 +72,6 @@
   margin: 0 0 var(--space-6);
   max-width: 44rem;
 }
-.desktop-setup__cards {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: repeat(3, 1fr);
-}
 .desktop-setup__summary, .desktop-setup__adapter-list article {
   background: var(--surface-secondary);
   border: var(--border-1) solid var(--border-color);
