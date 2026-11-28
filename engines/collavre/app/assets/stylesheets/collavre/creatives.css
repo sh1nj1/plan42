@@ -2042,6 +2042,20 @@ creative-tree-row.is-being-edited .creative-tree {
     }
 }
 
+/* A left swipe opens a document view row (see document_row_swipe.js). Left to
+   the browser, the horizontal drag becomes a pan: the gesture ends in a
+   pointercancel and gives the page no user activation, and Chrome's Back then
+   skips a history entry that was pushed without one, leaving the app instead
+   of returning to this list. Keeping the horizontal axis for the page ends the
+   swipe in a pointerup, which activates. Scrollers inside a row, such as a
+   wide table, still pan sideways. It sits on the block row container because
+   touch-action does not apply to the inline <creative-tree-row> host. */
+@media (max-width: 768px) {
+    .creative-document-view .creative-tree:not(.creative-tree-title) {
+        touch-action: pan-y pinch-zoom;
+    }
+}
+
 /* Follows a left swipe over a document view row on touch: it slides in from
    the right as the finger travels and fills once releasing opens the row. */
 .document-swipe-indicator {

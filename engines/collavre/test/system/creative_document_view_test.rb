@@ -629,6 +629,49 @@ class CreativeDocumentViewTest < ApplicationSystemTestCase
     end
   end
 
+  # Chrome's Back skips a history entry the page pushed without a user
+  # activation. A swipe the browser takes over as a pan ends in pointercancel
+  # and activates nothing; one the page keeps ends in pointerup, which does.
+  test "a left swipe that opens a row ends in a pointerup, so Back returns to the list" do
+    using_session(:touch_swipe) do
+      browser = page.driver.browser
+      browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 420, height: 800, deviceScaleFactor: 1, mobile: true)
+      browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: true)
+      sign_in_via_ui(@user)
+      visit collavre.creative_path(@root, view: "document")
+      assert_selector content_selector(@first)
+      assert_selector "html.creative-alignment-ready"
+
+      row_container = "creative-tree-row[creative-id='#{@first.id}'] > .creative-tree"
+      assert_equal "pan-y pinch-zoom", find(row_container).style("touch-action").fetch("touch-action")
+      assert_equal "auto", find(".creative-tree-title").style("touch-action").fetch("touch-action")
+
+      point = page.evaluate_script(<<~JS, content_selector(@first))
+        (() => {
+          window.swipeEnds = [];
+          for (const type of ['pointerup', 'pointercancel']) {
+            addEventListener(type, () => window.swipeEnds.push(type), true);
+          }
+          const rect = document.querySelector(arguments[0]).getBoundingClientRect();
+          return { x: 320, y: rect.y + rect.height / 2 };
+        })()
+      JS
+      browser.execute_cdp("Input.dispatchTouchEvent", type: "touchStart", touchPoints: [ point ])
+      8.times do
+        point["x"] -= 20
+        browser.execute_cdp("Input.dispatchTouchEvent", type: "touchMove", touchPoints: [ point ])
+      end
+      browser.execute_cdp("Input.dispatchTouchEvent", type: "touchEnd", touchPoints: [])
+
+      assert_selector "creative-tree-row[creative-id='#{@first.id}'] .creative-tree-title"
+      assert_equal [ "pointerup" ], page.evaluate_script("window.swipeEnds")
+
+      page.go_back
+      assert_selector content_selector(@first)
+      assert_selector "creative-tree-row[creative-id='#{@root.id}'] .creative-tree-title"
+    end
+  end
+
   test "the overflow menu drops its edit toggle on a narrow screen, and the tree brings it back" do
     resize_window_to(600, 800)
     visit collavre.creative_path(@root, view: "document")
