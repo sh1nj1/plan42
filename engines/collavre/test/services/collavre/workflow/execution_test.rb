@@ -824,7 +824,7 @@ module Collavre
             assert job.send(:reject_offline_resumption?, stale, @agent)
           end
         end
-        job.send(:reject_assignment_resumption, stale, @agent)
+        job.send(:cancel_resumed_task, stale, @agent)
         assert task.reload.running?
         assert_equal 1, tracker.active_jobs
         assert execution.reload.open?
@@ -836,7 +836,7 @@ module Collavre
         tracker = Orchestration::ResourceTracker.for(@agent)
         tracker.reserve!(task.id)
         @comment.update_columns(private: true)
-        AiAgentJob.new.send(:reject_assignment_resumption, task, @agent)
+        AiAgentJob.new.send(:cancel_resumed_task, task, @agent)
         assert task.reload.cancelled?
         assert_equal "permission_revoked", task.workflow_stop_reason
         assert_equal "permission_revoked", execution.reload.reason
