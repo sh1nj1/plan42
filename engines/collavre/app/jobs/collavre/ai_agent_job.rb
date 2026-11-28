@@ -235,7 +235,8 @@ module Collavre
 
     def cancel_resumed_task(task, agent)
       return Workflow::TaskAdmission.reject_resumption!(task) if task.workflow?
-      task.cancel_if_active!
+      return unless task.cancel_if_active!(statuses: Workflow::TaskAdmission::RESUMPTION_STATUSES)
+
       # Approval-paused work holds its reservation without a worker ensure block.
       Orchestration::ResourceTracker.for(agent).release!(task.id)
       Orchestration::AgentOrchestrator.dequeue_next_for_topic(task.topic_id, task.creative_id)
