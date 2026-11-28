@@ -12,6 +12,7 @@ module Collavre
         @creative = creatives(:tshirt)
         @user = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @agent.update!(searchable: true, routing_expression: "true")
 
         share = CreativeShare.find_or_create_by!(creative: @creative, user: @agent)

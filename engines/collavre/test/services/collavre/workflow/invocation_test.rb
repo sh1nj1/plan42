@@ -15,6 +15,7 @@ module Collavre
         @adapter = ActiveJob::Base.queue_adapter
         ActiveJob::Base.queue_adapter = :test
         @owner, @agent = users(:one), users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @workflow = create_workflow
         @creative = create_workflow_creative(description: "Feed", data: { "context_ids" => [ @workflow.id ] })
         @source_topic = @creative.topics.create!(name: "Feed input", user: @owner)

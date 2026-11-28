@@ -15,6 +15,7 @@ module Collavre
         ActiveJob::Base.queue_adapter = :test
         @owner = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @workflow = create_workflow
         @creative = create_workflow_creative(description: "Execution", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, name: "Workflow execution", user: @owner)
@@ -349,6 +350,7 @@ module Collavre
           replacement_claimed_at = nil
           delayed = ->(*) do
             travel 6.minutes
+            @agent.update!(endpoint_health_checked_at: Time.current)
             Recovery.outbox(Outbox.find(row.id))
             row.reload
             replacement_token = row.claim_token
@@ -1492,6 +1494,7 @@ module Collavre
       def pin_other_agent
         other = users(:channel_bot)
         other.update!(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+        other.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: other, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.find_or_create_by!(creative: @creative, user: other, permission: :feedback)
         @topic.set_primary_agent!(other)

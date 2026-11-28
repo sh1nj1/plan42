@@ -10,6 +10,7 @@ module Collavre
       @creative = creatives(:tshirt)
       @user = users(:one)
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       @topic = @creative.main_topic
       CreativeShare.find_or_create_by!(creative: @creative, user: @agent).update!(permission: :feedback)
       CreativeSharesCache.find_or_create_by!(creative: @creative, user: @agent, permission: :feedback)

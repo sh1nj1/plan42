@@ -15,6 +15,7 @@ module Collavre
           email: "dev-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           llm_model: "gpt-4",
           system_prompt: "You are a developer agent."
         )
@@ -602,6 +603,7 @@ module Collavre
           email: "dev2-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           llm_model: "gpt-4",
           system_prompt: "You are a second developer agent."
         )

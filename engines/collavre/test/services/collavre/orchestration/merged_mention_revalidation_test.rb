@@ -14,11 +14,13 @@ module Collavre
         @user = users(:one)
         @creative = creatives(:tshirt)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @primary = Collavre::User.create!(
           name: "pinned-agent-#{SecureRandom.hex(3)}",
           email: "pinned-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
-          llm_vendor: "openai", llm_model: "gpt-4"
+          llm_vendor: "openai", llm_model: "gpt-4",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current
         )
         @topic = Topic.create!(
           name: "Assignment topic", creative: @creative, user: @user, primary_agent: @primary

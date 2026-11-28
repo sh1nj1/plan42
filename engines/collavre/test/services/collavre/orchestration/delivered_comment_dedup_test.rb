@@ -21,6 +21,7 @@ module Collavre
         @user = users(:one)
         @creative = creatives(:tshirt)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @topic = Topic.create!(name: "Dedup topic", creative: @creative, user: @user)
       end
 
@@ -151,7 +152,7 @@ module Collavre
 
       # Control against trading a duplicate answer for a lost one: a turn that
       # died without delivering leaves its comments answerable. `cancelled` is
-      # reachable — refresh_deferred_context! and revalidate_assignment! both
+      # reachable — refresh_deferred_context! and revalidate_waiting_task! both
       # cancel a claimed waiter outright.
       test "a comment stays answerable when the turn that acquired it died undelivered" do
         b = comment("do X")
@@ -188,7 +189,8 @@ module Collavre
           name: "dedup-other-agent",
           email: "dedup-other-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
-          llm_vendor: "openai", llm_model: "gpt-4", system_prompt: "You are another agent."
+          llm_vendor: "openai", llm_model: "gpt-4", system_prompt: "You are another agent.",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current
         )
         b = comment("do X")
         c = comment("actually do Y")

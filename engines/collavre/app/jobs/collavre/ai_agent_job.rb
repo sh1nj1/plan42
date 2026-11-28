@@ -28,15 +28,6 @@ module Collavre
         agent = task.agent
         return unless admit_keep_resumption(task) { Workflow::TaskAdmission.validate_start!(task) }
 
-        # Guard: same offline-session check as the agent_id branch below.
-        # Queued Claude Channel tasks resumed via Orchestration::AgentOrchestrator
-        # .dequeue_next_for_topic enter this branch as AiAgentJob.perform_later(task).
-        # If AgentChannel#unsubscribed removed the last presence row while the
-        # task was queued (WS drop without DELETE /agent/:id, e.g. SIGKILL or
-        # network blip past the reconnect grace), and another completion later
-        # drains the queue, this task would otherwise be promoted to running →
-        # delegated and broadcast to a clientless agent:user:<id> stream —
-        # held until stuck recovery.
         return if reject_offline_resumption?(task, agent)
 
         # A claimed task holds the topic slot as `pending` from promotion until
@@ -68,7 +59,7 @@ module Collavre
             "[AiAgentJob] Cancelling resumed task #{task.id}: topic #{task.topic_id} " \
             "no longer permits the recorded agent (agent=#{agent.id})"
           )
-          reject_assignment_resumption(task, agent)
+          cancel_resumed_task(task, agent)
           return
         end
 
@@ -211,11 +202,19 @@ module Collavre
       raise error
     end
 
-    # The offline session is expected back (reconnect grace, a restarted
+    # An offline Claude Channel session is expected back (reconnect grace, a restarted
     # client), so the turn is suspended rather than cancelled: the reconnect
     # resumes it as the same row. A session topic's turn waits for that session
     # specifically — another live session of the agent does not answer it.
     def reject_offline_resumption?(task, agent)
+      unless agent.claude_channel_agent?
+        return false if agent.agent_online?
+
+        Rails.logger.info("[AiAgentJob] Cancelling resumed task #{task.id}: agent #{agent.id} is offline")
+        cancel_resumed_task(task, agent)
+        return true
+      end
+
       return false if Orchestration::TaskResumer.claude_channel_reachable?(agent, task)
       Rails.logger.info(
         "[AiAgentJob] Suspending resumed Claude Channel task #{task.id}: " \
@@ -234,7 +233,7 @@ module Collavre
       true
     end
 
-    def reject_assignment_resumption(task, agent)
+    def cancel_resumed_task(task, agent)
       return Workflow::TaskAdmission.reject_resumption!(task) if task.workflow?
       task.cancel_if_active!
       # Approval-paused work holds its reservation without a worker ensure block.

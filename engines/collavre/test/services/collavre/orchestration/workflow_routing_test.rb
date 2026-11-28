@@ -12,12 +12,14 @@ module Collavre
         @user = users(:one)
         @agent = users(:ai_bot)
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
-        @agent.reload.update!(routing_expression: "true")
+        @agent.reload.update!(routing_expression: "true", endpoint_health_status: :online,
+                              endpoint_health_checked_at: Time.current)
         @workflow = create_workflow
         @creative = create_workflow_creative(description: "Routing", data: { "context_ids" => [ @workflow.id ] })
         grant_feedback(@agent)
         @other = User.create!(email: "workflow-agent@example.com", name: "Workflow agent", password: "password",
-                              llm_vendor: "openai", routing_expression: nil)
+                              llm_vendor: "openai", endpoint_health_status: :online,
+                              endpoint_health_checked_at: Time.current)
         grant_feedback(@other)
         @context = { "creative" => { "id" => @creative.id }, "event_name" => "comment_created", "chat" => {} }
         @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
@@ -295,6 +297,14 @@ module Collavre
         assert_equal [ @other ], match
       end
 
+      test "an offline workflow responder does not fall back to an online primary" do
+        agent_rule
+        pin_primary
+        @other.update!(endpoint_health_status: :offline)
+
+        assert_empty match
+      end
+
       test "matched workflow precedes the topic primary agent and retains its snapshot" do
         rule = agent_rule
         pin_primary
@@ -530,6 +540,7 @@ module Collavre
         topic = AiAgent::SessionProvisioner.new(@user).find_or_create_topic(
           @creative, @agent, "workflow-priority-session", "Workflow priority"
         )
+        AgentSubscription.create!(agent: @agent, session_id: topic.session_id, token: SecureRandom.hex(8))
         @context["topic"] = { "id" => topic.id }
       end
 

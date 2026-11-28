@@ -107,6 +107,9 @@ module Collavre
     test "released primary pin allows ambient routing to another chat agent" do
       other = users(:three)
       other.update!(llm_vendor: "google", routing_expression: 'event_name == "comment_created"')
+      [ @chat, other ].each do |agent|
+        agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
+      end
       CreativeShare.create!(creative: @child, user: other, permission: :feedback)
       topic = @child.topics.create!(name: "Pinned", user: @human, primary_agent: @chat)
       context = { "event_name" => "comment_created", "creative" => { "id" => @child.id },

@@ -14,6 +14,7 @@ module Collavre
         @user = users(:one)
         @creative = creatives(:tshirt)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @topic = Topic.create!(name: "Review boundary", creative: @creative, user: @user)
       end
 

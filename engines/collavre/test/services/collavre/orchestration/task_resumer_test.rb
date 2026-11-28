@@ -12,6 +12,7 @@ module Collavre
         ActiveJob::Base.queue_adapter = :test
         @user = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @creative = Creative.create!(description: "Resumable work", user: @user)
         @topic = @creative.topics.create!(name: "Resume topic", user: @user)
         @trigger = comment("Please summarize")
@@ -61,7 +62,10 @@ module Collavre
       end
 
       def waiter_agent
-        users(:two).tap { |agent| agent.update!(llm_vendor: "google", llm_model: "gemini-1.5-flash") }
+        users(:two).tap do |agent|
+          agent.update!(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+          agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
+        end
       end
 
       # --- suspend! -----------------------------------------------------------
@@ -474,6 +478,7 @@ module Collavre
       end
 
       test "agent_available? waits for positive liveness after an offline suspension" do
+        @agent.update!(endpoint_health_status: :unknown)
         offline = task_for(status: "suspended", suspend_reason: "agent_offline")
         restarted = task_for(status: "suspended", suspend_reason: "server_restart", trigger: comment("Restart"))
 
