@@ -2042,6 +2042,35 @@ creative-tree-row.is-being-edited .creative-tree {
     }
 }
 
+/* Follows a left swipe over a document view row on touch: it slides in from
+   the right as the finger travels and fills once releasing opens the row. */
+.document-swipe-indicator {
+    display: flex;
+    position: fixed;
+    z-index: var(--layer-popup);
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-right: 8px;
+    border: var(--border-1) solid var(--border-color);
+    border-radius: 50%;
+    background: var(--surface-section);
+    box-shadow: var(--shadow-2);
+    color: var(--text-muted);
+    opacity: calc(0.35 + 0.65 * var(--swipe-progress, 0));
+    pointer-events: none;
+    transform: translate(calc((1 - var(--swipe-progress, 0)) * 44px), -50%);
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.document-swipe-indicator.is-armed {
+    border-color: var(--color-active);
+    background: var(--color-active);
+    color: var(--text-on-badge);
+    transform: translate(0, -50%) scale(1.12);
+}
+
 .ppt-attachment-preview {
   display: block;
   width: 100%;
