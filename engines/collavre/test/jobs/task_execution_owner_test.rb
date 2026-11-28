@@ -6,6 +6,7 @@ module Collavre
       @previous_adapter = ActiveJob::Base.queue_adapter
       ActiveJob::Base.queue_adapter = :test
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
     end
 
     teardown { ActiveJob::Base.queue_adapter = @previous_adapter }

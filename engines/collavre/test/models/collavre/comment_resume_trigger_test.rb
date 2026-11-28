@@ -7,6 +7,7 @@ module Collavre
     setup do
       @human = users(:one)
       @ai_bot = users(:ai_bot)
+      @ai_bot.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
 
       @parent = Creative.create!(
         description: "Parent with trigger",

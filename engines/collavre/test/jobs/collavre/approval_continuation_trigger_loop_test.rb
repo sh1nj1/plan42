@@ -14,6 +14,7 @@ module Collavre
       @agent = users(:ai_bot)
       gateway = AgentGateway.create!(name: "Test", owner: @user, base_url: "https://gateway.example.com",
                                      admin_key: "test", completion_key: "test", tenant_id: "test")
+      gateway.update!(health_status: :ok, health_checked_at: Time.current)
       @agent.update!(agent_gateway: gateway, llm_vendor: "cli_proxy", llm_model: "codex", created_by_id: @user.id,
                      tools: [ "approval_request" ])
       @creative = Creative.create!(description: "Keep approval", user: @user)

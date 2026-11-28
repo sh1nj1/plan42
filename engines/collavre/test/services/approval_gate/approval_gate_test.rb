@@ -8,6 +8,7 @@ class ApprovalGateTest < ActiveSupport::TestCase
     ActiveJob::Base.queue_adapter = :test
     @user = users(:one)
     @agent = users(:ai_bot)
+    @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
     @creative = creatives(:tshirt)
     @creative.update!(user: @user)
     @task = Collavre::Task.create!(name: "Approval", status: "running", agent: @agent,

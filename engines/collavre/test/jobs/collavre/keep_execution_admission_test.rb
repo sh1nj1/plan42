@@ -7,6 +7,7 @@ module Collavre
     setup do
       @creative = creatives(:tshirt)
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       CreativeShare.find_or_create_by!(creative: @creative, user: @agent).update!(permission: "feedback")
       CreativeSharesCache.find_or_create_by!(creative: @creative, user: @agent, permission: :feedback)
       @topic = @creative.main_topic

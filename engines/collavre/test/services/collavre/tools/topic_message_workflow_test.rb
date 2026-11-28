@@ -130,6 +130,7 @@ module Collavre
       def create_agent(name, routing_expression: nil)
         agent = User.create!(name: name, email: "topic-workflow-#{name}@example.com", password: "password123",
                              llm_vendor: "openai", llm_model: "gpt-4o", creator: @owner, searchable: true,
+                             endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
                              routing_expression: routing_expression)
         CreativeShare.create!(creative: @creative, user: agent, permission: :feedback, shared_by: @owner)
         agent
