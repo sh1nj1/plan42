@@ -8,6 +8,9 @@
 //!   4. Show the app in a native webview at `http://127.0.0.1:<port>`.
 //!   5. Gracefully stop the sidecar (and its process group) on quit.
 
+#[cfg(target_os = "macos")]
+mod updater;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -526,6 +529,9 @@ fn spawn_sidecar(root: &Path, data: &Path, port: u16, secret: &str) -> Child {
         cmd.process_group(0);
     }
 
+    if packaged_resource_dir().is_some() {
+        cmd.env("COLLAVRE_DESKTOP_VERSION", env!("CARGO_PKG_VERSION"));
+    }
     cmd.spawn().expect("spawn rails sidecar")
 }
 
@@ -806,6 +812,10 @@ fn desktop_proxy_complete_setup(
     rails_sidecar: tauri::State<'_, Sidecar>,
     registration_token: String,
 ) -> Result<ProxySetupResult, String> {
+    #[cfg(target_os = "macos")]
+    let _setup = app.state::<updater::InstallState>();
+    #[cfg(target_os = "macos")]
+    let _setup = _setup.begin_proxy_setup()?;
     let server_port = rails_sidecar
         .port
         .lock()
@@ -2225,9 +2235,27 @@ mod tests {
     }
 }
 
+fn shutdown_sidecars(app: &tauri::AppHandle) {
+    if let Some(mut child) = app.state::<Sidecar>().child.lock().unwrap().take() {
+        stop_sidecar(&mut child);
+    }
+    if let Some(mut proxy) = app.state::<ProxySidecar>().0.lock().unwrap().take() {
+        stop_sidecar(&mut proxy.child);
+    }
+    // Clear the pidfile so the next launch doesn't try to reap a pid
+    // that is gone (or, worse, reused by an unrelated process).
+    let _ = fs::remove_file(pidfile_path(&data_dir(app)));
+    let _ = fs::remove_file(proxy_pidfile_path(&data_dir(app)));
+}
+
 pub fn run() {
     let sidecar_secret = generate_sidecar_secret().expect("generate Rails sidecar secret");
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .manage(updater::InstallState::default());
+    builder
         .plugin(tauri_plugin_shell::init())
         .manage(Sidecar {
             child: Mutex::new(None),
@@ -2241,6 +2269,8 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            updater::register(&handle)?;
             let root = app_root(&handle);
             let data = data_dir(&handle);
             std::fs::create_dir_all(&data).ok();
@@ -2344,6 +2374,8 @@ pub fn run() {
                     return;
                 };
                 if healthy {
+                    #[cfg(target_os = "macos")]
+                    updater::start(&handle);
                     let path = if first_run_complete {
                         "/"
                     } else {
@@ -2367,17 +2399,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("build tauri app")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
-                if let Some(mut child) = app.state::<Sidecar>().child.lock().unwrap().take() {
-                    stop_sidecar(&mut child);
+            if let RunEvent::ExitRequested { api: _api, .. } = event {
+                #[cfg(target_os = "macos")]
+                if app.state::<updater::InstallState>().is_installing() {
+                    _api.prevent_exit();
+                    return;
                 }
-                if let Some(mut proxy) = app.state::<ProxySidecar>().0.lock().unwrap().take() {
-                    stop_sidecar(&mut proxy.child);
-                }
-                // Clear the pidfile so the next launch doesn't try to reap a pid
-                // that is gone (or, worse, reused by an unrelated process).
-                let _ = fs::remove_file(pidfile_path(&data_dir(app)));
-                let _ = fs::remove_file(proxy_pidfile_path(&data_dir(app)));
+                shutdown_sidecars(app);
             }
         });
 }

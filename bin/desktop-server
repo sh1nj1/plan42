@@ -120,6 +120,10 @@ echo "[desktop-server] root=$APP_ROOT data=$DATA_DIR ruby=$RUBY_BIN bind=$BIND_H
 DESKTOP_PRIMARY_DB="$DATA_DIR/desktop-primary.sqlite3"
 SEED_MARKER="$DATA_DIR/.seeded"
 
+if [ "$PACKAGED_APP" = true ] && [ -n "${COLLAVRE_DESKTOP_VERSION:-}" ]; then
+  "$RUBY_BIN" "$APP_ROOT/tools/desktop-app/scripts/backup-databases.rb" "$DATA_DIR" "$COLLAVRE_DESKTOP_VERSION"
+fi
+
 # Create the databases on first run (db:create is per-db idempotent).
 [ -f "$DESKTOP_PRIMARY_DB" ] || "$RUBY_BIN" "$APP_ROOT/bin/rails" db:create
 "$RUBY_BIN" "$APP_ROOT/bin/rails" db:migrate
