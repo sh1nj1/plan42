@@ -7,6 +7,7 @@ module Collavre
         @creative = creatives(:tshirt)
         @user = users(:one)
         @topic = @creative.main_topic
+        users(:ai_bot).update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       end
 
       [ [ "", 10, 10 ], [ "--cooldown 0", 10, 0 ], [ "--cooldown 3600", 10, 3600 ],

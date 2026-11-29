@@ -8,6 +8,7 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     @requester = users(:three)
     @gateway = Collavre::AgentGateway.create!(owner: @owner, name: "Inline proxy", base_url: "https://proxy.example.com",
       admin_key: "admin-secret", completion_key: "completion-secret", identity_secret: "c" * 32, workspace_mode: :per_user)
+    @gateway.update!(health_status: :ok, health_checked_at: Time.current)
     @agent = Collavre::User.create!(name: "Inline Agent", email: "inline@ai.local", password: SecureRandom.hex(24),
       system_prompt: "Help", routing_expression: "true", llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", created_by_id: @owner.id, agent_gateway: @gateway)
     Collavre::Contact.ensure(user: @requester, contact_user: @agent)

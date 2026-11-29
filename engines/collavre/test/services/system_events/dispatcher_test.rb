@@ -17,6 +17,7 @@ module SystemEvents
         password: "password",
         llm_vendor: "google",
         llm_model: "gemini-1.5-flash",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         routing_expression: "true",
         searchable: true
       )
@@ -110,6 +111,7 @@ module SystemEvents
         password: "password",
         llm_vendor: "google",
         llm_model: "gemini-1.5-flash",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         searchable: true
       )
       Collavre::CreativeShare.create!(

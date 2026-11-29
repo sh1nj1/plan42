@@ -60,14 +60,13 @@ module Collavre
         unless task.reload.status == "cancelled"
           WaitingNoticeManager.cleanup_waiting_notices_if_drained!(task)
           refresh_deferred_context!(task)
-          revalidate_assignment!(task) unless task.status == "cancelled"
+          revalidate_waiting_task!(task) unless task.status == "cancelled"
         end
 
         if task.status == "cancelled"
           # The anchor was deleted under it, refresh_deferred_context! found
-          # no eligible comment, or revalidate_assignment! found the topic now
-          # assigned to another agent. Either way this waiter is dead — try
-          # the next queued task.
+          # no eligible comment, or revalidate_waiting_task! rejected the assigned
+          # agent. Try the next queued task.
           dequeue_next_for_topic(topic_id, creative_id)
         else
           job = AiAgentJob.perform_later(task)
@@ -440,12 +439,21 @@ module Collavre
       # this agent, the mention outranks the assignment and the task survives.
       # That refresh replaces the whole "chat" hash, dropping the resolved
       # mentioned_user, so rebuild the context to recompute it from the content.
-      def self.revalidate_assignment!(task)
+      def self.revalidate_waiting_task!(task)
         context = task.trigger_event_payload
         return unless context&.key?("topic")
 
         agent = task.agent
         return unless agent
+        # AiAgentJob handles Claude Channel suspension for the specific session.
+        if !agent.claude_channel_agent? && !agent.agent_online?
+          Rails.logger.info("[AgentOrchestrator] Cancelling queued task #{task.id}: agent #{agent.id} is offline")
+          return unless Workflow::FixedAnchor.validate!(task)
+
+          task.cancel_if_active!(statuses: %w[pending])
+          return
+        end
+
         return if Matcher.prepare_waiting_task!(task)
 
         Rails.logger.info(
@@ -455,7 +463,7 @@ module Collavre
         return unless Workflow::FixedAnchor.validate!(task)
         task.update!(status: "cancelled")
       end
-      private_class_method :revalidate_assignment!
+      private_class_method :revalidate_waiting_task!
 
       # `records` carries what the caller has already read (see
       # DispatchRecords.for_comment); without it this dispatch still reads

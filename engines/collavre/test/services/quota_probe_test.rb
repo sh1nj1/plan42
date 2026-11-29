@@ -44,6 +44,7 @@ class QuotaProbeTest < ActiveSupport::TestCase
     end
     travel_to @deadline + 1 do
       assert_equal :unavailable, Collavre::Orchestration::TaskResumer.resume!(@sibling)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       assert_equal :resumed, Collavre::Orchestration::TaskResumer.resume!(@probe)
       assert_equal "pending", @probe.reload.status
       assert_equal "suspended", @sibling.reload.status

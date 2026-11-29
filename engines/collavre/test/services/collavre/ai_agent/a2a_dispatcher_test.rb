@@ -84,6 +84,7 @@ module Collavre
           password: "password123",
           llm_vendor: "google",
           llm_model: "gemini-1.5-flash",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           searchable: true
         )
         share = CreativeShare.find_or_create_by!(creative: @creative, user: agent)

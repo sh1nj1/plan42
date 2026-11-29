@@ -18,6 +18,7 @@ module Collavre
         @creative = creatives(:tshirt)
         @user = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @agent.update!(searchable: true, routing_expression: "true")
 
         share = CreativeShare.find_or_create_by!(creative: @creative, user: @agent)
@@ -41,6 +42,7 @@ module Collavre
             email: "dispatch-session-#{SecureRandom.hex(4)}@agent.test",
             password: "password123",
             llm_vendor: "google", llm_model: "gemini-1.5-flash",
+            endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
             system_prompt: "You are a session agent.", searchable: true,
             routing_expression: "true", agent_conf: "session:\n  enabled: true\n"
           )
@@ -290,6 +292,7 @@ module Collavre
           email: "burst-peer-#{tag}-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai", llm_model: "gpt-4",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           system_prompt: "You are peer #{tag}.", searchable: true, routing_expression: "false"
         )
         share = CreativeShare.find_or_create_by!(creative: @creative, user: agent)

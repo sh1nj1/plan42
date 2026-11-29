@@ -13,6 +13,7 @@ module Collavre
         ActiveJob::Base.queue_adapter = :test
         @owner = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @workflow = create_workflow
         @creative = create_workflow_creative(description: "Selection", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, name: "Selection", user: @owner)
@@ -31,6 +32,7 @@ module Collavre
       test "workflow candidates ignore the topic pin but retain explicit arbitration limits" do
         worker = users(:channel_bot)
         worker.update!(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+        worker.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: worker, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.find_or_create_by!(creative: @creative, user: worker, permission: :feedback)
         @topic.set_primary_agent!(worker)
@@ -160,7 +162,8 @@ module Collavre
 
       test "rejecting a mismatched override preserves the other base responder" do
         worker = User.create!(name: "Workflow worker", email: "selection-worker@example.com", password: "password",
-          llm_vendor: "google", llm_model: "gemini-1.5-flash")
+          llm_vendor: "google", llm_model: "gemini-1.5-flash",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: worker, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.create!(creative: @creative, user: worker, permission: :feedback)
         base = rule_for("sender.is_ai == true", "agent", [ worker.id, @agent.id ])

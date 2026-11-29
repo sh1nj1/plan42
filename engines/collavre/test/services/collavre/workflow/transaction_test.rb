@@ -118,6 +118,7 @@ module Collavre
 
       test "publisher crash after child commit recovers the handoff before rematching" do
         agent = users(:ai_bot)
+        agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: agent, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.find_or_create_by!(creative: @creative, user: agent, permission: :feedback)
         @rule.update!(data: @rule.data.deep_merge("workflow_rule" => {

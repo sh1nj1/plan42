@@ -11,7 +11,7 @@ module Collavre
         @creative = creatives(:tshirt)
 
         # Default to searchable for most tests (permission tests override this)
-        @ai_agent.update!(searchable: true)
+        @ai_agent.update!(searchable: true, endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
 
         # Grant feedback permission on the creative for AI agent
         # (searchable only affects discoverability, not response permission)
@@ -371,7 +371,8 @@ module Collavre
         expression_agent = User.create!(
           email: "expr-agent@test.com", password: "password", name: "Expr Agent",
           llm_vendor: "gemini", llm_model: "gemini-3-flash-preview",
-          searchable: true, routing_expression: "true"
+          searchable: true, routing_expression: "true",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current
         )
         CreativeShare.create!(creative: @creative, user: expression_agent, permission: "feedback")
         CreativeSharesCache.find_or_create_by!(
@@ -403,6 +404,8 @@ module Collavre
           llm_vendor: "gemini",
           llm_model: "gemini-3-flash-preview",
           searchable: true,
+          endpoint_health_status: :online,
+          endpoint_health_checked_at: Time.current,
           routing_expression: 'event_name == "comment_created"'
         )
         # Give other_agent permission on creative
@@ -545,6 +548,29 @@ module Collavre
         }
 
         assert_equal [ @ai_agent ], Matcher.new(context).match
+      end
+
+      test "offline primary blocks expression fallback but an online mention still wins" do
+        other = build_agent(routing_expression: "true")
+        grant_feedback(other)
+        topic = @creative.topics.create!(name: "Offline primary", user: @user)
+        topic.set_primary_agent!(@ai_agent)
+        @ai_agent.update!(endpoint_health_status: :offline)
+
+        context = { "event_name" => "comment_created", "creative" => { "id" => @creative.id },
+                    "topic" => { "id" => topic.id } }
+        assert_empty Matcher.new(context).match
+
+        context["chat"] = { "mentioned_users" => [ { "id" => @ai_agent.id }, { "id" => other.id } ] }
+        assert_equal [ other ], Matcher.new(context).match
+      end
+
+      test "expired endpoint health excludes an expression responder" do
+        @ai_agent.update!(routing_expression: "true",
+                          endpoint_health_checked_at: (User::ENDPOINT_HEALTH_TTL + 1.second).ago)
+        context = { "event_name" => "comment_created", "creative" => { "id" => @creative.id } }
+
+        assert_empty Matcher.new(context).match
       end
 
       test "capability registration invalidates ordinary pins for routing and waiting assignments" do
@@ -801,6 +827,8 @@ module Collavre
           password: "password",
           llm_vendor: "openai",
           searchable: true,
+          endpoint_health_status: :online,
+          endpoint_health_checked_at: Time.current,
           routing_expression: routing_expression
         )
       end

@@ -44,7 +44,7 @@ module Collavre
         return [] unless rule.responder?
 
         agents = User.where(id: rule.agent_ids).order(:id).select do |agent|
-          agent.ai_user? && has_creative_permission?(agent) && eligible_in_inbox?(agent)
+          agent.ai_user? && routable?(agent)
         end
         if agents.empty?
           Rails.logger.warn("[Matcher] workflow_no_eligible_responder rule_id=#{rule.creative_id}")

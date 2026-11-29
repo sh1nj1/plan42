@@ -14,8 +14,9 @@ module Collavre
     #    primary_agent (see #match_by_primary_agent)
     # 4. Agent defaults: Evaluate routing_expression and live channel presence
     #
-    # Permission checks:
+    # Eligibility checks:
     # - All agents need feedback permission on the creative to respond
+    # - Agents must have current online evidence to be selected
     # - searchable only affects discoverability, not response permission
     #
     class Matcher
@@ -53,7 +54,7 @@ module Collavre
       # primary-agent assignment?", taking a raw trigger payload.
       #
       # Three paths re-ask this question about a waiting task — promotion
-      # (AgentOrchestrator.revalidate_assignment!), the resumed AiAgentJob, and
+      # (AgentOrchestrator.revalidate_waiting_task!), the resumed AiAgentJob, and
       # approval resumption through it — and each one cancels the task on a
       # "no". They must ask the same question, because a direct @mention
       # outranks the assignment and coalescing moves that mention out of the
@@ -188,8 +189,7 @@ module Collavre
         # Block rather than fall through, so it can't become a stray normal reply.
         return [] unless Collavre::AiAgent::ReviewHandler.eligible?(matched_comment, author)
 
-        return [] unless has_creative_permission?(author)
-        return [] unless eligible_in_inbox?(author)
+        return [] unless routable?(author)
 
         [ author ]
       end
@@ -222,7 +222,7 @@ module Collavre
         # Dropping the ineligible ones still leaves this exclusive — an empty
         # result blocks rather than falling through, so an unroutable mention
         # cannot turn into an ambient event answered by someone else entirely.
-        agents.select { |agent| has_creative_permission?(agent) && eligible_in_inbox?(agent) }
+        agents.select { |agent| routable?(agent) }
       end
 
       # The mentioned users, in mention order — empty when nobody was mentioned
@@ -267,8 +267,7 @@ module Collavre
         return nil unless agent
 
         return [] unless agent.ai_user?
-        return [] unless has_creative_permission?(agent)
-        return [] unless eligible_in_inbox?(agent)
+        return [] unless routable?(agent)
 
         [ agent ]
       end
@@ -278,15 +277,12 @@ module Collavre
         # subscription has a live presence row. Its routing_expression remains
         # available for an explicitly configured Liquid rule, but is never used
         # as a session-liveness flag.
-        live_claude_agent_ids = AgentSubscription.live.pluck(:agent_id)
         expression_agents = User.where.not(llm_vendor: nil)
                                 .where.not(routing_expression: [ nil, "" ])
         agents = expression_agents.or(User.where(id: live_claude_agent_ids)).order(:id)
 
         agents.select do |agent|
-          next false unless has_creative_permission?(agent)
-          next false unless eligible_in_inbox?(agent)
-          next false if agent.claude_channel_agent? && !live_claude_agent_ids.include?(agent.id)
+          next false unless routable?(agent)
 
           agent.routing_expression.blank? || evaluate_routing_expression(agent)
         end
@@ -304,6 +300,20 @@ module Collavre
         return true unless agent.claude_channel_agent?
 
         matched_topic&.session_id.present? && matched_topic.primary_agent_id == agent.id
+      end
+
+      def routable?(agent)
+        return false unless has_creative_permission?(agent) && eligible_in_inbox?(agent)
+
+        live_ids = live_claude_agent_ids if agent.claude_channel_agent?
+        return true if agent.agent_online?(live_claude_agent_ids: live_ids)
+
+        Rails.logger.debug { "[Matcher] Skipping offline agent #{agent.id}" }
+        false
+      end
+
+      def live_claude_agent_ids
+        @live_claude_agent_ids ||= AgentSubscription.live.pluck(:agent_id)
       end
 
       def evaluate_routing_expression(agent)

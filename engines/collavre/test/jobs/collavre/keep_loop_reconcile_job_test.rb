@@ -10,6 +10,7 @@ module Collavre
       @creative = creatives(:tshirt)
       @user = users(:one)
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       @topic = @creative.main_topic
       CreativeShare.find_or_create_by!(creative: @creative, user: @agent).update!(permission: :feedback)
       CreativeSharesCache.find_or_create_by!(creative: @creative, user: @agent, permission: :feedback)
@@ -358,6 +359,7 @@ module Collavre
       @turn.update!(content: "@#{@agent.name}: Keep working")
       gateway = AgentGateway.create!(owner: @user, name: "Recovery proxy", base_url: "https://proxy.example.com",
         admin_key: "admin", completion_key: "completion", identity_secret: "x" * 32, workspace_mode: :per_user)
+      gateway.update!(health_status: :ok, health_checked_at: Time.current)
       @agent.update!(llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", created_by_id: @user.id, agent_gateway: gateway)
       workspace = AgentWorkspace.resolve!(agent: @agent, user: @user)
       @task.update_columns(trigger_event_payload: @context.merge("workspace_user_id" => @user.id,

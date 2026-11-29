@@ -3,6 +3,7 @@ require "test_helper"
 module Collavre
   class SolidQueueRetryRecoveryTest < ActiveJob::TestCase
     setup do
+      users(:ai_bot).update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       @job = SolidQueue::Job.enqueue(AiAgentJob.new(users(:ai_bot).id, "comment_created", {}))
       @job.ready_execution.destroy!
       @failure = SolidQueue::FailedExecution.create!(job: @job, exception: RuntimeError.new("interrupted"))

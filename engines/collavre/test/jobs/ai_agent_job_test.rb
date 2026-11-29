@@ -13,6 +13,8 @@ class AiAgentJobTest < ActiveJob::TestCase
       llm_vendor: "google",
       llm_model: "gemini-1.5-flash",
       routing_expression: "true",
+      endpoint_health_status: :online,
+      endpoint_health_checked_at: Time.current,
       searchable: true
     )
 
@@ -54,6 +56,56 @@ class AiAgentJobTest < ActiveJob::TestCase
     reply = @creative.comments.order(:created_at).last
     assert_equal "AI Response", reply.content
     assert_equal @agent.id, reply.user_id
+  end
+
+  test "skips an agent that went offline after dispatch" do
+    @agent.update!(endpoint_health_status: :offline)
+
+    assert_no_difference("Task.count") do
+      AiAgentJob.perform_now(@agent.id, "test_event", @context)
+    end
+  end
+
+  test "cancels a waiting task whose agent went offline" do
+    task = Task.create!(
+      name: "Waiting task",
+      status: "pending",
+      agent: @agent,
+      creative: @creative,
+      trigger_event_name: "test_event",
+      trigger_event_payload: @context
+    )
+    @agent.update!(endpoint_health_status: :offline)
+
+    AiAgentJob.perform_now(task)
+
+    assert_equal "cancelled", task.reload.status
+  end
+
+  test "an offline duplicate resumption leaves a running task and its reservation intact" do
+    task = Task.create!(
+      name: "Approval task",
+      status: "pending_approval",
+      agent: @agent,
+      creative: @creative,
+      trigger_event_name: "test_event",
+      trigger_event_payload: @context
+    )
+    running_task = Task.find(task.id)
+    assert Collavre::Workflow::TaskAdmission.start!(running_task)
+    tracker = Collavre::Orchestration::ResourceTracker.for(@agent)
+    assert tracker.reserve!(task.id)
+    @agent.update!(endpoint_health_status: :offline)
+
+    orchestrator = Collavre::Orchestration::AgentOrchestrator
+    orchestrator.stub :dequeue_next_for_topic, ->(*) { flunk "Duplicate resumption drained the queue" } do
+      AiAgentJob.perform_now(task)
+    end
+
+    assert_equal "running", task.reload.status
+    assert_equal 1, tracker.active_jobs
+  ensure
+    tracker&.release!(task.id)
   end
 
   test "does not overwrite a task cancelled after the service returns" do

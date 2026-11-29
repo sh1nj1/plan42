@@ -27,20 +27,8 @@ module Collavre
       # Create new task
       return :rejected unless Workflow::TaskAdmission.permitted?(context, agent)
 
-      # Guard: skip if the Claude Channel session has unregistered (or its WS
-      # dropped) during the window between Scheduler enqueue and this job
-      # firing. AgentsController#destroy / AgentChannel#unsubscribed remove
-      # the last presence row, so no live presence here means there is no MCP
-      # client to receive the dispatch. Without
-      # this guard, a :delayed (busy / rate-limited) enqueue from
-      # Scheduler#evaluate would materialize a fresh Task, flip it to
-      # "delegated", and broadcast to a clientless agent:user:<id> stream
-      # — holding the topic/agent slot until stuck recovery.
-      if agent.claude_channel_agent? && !agent.claude_channel_online?
-        Rails.logger.info(
-          "[AiAgentJob] Skipping Claude Channel job for agent #{agent.id}: " \
-          "session offline (no live presence, event=#{event_name})"
-        )
+      unless agent.agent_online?
+        Rails.logger.info("[AiAgentJob] Skipping job for offline agent #{agent.id} (event=#{event_name})")
         return :rejected
       end
 
