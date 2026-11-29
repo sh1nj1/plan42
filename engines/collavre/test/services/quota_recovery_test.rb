@@ -28,10 +28,10 @@ class QuotaRecoveryTest < ActiveSupport::TestCase
     end
   end
 
-  test "Claude five-hour limit schedules the suspended task after the reported reset" do
-    travel_to(Time.utc(2026, 11, 19, 18)) do
-      reset = Time.utc(2026, 11, 19, 20, 40)
-      message = "Claude run failed: subtype=success: You've hit your 5-hour limit · resets 5:40am (Asia/Seoul)"
+  test "Claude Fable limit schedules the suspended task after the reported reset" do
+    travel_to(Time.utc(2026, 11, 29)) do
+      reset = Time.utc(2026, 12, 2, 2)
+      message = "Claude run failed: subtype=success: You've hit your Fable limit · resets Dec 2 at 11am (Asia/Seoul). Switch to another model."
       response = Faraday::Response.new(status: 429, body: {
         "error" => { "code" => "rate_limit_exceeded", "message" => message }
       })

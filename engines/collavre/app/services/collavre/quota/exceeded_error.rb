@@ -3,7 +3,7 @@
 module Collavre
   module Quota
     class ExceededError < StandardError
-      CLAUDE_SESSION_LIMIT = /\AClaude run failed: (?:subtype=\w+: )?You['’]ve hit your 5-hour limit · resets\s/i
+      CLAUDE_SESSION_LIMIT = /\AClaude run failed: (?:subtype=\w+: )?You['’]ve hit your (?:5-hour|Fable) limit · resets\s/i
 
       attr_reader :reset_at
 
