@@ -73,6 +73,23 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     end
   end
 
+  test "recognizes the Fable limit with a dated reset and trailing CLI guidance" do
+    travel_to(Time.utc(2026, 11, 29)) do
+      message = "Claude run failed: subtype=success: You've hit your Fable limit · resets " \
+                "Dec 2 at 11am (Asia/Seoul). Switch to another model, or manage usage credits."
+      assert_equal Time.utc(2026, 12, 2, 2), classify(code: "rate_limit_exceeded", message: message).reset_at
+    end
+  end
+
+  test "dated Claude resets cross the year boundary and reject invalid or remote dates" do
+    travel_to(Time.utc(2026, 12, 29)) do
+      assert_equal Time.utc(2027, 1, 2, 2), classify_claude(reset: "Jan 2 at 11am (Asia/Seoul)").reset_at
+      [ "Foo 1", "Feb 30", "Jan 30", "Dec 28" ].each do |date|
+        assert_nil classify_claude(reset: "#{date} at 11am (Asia/Seoul)").reset_at
+      end
+    end
+  end
+
   private
 
   def classify_claude(reset: "5:40am (Asia/Seoul)", headers: {})

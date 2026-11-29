@@ -446,7 +446,8 @@ module Collavre
         agent = task.agent
         return unless agent
         # AiAgentJob handles Claude Channel suspension for the specific session.
-        if !agent.claude_channel_agent? && !agent.agent_online?
+        # Quota-blocked turns reach the execution guard, which suspends them for retry.
+        if !agent.claude_channel_agent? && !Quota::Recovery.window_blocked?(agent) && !agent.agent_online?
           Rails.logger.info("[AgentOrchestrator] Cancelling queued task #{task.id}: agent #{agent.id} is offline")
           return unless Workflow::FixedAnchor.validate!(task)
 

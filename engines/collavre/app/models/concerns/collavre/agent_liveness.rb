@@ -63,6 +63,7 @@ module Collavre
     end
 
     def agent_liveness_status(live_claude_agent_ids: nil)
+      return :offline if Quota::Recovery.window_blocked?(self)
       return :online if claude_channel_online?(live_agent_ids: live_claude_agent_ids)
       return :online if gateway_online? || endpoint_online?
       return :offline if claude_channel_agent? || cli_proxy_agent?

@@ -407,6 +407,29 @@ class UserTest < ActiveSupport::TestCase
                "one logged-out engine must not carry the agents that do not use it"
   end
 
+  test "quota blocks liveness even when the gateway is ready" do
+    owner = users(:one)
+    gateway = Collavre::AgentGateway.create!(
+      owner: owner, name: "Quota proxy", base_url: "https://proxy.example.com",
+      admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32
+    )
+    agent = create_cli_proxy_agent(owner, gateway, "paperclip/claude_local")
+
+    freeze_time do
+      gateway.update_columns(health_status: 1, health_checked_at: Time.current)
+      agent.update_columns(quota_blocked_until: 1.minute.from_now)
+
+      assert_predicate agent, :gateway_online?
+      assert_equal :offline, agent.agent_liveness_status
+
+      travel 1.minute
+      assert_equal :online, agent.agent_liveness_status
+
+      agent.update_columns(quota_retry_exhausted: true, quota_blocked_until: nil)
+      assert_equal :offline, agent.agent_liveness_status
+    end
+  end
+
   test "agents with no liveness evidence are not asserted online" do
     assert_not users(:ai_bot).agent_online?, "a hosted vendor API publishes nothing either way"
     assert_not users(:one).agent_online?

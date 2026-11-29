@@ -604,6 +604,33 @@ module Collavre
         assert_not_equal "queued", online.reload.status
       end
 
+      test "quota suspension preserves the next waiter and lets another agent take the topic" do
+        previous_adapter = ActiveJob::Base.queue_adapter
+        ActiveJob::Base.queue_adapter = :test
+        topic = @creative.topics.create!(name: "Quota-blocked waiter", user: @user)
+        blocked_agent = build_agent
+        @creative.comments.create!(topic: topic, user: @user, content: "Waiting comment", skip_dispatch: true)
+        running = queued_task_for(blocked_agent, topic)
+        running.update!(status: "running", creative: @creative)
+        waiter = queued_task_for(blocked_agent, topic)
+        successor = queued_task_for(@ai_agent, topic)
+        [ waiter, successor ].each { |task| task.update!(creative: @creative) }
+
+        assert_equal :suspended, Quota::Recovery.suspend!(running, Quota::ExceededError.new)
+        assert_not blocked_agent.reload.agent_online?
+        assert_equal "pending", waiter.reload.status
+
+        AiAgentJob.perform_now(waiter)
+
+        assert_equal "suspended", waiter.reload.status
+        assert_equal "quota", waiter.suspend_reason
+        assert_equal running.reload.resume_not_before, waiter.resume_not_before
+        assert_equal "pending", successor.reload.status
+        assert_equal :not_due, TaskResumer.resume!(waiter)
+      ensure
+        ActiveJob::Base.queue_adapter = previous_adapter
+      end
+
       test "dequeue_next_for_topic keeps a waiter that is the topic's primary agent" do
         topic = Topic.create!(name: "Assigned to the waiter", creative: @creative, user: @user)
         Comment.create!(creative: @creative, user: @user, content: "please help", topic: topic)

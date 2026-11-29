@@ -208,7 +208,7 @@ module Collavre
     # specifically — another live session of the agent does not answer it.
     def reject_offline_resumption?(task, agent)
       unless agent.claude_channel_agent?
-        return false if agent.agent_online?
+        return false if Quota::Recovery.window_blocked?(agent) || agent.agent_online?
 
         Rails.logger.info("[AiAgentJob] Cancelling resumed task #{task.id}: agent #{agent.id} is offline")
         cancel_resumed_task(task, agent)
