@@ -36,11 +36,6 @@
   vertical-align: middle;
 }
 
-.search-popup-trigger-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* The selected surface is drawn by the overlay pseudo-element in gnb.css. */
 .search-popup-trigger.active {
   color: var(--text-primary);
@@ -80,31 +75,6 @@
 .search-popup-dropdown input.search-popup-input::placeholder,
 .modal-dialog input.search-popup-input::placeholder {
   color: var(--text-secondary);
-}
-
-/* ── Keyboard shortcut hint ── */
-.search-popup-shortcut {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: var(--text-00, 11px);
-  color: var(--text-secondary);
-}
-
-.search-popup-shortcut kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 var(--space-1);
-  background: var(--surface-input, var(--color-bg));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-1, 4px);
-  font-size: var(--text-00, 11px);
-  font-family: inherit;
-  color: var(--text-secondary);
-  line-height: 1;
 }
 
 /* ── Filter Sections (search-specific) ── */
@@ -236,10 +206,6 @@
     width: calc(100vw - 2rem);
     top: 10vh;
     border-radius: var(--radius-3, 12px);
-  }
-
-  .search-popup-shortcut {
-    display: none;
   }
 
   .search-popup-footer {

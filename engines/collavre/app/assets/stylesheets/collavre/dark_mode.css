@@ -267,10 +267,6 @@ input[type="datetime-local"]::-webkit-datetime-edit-minute-field {
   background: var(--color-success);
 }
 
-.badge-danger {
-  background: var(--color-danger);
-}
-
 .badge-warning {
   background: var(--color-warning);
 }
@@ -287,12 +283,6 @@ input[type="datetime-local"]::-webkit-datetime-edit-minute-field {
   background: var(--surface-secondary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-}
-
-.chip-active {
-  background: var(--color-brand);
-  color: var(--text-on-badge);
-  border-color: var(--color-brand);
 }
 
 /* --- Inline utility --- */

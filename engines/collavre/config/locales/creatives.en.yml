@@ -14,7 +14,6 @@ en:
         collapse_chat: Collapse chat
         expand_chat: Expand chat
       index:
-        up: Up
         new_creative: Add
         new_creative_shortcut: Add (Enter)
         new_sub_creative: New sub-creative
@@ -33,7 +32,6 @@ en:
         cron_count:
           one: "%{count} scheduled job"
           other: "%{count} scheduled jobs"
-        cron_schedule: "%{schedule} · next %{next_run}"
         delete_only_this: Delete only this Creative
         delete_with_children: Delete this Creative and all its children
         are_you_sure: Are you sure?
@@ -57,9 +55,6 @@ en:
         root_breadcrumb: Top
         slide_view: Slide View
         document_view: Document view
-        recalculate_progress: Recalculate Progress
-        recalculate_all_parent_progress: Recalculate all parent progress?
-        no_creatives: No creatives found.
         no_sub_creatives: No sub-creatives found.
         no_search_results: No creatives match your search.
         load_error: Could not load the creative tree.
@@ -104,7 +99,6 @@ en:
         unknown_user: Unknown user
         public_share: Public Share
         user_email: User Email
-        permission: Permission
         permission_read: Read
         permission_write: Write
         permission_feedback: Feedback
@@ -113,40 +107,8 @@ en:
         share: Share
         invite: Invite
         invite_link: Invite Link
-        invite_link_copied: Invite link copied.
         invite_link_copied_permission: Invite link copied with %{permission} permission.
         invite_link_no_access: Cannot create invitation for No access permission.
-        integrations: Integrations
-        github_integration_title: Configure Github integration
-        github_integration_connect: Sign in with your Github account to start linking.
-        github_login_button: Sign in with Github
-        github_integration_choose_org: Select the organization that owns the repositories.
-        github_integration_choose_repo: Select repositories to link. You can choose
-          multiple.
-        github_integration_summary: 'The following repositories will be linked to
-          this Creative:'
-        github_integration_webhook_instructions: Webhooks are created automatically.
-          Use the details below if you ever need to configure them manually.
-        github_integration_webhook_url_label: Webhook URL
-        github_integration_webhook_secret_label: Webhook secret
-        github_integration_summary_empty: No repositories selected.
-        github_integration_saved: Github integration saved successfully.
-        github_integration_login_required: Sign in with your Github account to start
-          the integration.
-        github_integration_existing_message: You're already connected to the repositories
-          below.
-        github_integration_delete_select_warning: Select at least one repository to
-          remove.
-        github_integration_missing_creative: No Creative selected for integration.
-        github_integration_delete_confirm: Do you want to remove the Github integration?
-        github_integration_delete_success: Github integration removed successfully.
-        github_integration_delete_error: Failed to remove the Github integration.
-        github_integration_delete_button: Remove integration
-        github_integration_existing_intro: Already connected repositories
-        github_integration_prompt_title: Review the Gemini analysis prompt and edit
-          it if needed.
-        github_integration_prompt_help: 'Use the placeholders below to inject runtime
-          details as needed:'
         plan_tags_applied: Plan tags applied to selected creatives.
         plan_tag_failed: Please select a plan and at least one creative.
         plan_tags_removed: Plan tag removed from selected creatives.
@@ -201,8 +163,6 @@ en:
         can_not_share_by_no_access_in_parent: You can not share by no access in parent
           creative.
         cannot_share_private_ai_agent: Only the owner can share this AI Agent.
-      notices:
-        progress_recalculated: All parent progress recalculated.
       errors:
         no_permission: You do not have permission to perform this action.
         metadata_must_be_object: Metadata must be an object.
@@ -221,15 +181,6 @@ en:
       new:
         inline_editor_only_html: Create creatives from the inline editor in the creative
           tree.
-      help:
-        add_child_creative: Add child creative
-      inventory:
-        progress: "%{value} Progress"
-        completed: Completed
-        todo: Todo
-        notify_me: Email me when is progressing.
-        placeholder_email: you@example.com
-        submit: Submit
       slide_view:
         go_to_creative: Go to Creative
     inbox:

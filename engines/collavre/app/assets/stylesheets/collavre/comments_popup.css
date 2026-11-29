@@ -826,16 +826,6 @@ body.chat-fullscreen {
 }
 
 
-
-
-.comment-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5em;
-    min-height: 20px;
-    /* Ensure height is at least the size of the avatar */
-}
-
 .read-receipt-wrapper {
     display: inline-flex;
     align-items: center;
@@ -987,11 +977,6 @@ body.chat-fullscreen {
     color: var(--color-danger);
 }
 
-.comment-status-label.pending-label {
-    background-color: color-mix(in srgb, var(--color-warning) 20%, transparent);
-    color: var(--color-warning);
-}
-
 .comment-action-container {
     position: absolute;
     bottom: 0.2em;
@@ -1000,7 +985,6 @@ body.chat-fullscreen {
     gap: 0.2em;
 }
 
-#move-comments-btn,
 #search-comments-btn,
 #voice-comments-btn,
 #attach-image-btn,
@@ -1026,12 +1010,6 @@ body.chat-fullscreen {
     float: right;
 }
 
-#move-comments-btn[disabled] {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
-
-#move-comments-btn,
 #search-comments-btn,
 #voice-comments-btn,
 #attach-image-btn,

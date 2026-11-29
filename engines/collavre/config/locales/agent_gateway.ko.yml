@@ -75,7 +75,6 @@ ko:
         per_user: 사용자별
         per_user_help: Collavre 사용자마다 Linux 워크스페이스가 분리되며 각자 provider에 로그인해야 합니다.
       agents: AI Agent
-      actions: 작업
       check: 연결 확인
       checking: 확인 중…
       connected: 연결됨

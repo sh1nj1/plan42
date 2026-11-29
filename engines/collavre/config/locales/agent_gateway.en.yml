@@ -75,7 +75,6 @@ en:
         per_user: Per user
         per_user_help: Each Collavre user gets a separate Linux workspace and must connect providers personally.
       agents: AI agents
-      actions: Actions
       check: Check connection
       checking: Checking…
       connected: Connected
