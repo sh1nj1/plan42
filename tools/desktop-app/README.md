@@ -198,15 +198,34 @@ publication fails after the version commit, rerun
 it safely rebases an unpushed release commit onto current `origin/main` before
 rebuilding.
 
-Run it only from a clean, current `main` checkout on an Apple-Silicon Mac:
+Run it from a clean, current `main` checkout on an Apple Silicon Mac with
+Rust 1.90 or later and a current Tauri 2 CLI.
 
 ```bash
 export APPLE_SIGNING_IDENTITY='Developer ID Application: Example, Inc. (TEAMID)'
 export APPLE_ID='releases@example.com'
 export APPLE_APP_SPECIFIC_PASSWORD='xxxx-xxxx-xxxx-xxxx'
 export APPLE_TEAM_ID='TEAMID'
+export COLLAVRE_UPDATER_PUBLIC_KEY="$(cat /path/to/updater.key.pub)"
+export TAURI_SIGNING_PRIVATE_KEY="$(cat /path/to/updater.key)"
+# Supply TAURI_SIGNING_PRIVATE_KEY_PASSWORD through your secret store if set.
 script/release-desktop.sh
 ```
+
+Generate the updater key pair once with
+`cargo tauri signer generate --write-keys /path/to/updater.key`. Keep the
+private key and password in the release secret store and outside the checkout.
+Keep using the same key pair across releases so installed apps can verify new
+archives. This signing key is separate from the Apple Developer ID certificate.
+
+Signed releases upload the notarized app archive, its updater signature, and
+`latest.json` with the DMG assets before publishing the draft. Stable signed
+releases serve the update feed. Install the first updater-enabled DMG manually.
+After that, Collavre checks when the local app is ready and every six hours.
+Accepting the prompt downloads and verifies the archive before stopping the
+local services and restarting. On the first boot of each packaged version,
+SQLite snapshots go to `backups/before-<version>/` in the app data directory
+before migrations run.
 
 For developer-only distribution without an Apple Developer account, explicitly
 select the unsigned mode:
@@ -217,7 +236,8 @@ script/release-desktop.sh --unsigned
 
 The unsigned asset is named
 `Collavre-Desktop_<version>_aarch64-unsigned.dmg`. Its release notes warn that
-macOS Gatekeeper requires an explicit override. On macOS 15 or later, first
+macOS Gatekeeper requires an explicit override. Install unsigned releases from
+the DMG. On macOS 15 or later, first
 attempt to open the app, then go to System Settings > Privacy & Security and
 choose Open Anyway. On earlier macOS versions, right-click the app and choose
 Open. Resume an interrupted unsigned release with

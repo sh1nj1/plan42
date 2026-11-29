@@ -1,0 +1,8 @@
+{
+  "available": "Collavre Desktop {version} is available. The app will restart after the download.",
+  "install": "Update and Restart",
+  "later": "Later",
+  "download_error": "The update could not be downloaded. You can retry when the app next checks.",
+  "install_error": "The update could not be installed. Collavre Desktop will restart.",
+  "installing": "A desktop update is being installed."
+}

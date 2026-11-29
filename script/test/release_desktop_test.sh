@@ -79,6 +79,7 @@ prerequisite_commands="$(
   check_prerequisites
   printf '%s\n' signed-mode
   UNSIGNED_RELEASE=0
+  export COLLAVRE_UPDATER_PUBLIC_KEY=test-public TAURI_SIGNING_PRIVATE_KEY=test-private
   check_prerequisites
 )"
 unsigned_commands="${prerequisite_commands%%signed-mode*}"
@@ -360,6 +361,31 @@ assert_equal "$unsigned_artifact_dir/Collavre-Desktop_2.3.4_aarch64-unsigned.dmg
 (cd "$unsigned_artifact_dir" && shasum -a 256 -c "Collavre-Desktop_2.3.4_aarch64-unsigned.dmg.sha256" >/dev/null)
 ARTIFACT_DIR="$artifact_dir"
 
+updater_target="$fixture_dir/updater-target"
+updater_archive="$updater_target/release/bundle/macos/Collavre Desktop.app.tar.gz"
+mkdir -p "$(dirname "$updater_archive")"
+printf 'archive' > "$updater_archive"
+fixture_minisign_record() {
+  ruby -rbase64 -e '
+    puts Base64.strict_encode64("untrusted comment: fixture\n" + Base64.strict_encode64("Ed" + ARGV.fetch(0)) + "\n")
+  ' "$1"
+}
+export COLLAVRE_UPDATER_PUBLIC_KEY="$(fixture_minisign_record fixture1)"
+fixture_minisign_record fixture2 > "$updater_archive.sig"
+if (prepare_updater_assets 2.3.4 desktop-v2.3.4 "$updater_target") 2>/dev/null; then
+  echo "mismatched updater keys were accepted" >&2
+  exit 1
+fi
+fixture_minisign_record fixture1 > "$updater_archive.sig"
+prepare_updater_assets 2.3.4+build.1 desktop-v2.3.4+build.1 "$updater_target"
+ruby -rjson -e '
+  manifest = JSON.parse(File.read(ARGV.fetch(0)))
+  abort "incorrect version" unless manifest.fetch("version") == "2.3.4+build.1"
+  platform = manifest.fetch("platforms").fetch("darwin-aarch64")
+  abort "incorrect URL" unless platform.fetch("url").end_with?("/desktop-v2.3.4%2Bbuild.1/Collavre-Desktop_aarch64.app.tar.gz")
+  abort "incorrect signature" unless platform.fetch("signature") == File.read(ARGV.fetch(1)).strip
+' "$artifact_dir/latest.json" "$updater_archive.sig"
+
 gh_log="$fixture_dir/gh.log"
 release_assets="$(printf '%s\n' \
   'Collavre-Desktop_2.3.4_aarch64-unsigned.dmg' \
@@ -379,18 +405,24 @@ gh() {
 publish_release "desktop-v2.3.4" "2.3.4" "$artifact_dir/Collavre-Desktop_2.3.4_aarch64.dmg"
 grep -Fqx "release delete-asset desktop-v2.3.4 Collavre-Desktop_2.3.4_aarch64-unsigned.dmg --yes" "$gh_log"
 grep -Fqx "release delete-asset desktop-v2.3.4 Collavre-Desktop_2.3.4_aarch64-unsigned.dmg.sha256 --yes" "$gh_log"
-grep -Fqx "release upload desktop-v2.3.4 $artifact_dir/Collavre-Desktop_2.3.4_aarch64.dmg $artifact_dir/Collavre-Desktop_2.3.4_aarch64.dmg.sha256 --clobber" "$gh_log"
-grep -Fqx "release edit desktop-v2.3.4 --draft=false --title Collavre Desktop 2.3.4 --notes-file $artifact_dir/release-notes.md" "$gh_log"
+grep -Fqx "release upload desktop-v2.3.4 $artifact_dir/Collavre-Desktop_2.3.4_aarch64.dmg $artifact_dir/Collavre-Desktop_2.3.4_aarch64.dmg.sha256 ${UPDATER_ASSETS[*]} --clobber" "$gh_log"
+grep -Fqx "release edit desktop-v2.3.4 --draft=false --title Collavre Desktop 2.3.4 --notes-file $artifact_dir/release-notes.md --latest" "$gh_log"
 
 : > "$gh_log"
 release_assets="$(printf '%s\n' \
   'Collavre-Desktop_2.3.4_aarch64.dmg' \
-  'Collavre-Desktop_2.3.4_aarch64.dmg.sha256')"
+  'Collavre-Desktop_2.3.4_aarch64.dmg.sha256' \
+  "$UPDATER_ASSET_NAME" "$UPDATER_ASSET_NAME.sig" latest.json)"
 UNSIGNED_RELEASE=1
-remove_opposite_mode_assets "desktop-v2.3.4" "2.3.4"
+remove_stale_draft_assets "desktop-v2.3.4" "2.3.4"
 UNSIGNED_RELEASE=0
 grep -Fqx "release delete-asset desktop-v2.3.4 Collavre-Desktop_2.3.4_aarch64.dmg --yes" "$gh_log"
 grep -Fqx "release delete-asset desktop-v2.3.4 Collavre-Desktop_2.3.4_aarch64.dmg.sha256 --yes" "$gh_log"
+for asset in "$UPDATER_ASSET_NAME" "$UPDATER_ASSET_NAME.sig" latest.json; do
+  grep -Fqx "release delete-asset desktop-v2.3.4 $asset --yes" "$gh_log"
+done
+publish_draft_release "desktop-v2.3.4-rc.1" "2.3.4-rc.1"
+grep -Fqx "release edit desktop-v2.3.4-rc.1 --draft=false --title Collavre Desktop 2.3.4-rc.1 --notes-file $artifact_dir/release-notes.md --prerelease --latest=false" "$gh_log"
 
 ci_log="$fixture_dir/ci.log"
 gh() {
