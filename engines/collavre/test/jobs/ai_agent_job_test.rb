@@ -66,6 +66,25 @@ class AiAgentJobTest < ActiveJob::TestCase
     end
   end
 
+  test "a dispatch enqueued before a quota block is suspended for retry" do
+    previous_adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :test
+    deadline = 1.hour.from_now.change(usec: 0)
+    AiAgentJob.perform_later(@agent.id, "test_event", @context)
+    @agent.update!(quota_blocked_until: deadline)
+
+    assert_difference("Task.count") do
+      perform_enqueued_jobs(only: AiAgentJob)
+    end
+
+    task = Task.find_by!(agent: @agent, trigger_event_name: "test_event")
+    assert_equal "suspended", task.status
+    assert_equal "quota", task.suspend_reason
+    assert_equal deadline, task.resume_not_before
+  ensure
+    ActiveJob::Base.queue_adapter = previous_adapter
+  end
+
   test "cancels a waiting task whose agent went offline" do
     task = Task.create!(
       name: "Waiting task",
