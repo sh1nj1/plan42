@@ -1,6 +1,6 @@
 [package]
 name = "collavre-desktop"
-version = "0.1.0"
+version = "0.1.1-dev.1"
 description = "Collavre Desktop — bundled Rails server + SQLite in a native webview"
 authors = ["Collavre"]
 edition = "2021"
