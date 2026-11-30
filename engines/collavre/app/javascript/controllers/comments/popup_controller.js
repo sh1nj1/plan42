@@ -7,12 +7,12 @@ import chatDrafts from '../../lib/chat_drafts'
 import PopupFullscreen from './popup_fullscreen'
 import { openingFocusOptions } from './popup_focus'
 import { scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
+import { resumeResync } from './popup_resume_resync'
 
 const SIZE_STORAGE_KEY = 'commentsPopupSize'
 const CREATIVE_CLICK_EVENT = 'creative-comments-click'
 const CREATIVE_DESTROYED_EVENT = 'creative-destroyed'
 const LONG_PRESS_MS = 500
-const RESUME_RESYNC_DEDUPE_MS = 1000
 
 export default class extends Controller {
   static targets = [
@@ -783,45 +783,20 @@ export default class extends Controller {
   handleOnline() {
     // Coming back online is a real state change: always refetch, even if a
     // focus/visibility resync just ran (that one probably failed offline).
-    this._resyncOnResume({ force: true })
+    resumeResync(this, { force: true })
   }
 
   handleWindowFocus() {
-    this._resyncOnResume()
+    resumeResync(this)
   }
 
   handleVisibilityChange() {
     if (document.hidden) return
-    this._resyncOnResume()
+    resumeResync(this)
     if (this.element.style.display === 'flex') {
       // Re-acquire wake lock — released automatically when tab loses visibility
       this._syncWakeLock()
     }
-  }
-
-  // Returning to the window fires `focus` and `visibilitychange` back to back.
-  // Each used to call loadInitialComments(), so the server rendered the same
-  // comments list twice and the first response was discarded. Coalesce resume
-  // signals that arrive within RESUME_RESYNC_DEDUPE_MS into one reload.
-  _resyncOnResume({ force = false } = {}) {
-    if (this.element.style.display !== 'flex') return
-
-    const now = Date.now()
-    if (!force && this._lastResumeResyncAt !== undefined &&
-        now - this._lastResumeResyncAt < RESUME_RESYNC_DEDUPE_MS) return
-
-    this._lastResumeResyncAt = now
-    const token = (this._resumeResyncToken || 0) + 1
-    this._resumeResyncToken = token
-    const result = this.listController?.loadInitialComments()
-    // Only in-flight or successful reloads suppress the next resume signal.
-    // A failed reload (e.g. transient 5xx while still online, so no `online`
-    // event follows) must let the next focus/visibilitychange retry.
-    Promise.resolve(result).then((ok) => {
-      if (ok === false && this._resumeResyncToken === token) {
-        this._lastResumeResyncAt = undefined
-      }
-    })
   }
 
   // Prevent wheel events on the popup from scrolling the background creative list

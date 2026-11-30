@@ -198,11 +198,8 @@ export default class extends Controller {
     if (this.selection.size > 0) return
 
     const requestVersion = beginCommentsReload(this)
-    const params = {}
     const requestedHighlightId = this.highlightAfterLoad
-    if (requestedHighlightId) {
-      params.around_comment_id = requestedHighlightId
-    }
+    const params = requestedHighlightId ? { around_comment_id: requestedHighlightId } : {}
 
     const requestTopicId = this.currentTopicId || ""
     const requestCreativeId = this.creativeId
