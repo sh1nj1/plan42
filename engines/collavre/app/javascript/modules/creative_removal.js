@@ -25,6 +25,14 @@ export function promotesChildrenToRoot({ isLink, withChildren, parentTree, hasCh
     (hasChildren || !!childrenTree?.querySelector('creative-tree-row'));
 }
 
+// True when nothing survives the removal under the removed creative: a link shell
+// (its displayed children belong to the origin and go with it from this view),
+// a recursive delete, or a creative with no children to promote.
+export function removalRemovesSubtree({ isLink, withChildren, hasChildren, childrenTree }) {
+  return isLink || withChildren ||
+    !(hasChildren || !!childrenTree?.querySelector('creative-tree-row'));
+}
+
 export function shouldRefreshRemovalParent(isLink, withChildren, childrenTree, parentTree) {
   return !isLink && !withChildren && childrenTree && parentTree;
 }

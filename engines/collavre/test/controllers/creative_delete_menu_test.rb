@@ -20,7 +20,10 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
         assert_select "#inline-delete[data-remove-link-label=?][data-remove-link-confirm=?]",
           I18n.t("collavre.creatives.index.remove_link", locale: locale),
           I18n.t("collavre.creatives.index.are_you_sure_remove_link", locale: locale)
-        assert_select "#creative-overflow-menu form[action=?][data-turbo-frame='_top']", creative_path(@creative) do
+        # Deleting renders the parent into the center frame, so the sidebar tree
+        # is not reloaded and only drops the deleted node.
+        assert_select "#creative-overflow-menu form[action=?][data-turbo-frame='creative-workspace-content']" \
+                      "[data-turbo-action='advance'][data-destroyed-creative-id=?]", creative_path(@creative), @creative.id.to_s do
           assert_select "[name='_method'][value='delete']"
           assert_select "[name='delete_with_children'][value='true']"
           assert_select "#delete-current-creative-btn", text: I18n.t("collavre.creatives.index.delete", locale: locale)
@@ -29,6 +32,32 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
           I18n.t("collavre.creatives.index.are_you_sure_delete_with_children", locale: locale)
       end
     end
+  end
+
+  test "menu replaces the whole page outside the workspace" do
+    @user.update!(creative_workspace_enabled: false)
+
+    get creatives_path(id: @creative.id)
+
+    assert_response :success
+    assert_select "#creative-overflow-menu form[action=?][data-turbo-frame='_top']", creative_path(@creative)
+    assert_select "#creative-overflow-menu form[data-destroyed-creative-id]", count: 0
+    assert_select "#creative-overflow-menu form[data-turbo-confirm=?]",
+      I18n.t("collavre.creatives.index.are_you_sure_delete_with_children")
+  end
+
+  test "workspace deletion submitted into the center frame renders the parent there" do
+    delete creative_path(@creative), params: { delete_with_children: true },
+      headers: { "Turbo-Frame" => "creative-workspace-content" }
+
+    assert_redirected_to creatives_path(id: @parent.id)
+    assert_not Creative.exists?(@creative.id)
+    assert_not Creative.exists?(@child.id)
+
+    follow_redirect! headers: { "Turbo-Frame" => "creative-workspace-content" }
+    assert_response :success
+    assert_select "turbo-frame#creative-workspace-content [data-workspace-navigation-state][data-creative-id=?]",
+      @parent.id.to_s
   end
 
   test "menu is hidden at root and for missing or inaccessible creatives" do

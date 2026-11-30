@@ -270,5 +270,18 @@ module Collavre
     def markdown_links_to_html(text, image_refs = {})
       MarkdownConverter.markdown_to_html(text, image_refs)
     end
+
+    # Form data for the overflow menu's "delete this creative" button. In the
+    # workspace the redirect to the parent renders into the center frame, so the
+    # sidebar tree is not reloaded and keeps its scroll position; the sidebar
+    # drops the deleted node itself (workspace_tree_controller#handleSubmitEnd).
+    def delete_current_creative_form_data(creative)
+      confirm_key = creative.origin_id.present? ? "are_you_sure_remove_link" : "are_you_sure_delete_with_children"
+      data = { turbo_confirm: t("collavre.creatives.index.#{confirm_key}") }
+      return data.merge(turbo_frame: "_top") unless creative_workspace?
+
+      data.merge(turbo_frame: "creative-workspace-content", turbo_action: "advance",
+                 destroyed_creative_id: creative.id)
+    end
   end
 end

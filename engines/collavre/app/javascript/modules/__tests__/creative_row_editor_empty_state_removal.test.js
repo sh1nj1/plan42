@@ -390,6 +390,33 @@ describe('empty state after the last creative is removed', () => {
     expect(calls.requestReload).toBe(0)
   })
 
+  // The workspace sidebar drops the node in place only when nothing under it
+  // survives; promoted children still need its refetch.
+  test.each([
+    ['a childless row deleted alone', { button: 'inline-delete' }, true],
+    ['a row deleted with its children', { button: 'inline-delete-with-children', child: true }, true],
+    ['a row deleted with collapsed children', { button: 'inline-delete-with-children', collapsed: true }, true],
+    ['a link shell', { button: 'inline-delete', child: true, link: true }, true],
+    ['a row whose rendered children are promoted', { button: 'inline-delete', child: true }, false],
+    ['a row whose collapsed children are promoted', { button: 'inline-delete', collapsed: true }, false],
+  ])('flags the destruction of %s as removesSubtree=%s', async (_label, setup, expected) => {
+    renderEmptyState()
+    stubTreeController()
+    const { tree, rowComponent } = appendExistingRow(42)
+    if (setup.link) rowComponent.dataset.originId = '100'
+    if (setup.child) appendChildRow(42, 43)
+    if (setup.collapsed) appendCollapsedChildren(42)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+
+    await openEditorOn(tree)
+    document.getElementById(setup.button).click()
+    await flush()
+
+    expect(destroyed).toHaveBeenCalledTimes(1)
+    expect(destroyed.mock.calls[0][0].detail.removesSubtree).toBe(expected)
+  })
+
   test('keeps the editor open on the next row when one remains', async () => {
     renderEmptyState()
     const { tree } = appendExistingRow(42)

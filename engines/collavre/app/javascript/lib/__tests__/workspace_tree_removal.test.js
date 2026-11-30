@@ -1,0 +1,74 @@
+/**
+ * @jest-environment jsdom
+ */
+
+import { jest } from '@jest/globals'
+import { announceFrameDelete, branchSpacer, removeDestroyedSubtrees } from '../workspace_tree_removal'
+
+describe('workspace_tree_removal', () => {
+  const fakeController = () => {
+    const treeTarget = document.createElement('nav')
+    treeTarget.innerHTML = `
+      <ul><li class="creative-workspace-tree-item" data-creative-id="1">
+        <ul><li class="creative-workspace-tree-item" data-creative-id="2"></li></ul>
+      </li></ul>`
+    document.body.replaceChildren(treeTarget)
+    return {
+      treeTarget,
+      nodesData: undefined,
+      expandedCreativeIds: new Set(['1']),
+      committedExpandedCreativeIds: new Set(['1']),
+      pendingDropDestinationIds: new Set(),
+      findNode: () => null,
+      collapseEmptyBranch: jest.fn(),
+      showStatus: jest.fn(),
+      emptyTextValue: 'Empty',
+    }
+  }
+
+  test('builds a hidden branch spacer', () => {
+    const spacer = branchSpacer()
+    expect(spacer.className).toBe('creative-workspace-tree-branch-spacer')
+    expect(spacer.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  test.each([
+    ['no event', undefined],
+    ['another event type', { type: 'workspace-tree:invalidate', detail: { removesSubtree: true } }],
+    ['a delete without the flag', { type: 'creative-destroyed', detail: { creativeIds: ['2'] } }],
+    ['a delete without detail', { type: 'creative-destroyed' }],
+  ])('leaves %s to the refetch', (_label, event) => {
+    expect(removeDestroyedSubtrees(fakeController(), event)).toBe(false)
+  })
+
+  test('prunes nested tree data, leaving leaves without a children list as they are', () => {
+    const controller = fakeController()
+    controller.nodesData = [{ id: 1, children: [{ id: 2 }, { id: 3 }] }]
+    removeDestroyedSubtrees(controller, { type: 'creative-destroyed', detail: { creativeIds: ['2'], removesSubtree: true } })
+    expect(controller.nodesData).toEqual([{ id: 1, children: [{ id: 3 }] }])
+  })
+
+  test('accepts a flagged delete without ids and before any tree data arrived', () => {
+    const controller = fakeController()
+    expect(removeDestroyedSubtrees(controller, { type: 'creative-destroyed', detail: { removesSubtree: true } })).toBe(true)
+    expect(controller.treeTarget.querySelectorAll('.creative-workspace-tree-item')).toHaveLength(2)
+  })
+
+  test('removes a parent together with the child listed after it', () => {
+    const controller = fakeController()
+    removeDestroyedSubtrees(controller, { type: 'creative-destroyed', detail: { creativeIds: ['1', '2'], removesSubtree: true } })
+
+    expect(controller.treeTarget.querySelector('.creative-workspace-tree-item')).toBeNull()
+    expect(controller.nodesData).toEqual([])
+    expect(controller.showStatus).toHaveBeenCalledWith('Empty')
+    expect(controller.collapseEmptyBranch).not.toHaveBeenCalled()
+  })
+
+  test('ignores a submit-end without a target', () => {
+    const listener = jest.fn()
+    document.addEventListener('creative-destroyed', listener)
+    announceFrameDelete({ detail: { success: true } })
+    expect(listener).not.toHaveBeenCalled()
+    document.removeEventListener('creative-destroyed', listener)
+  })
+})
