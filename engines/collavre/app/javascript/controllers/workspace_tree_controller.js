@@ -8,7 +8,7 @@ import {
 // Keep the workspace tree's branch affordance visually aligned with the
 // central creative tree (components/creative_tree_row.js#_toggleIcon).
 import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from '../utils/chevron_icons'
-import { deepestVisiblePathId } from '../lib/workspace_tree_visibility'
+import { collapseRenderedBranches, deepestVisiblePathId } from '../lib/workspace_tree_visibility'
 import { createWorkspaceTreeDragDrop } from '../creatives/drag_drop/workspace_tree_adapter'
 import { branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../lib/workspace_tree_removal'
 
@@ -217,7 +217,7 @@ export default class extends Controller {
       toggle.setAttribute('aria-expanded', String(expanded))
       toggle.setAttribute('aria-label', node.label)
       toggle.innerHTML = expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED
-      toggle.addEventListener('click', () => this.toggleBranch(item, toggle))
+      toggle.addEventListener('click', () => this.toggleBranch(item))
       row.appendChild(toggle)
     } else {
       row.appendChild(branchSpacer())
@@ -250,7 +250,7 @@ export default class extends Controller {
     return item
   }
 
-  async toggleBranch(item, toggle) {
+  async toggleBranch(item) {
     const creativeId = item.dataset.creativeId
     if (!creativeId) return
 
@@ -259,10 +259,7 @@ export default class extends Controller {
       this.expandedCreativeIds.delete(creativeId)
       this.committedExpandedCreativeIds.delete(creativeId)
       this.pendingDropDestinationIds.delete(creativeId)
-      item.querySelector(':scope > .creative-workspace-tree-list')?.remove()
-      item.dataset.expanded = 'false'
-      toggle.setAttribute('aria-expanded', 'false')
-      toggle.innerHTML = CHEVRON_COLLAPSED
+      collapseRenderedBranches(this.treeTarget, creativeId)
       this.setActiveId(deepestVisiblePathId(this.nodesData || [], this.currentPathValue, this.expandedCreativeIds))
       return
     }

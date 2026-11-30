@@ -661,6 +661,32 @@ describe('WorkspaceTreeController', () => {
     expect(panelToggle.closest('section').classList.contains('is-open')).toBe(false)
   })
 
+  test('collapses every occurrence of a branch shared by an original and a link', () => {
+    const leaf = { id: 3, label: 'Leaf', url: '/creatives?id=3' }
+    const branch = { id: 2, label: 'Shared branch', url: '/creatives?id=2', children: [leaf] }
+    const original = { id: 1, label: 'Original', url: '/creatives?id=1', children: [branch] }
+    const link = { id: 4, label: 'Link', url: '/creatives?id=4', children: [branch] }
+    controller.expandedCreativeIds.add('4')
+    controller.render([original, link], { syncChat: false })
+    const occurrences = controller.treeTarget.querySelectorAll('li[data-creative-id="2"]')
+    const toggles = [...occurrences].map((item) => item.querySelector('button'))
+    expect(toggles.map((toggle) => toggle.getAttribute('aria-expanded'))).toEqual(['true', 'true'])
+    fetchMock.mockClear()
+
+    toggles[1].click()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(controller.expandedCreativeIds.has('2')).toBe(false)
+    occurrences.forEach((item) => {
+      expect(item.dataset.expanded).toBe('false')
+      expect(item.querySelector(':scope > ul')).toBeNull()
+    })
+    toggles.forEach((toggle) => {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(toggle.querySelector('svg path').getAttribute('d')).toBe('M9 6L15 12L9 18')
+    })
+  })
+
   test.each([100, 260])('closes an open mobile drawer after a horizontal swipe in either direction (%i)', (endX) => {
     const panelToggle = document.querySelector('[data-workspace-tree-target="panelToggle"]')
     const treeRegion = panelToggle.closest('section')
