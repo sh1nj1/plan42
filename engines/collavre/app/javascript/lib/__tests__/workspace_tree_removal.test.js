@@ -19,7 +19,6 @@ describe('workspace_tree_removal', () => {
       expandedCreativeIds: new Set(['1']),
       committedExpandedCreativeIds: new Set(['1']),
       pendingDropDestinationIds: new Set(),
-      findNode: () => null,
       collapseEmptyBranch: jest.fn(),
       showStatus: jest.fn(),
       emptyTextValue: 'Empty',
@@ -64,12 +63,15 @@ describe('workspace_tree_removal', () => {
     expect(controller.collapseEmptyBranch).not.toHaveBeenCalled()
   })
 
-  test('forgets the expansion of every node under a removed one', () => {
+  test('forgets only the expansion of the listed creatives', () => {
     const controller = fakeController()
+    // '2' is shown under link shell '1' but belongs to the surviving origin.
     controller.expandedCreativeIds.add('2')
-    controller.findNode = () => ({ id: 1, children: [{ id: 2 }] })
+    controller.pendingDropDestinationIds.add('1')
     removeDestroyedSubtrees(controller, { type: 'creative-destroyed', detail: { creativeIds: ['1'], removesSubtree: true } })
-    expect([...controller.expandedCreativeIds]).toEqual([])
+    expect([...controller.expandedCreativeIds]).toEqual(['2'])
+    expect(controller.committedExpandedCreativeIds.size).toBe(0)
+    expect(controller.pendingDropDestinationIds.size).toBe(0)
   })
 
   test('filters destroyed creatives out of a tree payload at any depth', () => {
@@ -79,6 +81,21 @@ describe('workspace_tree_removal', () => {
     expect(withoutDestroyed({ destroyedCreativeIds: new Set() }, tree)).toBe(tree)
     expect(withoutDestroyed({}, tree)).toBe(tree)
     expect(withoutDestroyed({ destroyedCreativeIds: new Set(['1']) }, undefined)).toEqual([])
+  })
+
+  test('asks for a refetch when the delete was too large to list', () => {
+    const frame = document.createElement('turbo-frame')
+    frame.innerHTML = '<template data-destroyed-creative-ids="refresh"></template>'
+    const invalidate = jest.fn()
+    const destroyed = jest.fn()
+    document.addEventListener('workspace-tree:invalidate', invalidate)
+    document.addEventListener('creative-destroyed', destroyed)
+    announceFrameDelete({ target: frame })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(destroyed).not.toHaveBeenCalled()
+    expect(frame.querySelector('template')).toBeNull()
+    document.removeEventListener('workspace-tree:invalidate', invalidate)
+    document.removeEventListener('creative-destroyed', destroyed)
   })
 
   test('ignores a frame load without a target', () => {

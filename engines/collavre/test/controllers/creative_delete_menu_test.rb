@@ -70,7 +70,7 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
 
     delete creative_path(@creative), params: { delete_with_children: true }
 
-    assert_equal [ @creative.id, @child.id, link.id ].sort, flash[:destroyed_creative_ids].sort
+    assert_equal [ @creative.id, @child.id, link.id ].sort, flash[:destroyed_creative_ids].split(",").map(&:to_i).sort
     assert_not Creative.exists?(link.id)
   end
 
@@ -303,5 +303,17 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
     assert_redirected_to creatives_path(id: @parent.id)
     assert_not Creative.exists?(link.id)
     assert Creative.exists?(@creative.id)
+  end
+
+  test "a delete too large for the cookie flash asks the sidebar to refetch" do
+    limit = Collavre::CreativeDestroyable::FLASHED_DESTROYED_IDS_LIMIT
+    (limit + 1).times { |i| Creative.create!(user: @user, parent: @creative, description: "Bulk #{i}") }
+
+    delete creative_path(@creative), params: { delete_with_children: true },
+                                     headers: { "Turbo-Frame" => "creative-workspace-content" }
+
+    assert_equal "refresh", flash[:destroyed_creative_ids]
+    follow_redirect! headers: { "Turbo-Frame" => "creative-workspace-content" }
+    assert_select "template[data-destroyed-creative-ids='refresh']"
   end
 end

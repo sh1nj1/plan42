@@ -22,7 +22,7 @@ export function removeDestroyedSubtrees(controller, event) {
 }
 
 function removeNode(controller, creativeId) {
-  forgetExpandedSubtree(controller, controller.findNode(controller.nodesData || [], creativeId))
+  forgetExpansion(controller, creativeId)
   controller.nodesData = withoutNodes(controller.nodesData || [], new Set([creativeId]))
   ;[...controller.treeTarget.querySelectorAll('.creative-workspace-tree-item[data-creative-id]')]
     .filter((item) => item.dataset.creativeId === creativeId)
@@ -43,14 +43,12 @@ function removeItem(controller, item) {
   }
 }
 
-function forgetExpandedSubtree(controller, node) {
-  if (!node) return
-
-  const id = String(node.id)
+// The event lists every destroyed descendant, so only those ids are forgotten: a
+// link shell's displayed children belong to its origin and stay expanded elsewhere.
+function forgetExpansion(controller, id) {
   controller.expandedCreativeIds.delete(id)
   controller.committedExpandedCreativeIds.delete(id)
   controller.pendingDropDestinationIds.delete(id)
-  ;(Array.isArray(node.children) ? node.children : []).forEach((child) => forgetExpandedSubtree(controller, child))
 }
 
 // A load or hover expansion that was in flight when a delete was handled in
@@ -71,12 +69,17 @@ function withoutNodes(nodes, creativeIds) {
 // The overflow menu's delete submits into the center frame (see
 // CreativesHelper#delete_current_creative_form_data). Only a delete the server
 // confirmed renders the marker (CreativeDestroyable#destroy), listing every
-// creative it removed, links to a deleted origin included.
+// creative it removed, links to a deleted origin included. A delete too large to
+// list in the session flash asks for a refetch instead.
 export function announceFrameDelete(event) {
   const marker = event.target?.querySelector?.('template[data-destroyed-creative-ids]')
   if (!marker) return
 
   marker.remove()
+  if (marker.dataset.destroyedCreativeIds === 'refresh') {
+    document.dispatchEvent(new CustomEvent('workspace-tree:invalidate'))
+    return
+  }
   const creativeIds = marker.dataset.destroyedCreativeIds.split(',').filter(Boolean)
   if (creativeIds.length === 0) return
 

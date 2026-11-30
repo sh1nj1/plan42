@@ -4,6 +4,8 @@ module Collavre
   module CreativeDestroyable
     extend ActiveSupport::Concern
 
+    FLASHED_DESTROYED_IDS_LIMIT = 100
+
     def destroy
       parent = @creative.parent
       unless @creative.destroyable_by?(Current.user)
@@ -17,7 +19,9 @@ module Collavre
       respond_to do |format|
         format.html do
           # Only a confirmed delete reaches the page, so the sidebar never drops a live node.
-          flash[:destroyed_creative_ids] = destroyed_ids
+          # The cookie-backed flash holds 4 KB, so a large delete asks the sidebar to refetch.
+          flash[:destroyed_creative_ids] =
+            destroyed_ids.size > FLASHED_DESTROYED_IDS_LIMIT ? "refresh" : destroyed_ids.join(",")
           redirect_to destroy_redirect_path(parent), status: :see_other
         end
         format.json do

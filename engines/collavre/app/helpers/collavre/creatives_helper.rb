@@ -273,8 +273,8 @@ module Collavre
 
     # Rendered into the workspace frame after a confirmed delete; see workspace_tree_removal.js.
     def destroyed_creatives_marker
-      ids = Array(flash[:destroyed_creative_ids])
-      tag.template(data: { destroyed_creative_ids: ids.join(",") }) if ids.any?
+      ids = flash[:destroyed_creative_ids]
+      tag.template(data: { destroyed_creative_ids: ids }) if ids.present?
     end
 
     # Form data for the overflow menu's "delete this creative" button. In the
