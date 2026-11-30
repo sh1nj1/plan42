@@ -36,6 +36,18 @@ class PlansSystemTest < CollavrePlanSystemTestCase
     assert_no_selector "#plans-list-area", visible: :visible
   end
 
+  test "set plan button opens the set plan modal in select mode" do
+    creative = Creative.create!(user: @user, description: "Plan target parent")
+    Creative.create!(user: @user, parent: creative, description: "Plan target child")
+    visit collavre.creatives_path(id: creative.id)
+    assert_selector "#creatives", text: "Plan target child"
+
+    find("#select-creative-btn", visible: :all).execute_script("this.click()")
+    find("#set-plan-btn", visible: :visible).click
+
+    assert_selector "#set-plan-modal", visible: :visible
+  end
+
   test "user can create a plan and see it on the timeline" do
     Creative.create!(user: @user, description: "Launch Creative")
 

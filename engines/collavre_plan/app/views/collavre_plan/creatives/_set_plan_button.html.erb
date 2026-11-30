@@ -1,1 +1,1 @@
-<button id="set-plan-btn" class="set-plan-btn" style="display:none;" data-creatives--select-mode-target="setPlan" onclick="document.dispatchEvent(new CustomEvent('plan:open-modal'))"><%= t('app.set_plan') %></button>
+<button type="button" id="set-plan-btn" class="set-plan-btn" style="display:none;" data-controller="creatives--set-plan-button" data-action="click->creatives--set-plan-button#open" data-creatives--select-mode-target="setPlan"><%= t('app.set_plan') %></button>
