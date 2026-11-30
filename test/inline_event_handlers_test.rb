@@ -4,7 +4,10 @@ require "test_helper"
 # browser blocks inline event handler attributes (onclick="..." etc.). Wire
 # behaviour through Stimulus data-action instead.
 class InlineEventHandlersTest < ActiveSupport::TestCase
-  INLINE_HANDLER = /<[a-z][^>]*\son[a-z]+\s*=/im
+  # Inside a tag, step over quoted values and ERB tags as whole units so a
+  # ">" inside them (e.g. data-action="click->a#open", <%= a => b %>) does not
+  # end the tag scan early.
+  INLINE_HANDLER = /<[a-z](?:"[^"]*"|'[^']*'|<%.*?%>|[^'"<>])*?\son[a-z]+\s*=/im
 
   test "views do not use inline event handler attributes" do
     views = Dir[Rails.root.join("{app,engines/*/app}/views/**/*.erb")]
@@ -19,6 +22,10 @@ class InlineEventHandlersTest < ActiveSupport::TestCase
     assert_match INLINE_HANDLER, %(<button class="x" onclick="go()">)
     assert_match INLINE_HANDLER, %(<img src="a.png"\n  onerror="x()">)
     assert_no_match INLINE_HANDLER, %(<button data-action="click->a#open">)
+    assert_match INLINE_HANDLER, %(<button data-action="click->a#open" onclick="go()">)
+    assert_match INLINE_HANDLER, %(<button data-action='click->a#open' onclick="go()">)
+    assert_match INLINE_HANDLER, %(<div <%= tag_options(a => b) %> onclick="go()">)
     assert_no_match INLINE_HANDLER, %(<p>Click on=this</p>)
+    assert_no_match INLINE_HANDLER, %(<a title="x > y" data-on="1">on=z</a>)
   end
 end
