@@ -77,7 +77,8 @@ module Collavre
 
         notice_before = @history_notice.message
         @history_notice.omit_entry(message)
-        @messages.insert(index, @history_notice.message) unless notice_before
+        notice = @history_notice.message
+        @messages.insert(index, notice) if notice && !notice_before
       end
 
       def drop_history_notice

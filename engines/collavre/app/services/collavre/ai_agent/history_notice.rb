@@ -42,8 +42,10 @@ module Collavre
         refresh_text
       end
 
+      # An entry this ledger never tracked has no id to count; it is skipped
+      # rather than guessed at.
       def omit_entry(entry)
-        omit(@entry_ids.fetch(entry))
+        omit(@entry_ids[entry])
       end
 
       def omitted_count

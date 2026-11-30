@@ -179,6 +179,17 @@ module Collavre
         assert_includes result.first.dig(:parts, 0, :text), "max_message_id=7"
       end
 
+      test "shedding an entry the notice never tracked adds no count and no empty notice" do
+        limit!(10)
+        notice = HistoryNotice.new(topic_id: nil)
+        messages = [ entry(:chat_history, "untracked" * 5), entry(:trigger, "now") ]
+
+        result = PromptBudget.enforce!(messages, @agent, history_notice: notice)
+
+        assert_equal [ :trigger ], result.map { |m| m[:kind] }
+        assert_equal 0, notice.omitted_count
+      end
+
       test "a notice that still does not fit is dropped whole, never cut" do
         limit!(10)
         notice = HistoryNotice.new(topic_id: nil)
