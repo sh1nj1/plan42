@@ -59,7 +59,7 @@ module Collavre
       log_action("start", { message: "Starting agent execution" })
 
       messages_data = build_messages
-      log_action("prompt_generated", { messages: messages_data[:messages] })
+      log_action("prompt_generated", messages_data.slice(:messages, :history_omitted, :history_truncated))
 
       @creative = find_creative
       rendering_context = prepare_rendering_context
