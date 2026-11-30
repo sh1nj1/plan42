@@ -1600,6 +1600,47 @@ describe('WorkspaceTreeController', () => {
       expect(controller.nodesData).toEqual([])
     })
 
+    // A request that left before the delete answers with the pre-delete tree.
+    const staleTree = { creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1',
+      children: [{ id: 2, label: 'Gone', url: '/creatives?id=2', children: [] }] }] }
+    const holdNextTreeResponse = () => {
+      let answer
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => {
+        answer = () => resolve({ ok: true, headers: new Headers(), json: async () => staleTree })
+      }))
+      return () => answer()
+    }
+
+    test('keeps the node gone when a load in flight answers after the delete', async () => {
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.load({ showLoading: false })
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')).not.toBeNull()
+    })
+
+    test('keeps the node gone when a hover expansion in flight answers after the delete', async () => {
+      const item = controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')
+      item.querySelector(':scope > .creative-workspace-tree-list').remove()
+      item.dataset.expanded = 'false'
+      controller.expandedCreativeIds.delete('1')
+      controller.committedExpandedCreativeIds.delete('1')
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.expandBranchForDrag('1')
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+    })
+
     test('ignores creatives that are not in the tree', async () => {
       fetchMock.mockClear()
 

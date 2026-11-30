@@ -23,7 +23,7 @@ export function removeDestroyedSubtrees(controller, event) {
 
 function removeNode(controller, creativeId) {
   forgetExpandedSubtree(controller, controller.findNode(controller.nodesData || [], creativeId))
-  controller.nodesData = withoutNode(controller.nodesData || [], creativeId)
+  controller.nodesData = withoutNodes(controller.nodesData || [], new Set([creativeId]))
   ;[...controller.treeTarget.querySelectorAll('.creative-workspace-tree-item[data-creative-id]')]
     .filter((item) => item.dataset.creativeId === creativeId)
     .forEach((item) => removeItem(controller, item))
@@ -53,11 +53,18 @@ function forgetExpandedSubtree(controller, node) {
   ;(Array.isArray(node.children) ? node.children : []).forEach((child) => forgetExpandedSubtree(controller, child))
 }
 
-function withoutNode(nodes, creativeId) {
+// A load or hover expansion that was in flight when a delete was handled in
+// place answers with the pre-delete tree; never let it bring those nodes back.
+export function withoutDestroyed(controller, creatives) {
+  const nodes = Array.isArray(creatives) ? creatives : []
+  return controller.destroyedCreativeIds?.size ? withoutNodes(nodes, controller.destroyedCreativeIds) : nodes
+}
+
+function withoutNodes(nodes, creativeIds) {
   return nodes
-    .filter((node) => String(node.id) !== creativeId)
+    .filter((node) => !creativeIds.has(String(node.id)))
     .map((node) => (Array.isArray(node.children)
-      ? { ...node, children: withoutNode(node.children, creativeId) }
+      ? { ...node, children: withoutNodes(node.children, creativeIds) }
       : node))
 }
 

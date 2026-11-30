@@ -3,7 +3,7 @@
  */
 
 import { jest } from '@jest/globals'
-import { announceFrameDelete, branchSpacer, removeDestroyedSubtrees } from '../workspace_tree_removal'
+import { announceFrameDelete, branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../workspace_tree_removal'
 
 describe('workspace_tree_removal', () => {
   const fakeController = () => {
@@ -62,6 +62,23 @@ describe('workspace_tree_removal', () => {
     expect(controller.nodesData).toEqual([])
     expect(controller.showStatus).toHaveBeenCalledWith('Empty')
     expect(controller.collapseEmptyBranch).not.toHaveBeenCalled()
+  })
+
+  test('forgets the expansion of every node under a removed one', () => {
+    const controller = fakeController()
+    controller.expandedCreativeIds.add('2')
+    controller.findNode = () => ({ id: 1, children: [{ id: 2 }] })
+    removeDestroyedSubtrees(controller, { type: 'creative-destroyed', detail: { creativeIds: ['1'], removesSubtree: true } })
+    expect([...controller.expandedCreativeIds]).toEqual([])
+  })
+
+  test('filters destroyed creatives out of a tree payload at any depth', () => {
+    const tree = [{ id: 1, children: [{ id: 2 }, { id: 3, children: [{ id: 4 }] }] }, { id: 5 }]
+    expect(withoutDestroyed({ destroyedCreativeIds: new Set(['4', '5']) }, tree))
+      .toEqual([{ id: 1, children: [{ id: 2 }, { id: 3, children: [] }] }])
+    expect(withoutDestroyed({ destroyedCreativeIds: new Set() }, tree)).toBe(tree)
+    expect(withoutDestroyed({}, tree)).toBe(tree)
+    expect(withoutDestroyed({ destroyedCreativeIds: new Set(['1']) }, undefined)).toEqual([])
   })
 
   test('ignores a frame load without a target', () => {

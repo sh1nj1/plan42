@@ -82,12 +82,14 @@ export function linkExisting(parentId, originId) {
   }).then(invalidateWorkspaceTreeOnSuccess)
 }
 
+// No blanket invalidation: the caller announces `creative-destroyed` with the
+// server-confirmed ids, which lets the sidebar drop them in place.
 export function destroy(id, withChildren = false) {
   const query = withChildren ? '?delete_with_children=true' : ''
   return csrfFetch(`/creatives/${id}${query}`, {
     method: 'DELETE',
     headers: JSON_HEADERS,
-  }).then(invalidateWorkspaceTreeOnSuccess)
+  })
 }
 
 export function archive(id) {
