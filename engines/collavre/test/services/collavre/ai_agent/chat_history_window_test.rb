@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Collavre
+  module AiAgent
+    class ChatHistoryWindowTest < ActiveSupport::TestCase
+      Row = Struct.new(:id, :content, :user_id)
+
+      def window(rows, budget)
+        agent = users(:ai_bot)
+        ChatHistoryWindow.new(rows.map { |r| Row.new(r.id, r.content, agent.id) }, agent: agent, budget: budget)
+      end
+
+      test "a budget too small for the truncation marker keeps a bare prefix" do
+        picks = window([ Row.new(2, "abcdefghij") ], 3).picks
+
+        assert_equal [ "abc" ], picks.map(&:content)
+        assert picks.first.truncated
+      end
+
+      test "an empty budget picks nothing and omits every candidate" do
+        rows = [ Row.new(2, "new"), Row.new(1, "old") ]
+        subject = window(rows, 0)
+
+        assert_empty subject.picks
+        assert_equal [ 2, 1 ], subject.omitted_ids
+      end
+
+      test "selection stops at the first misfit instead of skipping to a smaller older row" do
+        rows = [ Row.new(3, "ccc"), Row.new(2, "b" * 50), Row.new(1, "a") ]
+        subject = window(rows, 10)
+
+        assert_equal [ 3 ], subject.picks.map { |p| p.comment.id }
+        assert_equal [ 2, 1 ], subject.omitted_ids
+      end
+    end
+
+    class HistoryNoticeTest < ActiveSupport::TestCase
+      test "has no message until something is omitted, and pluralizes the count" do
+        notice = HistoryNotice.new(topic_id: 9)
+        assert_nil notice.message
+
+        I18n.with_locale(:en) { notice.omit([ 4 ]) }
+        assert_includes I18n.with_locale(:en) { notice.message }.dig(:parts, 0, :text), "1 earlier comment omitted"
+
+        I18n.with_locale(:ko) { notice.omit([ 6 ]) }
+        text = notice.message.dig(:parts, 0, :text)
+        assert_includes text, "2개 생략"
+        assert_includes text, "max_message_id=6"
+      end
+    end
+  end
+end

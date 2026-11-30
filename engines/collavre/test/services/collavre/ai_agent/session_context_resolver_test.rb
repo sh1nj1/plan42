@@ -142,6 +142,22 @@ module Collavre
         AiClient.session_vendors.delete("test-stateful")
       end
 
+      test "the omitted-history notice travels with history: kept without sessions, dropped with them" do
+        notice = { role: "user", kind: HistoryNotice::KIND, parts: [ { text: "(2 earlier comments omitted)" } ] }
+        messages_data = { messages: [ notice, *@full_messages ], first_message: true, context_changed: false }
+
+        plain = SessionContextResolver.new(
+          agent: build_agent(supports_session: false), messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+        session = SessionContextResolver.new(
+          agent: build_agent(supports_session: true), messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+
+        assert_includes plain[:messages], notice
+        assert_not_includes session[:messages], notice
+        assert_no_chat_history(session[:messages])
+      end
+
       private
 
       def build_agent(supports_session:)

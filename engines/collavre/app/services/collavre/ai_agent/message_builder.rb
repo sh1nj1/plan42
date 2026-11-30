@@ -24,16 +24,19 @@ module Collavre
         append_creative_context(messages)
         append_context_creatives(messages)
         append_referenced_creative_contexts(messages)
-        history_count = append_chat_history(messages)
+        had_history = append_chat_history(messages)
         append_trigger_message(messages)
         append_task_identity(messages)
-        PromptBudget.enforce!(messages, @agent)
+        PromptBudget.enforce!(messages, @agent, history_notice: @history_notice)
 
         {
           messages: messages,
-          first_message: history_count == 0,
-          context_changed: history_count > 0 && context_changed_since_last_reply?
-        }
+          # Whether the conversation has a past, not whether any of it fit: a
+          # topic whose history was all omitted is not starting over, and
+          # first_message tells session-backed adapters to start one.
+          first_message: !had_history,
+          context_changed: had_history && context_changed_since_last_reply?
+        }.merge(@history_notice ? @history_notice.stats(messages) : HistoryNotice::NO_STATS)
       end
 
       private
@@ -207,20 +210,31 @@ module Collavre
         !comment.images.attached?
       end
 
-      # Appends chat history messages and returns the count of messages added.
+      # Appends the newest chat history that fits, oldest first, and returns
+      # whether the conversation had any history to choose from.
       def append_chat_history(messages)
         creative_id = Kollavy::AccessScope.context_id(@context, @agent)
-        return 0 unless creative_id
+        return false unless creative_id
 
-        topic_id = trigger_comment&.topic_id
+        @history_notice = HistoryNotice.new(topic_id: trigger_comment&.topic_id)
+        scope = chat_history_scope(creative_id)
+        window = ChatHistoryWindow.new(
+          scope.order(created_at: :desc, id: :desc).limit(@agent.chat_history_limit).to_a, agent: @agent
+        )
 
-        history_limit = @agent.chat_history_limit
-        history_size_limit = @agent.chat_history_size_limit
-        history_chars = 0
-        count = 0
+        @history_notice.omit(window.omitted_ids)
+        messages << @history_notice.message if @history_notice.message
+        window.picks.each do |pick|
+          entry = history_entry(pick.comment, pick.role, pick.content, whole: !pick.truncated)
+          messages << @history_notice.track(entry, pick.comment.id, truncated: pick.truncated)
+        end
 
+        window.picks.any? || window.omitted_ids.any? || scope.exists?
+      end
+
+      def chat_history_scope(creative_id)
         scope = Comment.public_only.without_approval_action.where(creative_id: creative_id)
-                       .where(topic_id: topic_id)
+                       .where(topic_id: trigger_comment&.topic_id)
                        .where.not(user_id: nil)
                        .includes(:user, :images_attachments)
 
@@ -230,28 +244,7 @@ module Collavre
         # the limit would leave no conversation at all and mark the turn
         # first_message. Dropping them first lets older messages backfill.
         excluded_ids = history_excluded_ids
-        scope = scope.where.not(id: excluded_ids) if excluded_ids.any?
-
-        scope.order(created_at: :desc)
-             .limit(history_limit)
-             .reverse
-             .each do |c|
-          role = (c.user_id == @agent.id) ? "model" : "user"
-          content = c.content.to_s
-
-          if role == "user"
-            content = MentionParser.strip_self_mention(content, @agent.name)
-            content = "[#{c.user&.name || "unknown"}]: #{content}"
-          end
-
-          history_chars += content.length
-          break if history_chars > history_size_limit
-
-          messages << history_entry(c, role, content)
-          count += 1
-        end
-
-        count
+        excluded_ids.any? ? scope.where.not(id: excluded_ids) : scope
       end
 
       # Tagged with the comment it came from so Orchestration::DeliveryRecord
@@ -265,9 +258,12 @@ module Collavre
       # does not stand in for the comment's own dispatch.
       #
       # :author_id lets Screening leave the agent owner's own entries out.
-      def history_entry(comment, role, content)
+      #
+      # A truncated entry (ChatHistoryWindow shrank it to fit) is partly
+      # delivered for the same reason a comment with images is.
+      def history_entry(comment, role, content, whole: true)
         { role: role, kind: :chat_history, author_id: comment.user_id, parts: [ { text: content } ] }
-          .tap { |entry| entry[:comment_id] = comment.id if delivered_whole?(comment) }
+          .tap { |entry| entry[:comment_id] = comment.id if whole && delivered_whole?(comment) }
       end
 
       def history_excluded_ids
