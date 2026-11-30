@@ -143,6 +143,63 @@ module Collavre
         assert_equal [ :system_note, :trigger ], result.map { |m| m[:kind] }
         assert_equal "s" * 5, result.first.dig(:parts, 0, :text)
       end
+
+      def tracked_history(notice, *ids)
+        ids.map { |id| notice.track(entry(:chat_history, "h#{id}" * 30, comment_id: id), id) }
+      end
+
+      test "shed history is counted on a notice inserted where history began" do
+        limit!(90)
+        notice = HistoryNotice.new(topic_id: nil)
+        history = tracked_history(notice, 7, 8, 9)
+        messages = [ entry(:creative_context, "Creative Path: x"), *history, entry(:trigger, "now") ]
+
+        result = I18n.with_locale(:en) { PromptBudget.enforce!(messages, @agent, history_notice: notice) }
+
+        assert_equal 3, notice.omitted_count
+        assert_equal %i[creative_context history_notice trigger], result.map { |m| m[:kind] }
+        assert_includes result[1].dig(:parts, 0, :text), "3 earlier comments omitted"
+        assert_operator total(result), :<=, 90
+      end
+
+      test "an existing notice is updated in place and never shed as history" do
+        notice = HistoryNotice.new(topic_id: 5)
+        I18n.with_locale(:en) { notice.omit([ 3 ]) }
+        history = tracked_history(notice, 7, 8)
+        messages = [ notice.message, *history, entry(:trigger, "now") ]
+        # Room for the notice (3 chars longer once plural), one 60-char entry and the trigger.
+        limit!(notice.message.dig(:parts, 0, :text).length + 70)
+
+        result = I18n.with_locale(:en) { PromptBudget.enforce!(messages, @agent, history_notice: notice) }
+
+        assert_equal [ :history_notice, :chat_history, :trigger ], result.map { |m| m[:kind] }
+        assert_equal 8, result[1][:comment_id]
+        assert_equal 2, notice.omitted_count
+        assert_includes result.first.dig(:parts, 0, :text), "2 earlier comments omitted"
+        assert_includes result.first.dig(:parts, 0, :text), "max_message_id=7"
+      end
+
+      test "shedding an entry the notice never tracked adds no count and no empty notice" do
+        limit!(10)
+        notice = HistoryNotice.new(topic_id: nil)
+        messages = [ entry(:chat_history, "untracked" * 5), entry(:trigger, "now") ]
+
+        result = PromptBudget.enforce!(messages, @agent, history_notice: notice)
+
+        assert_equal [ :trigger ], result.map { |m| m[:kind] }
+        assert_equal 0, notice.omitted_count
+      end
+
+      test "a notice that still does not fit is dropped whole, never cut" do
+        limit!(10)
+        notice = HistoryNotice.new(topic_id: nil)
+        messages = [ *tracked_history(notice, 1), entry(:trigger, "now") ]
+
+        result = I18n.with_locale(:en) { PromptBudget.enforce!(messages, @agent, history_notice: notice) }
+
+        assert_equal [ :trigger ], result.map { |m| m[:kind] }
+        assert_equal 1, notice.omitted_count
+      end
     end
   end
 end

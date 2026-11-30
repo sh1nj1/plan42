@@ -4,6 +4,13 @@ ko:
       task_stuck: "⚠️ '%{task_name}' 작업이 %{agent_name}에게 할당된 후 %{minutes}분 동안 진행되지 않고 있습니다."
       system_comment: "[시스템] %{agent_name}의 '%{task_name}' 작업이 막힌 것 같습니다. 관리자 확인이 필요합니다."
     ai_agent:
+      chat_history:
+        omitted:
+          one: "(컨텍스트 한도 때문에 이전 코멘트 1개 생략)"
+          other: "(컨텍스트 한도 때문에 이전 코멘트 %{count}개 생략)"
+        omitted_with_lookup:
+          one: "(컨텍스트 한도 때문에 이전 코멘트 1개 생략 — topic_messages에 topic_ids=%{topic_id}, max_message_id=%{max_message_id}를 주면 이 지점부터 거슬러 읽을 수 있음. 이미 받은 코멘트가 함께 나올 수 있음)"
+          other: "(컨텍스트 한도 때문에 이전 코멘트 %{count}개 생략 — topic_messages에 topic_ids=%{topic_id}, max_message_id=%{max_message_id}를 주면 이 지점부터 거슬러 읽을 수 있음. 이미 받은 코멘트가 함께 나올 수 있음)"
       approval:
         message: |
           🔧 **도구 실행 승인 필요**

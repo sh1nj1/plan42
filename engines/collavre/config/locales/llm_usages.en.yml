@@ -14,6 +14,8 @@ en:
       requester: "Requester"
       agent: "Agent"
       model: "Model"
+      task: "Task"
+      history_omitted: "Omitted history comments"
       owner_id: "Owner"
       requester_id: "Requester"
       agent_id: "Agent"

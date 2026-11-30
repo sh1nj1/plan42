@@ -51,6 +51,9 @@ class AiAgentJobTest < ActiveJob::TestCase
     # Verify Task Actions
     assert_equal 4, task.task_actions.count
     assert_equal [ "start", "prompt_generated", "completion", "reply_created" ], task.task_actions.pluck(:action_type)
+    prompt = task.task_actions.find_by!(action_type: "prompt_generated").payload
+    assert_equal 0, prompt["history_omitted"]
+    assert_equal false, prompt["history_truncated"]
 
     # Verify final comment is created (not a streaming placeholder)
     reply = @creative.comments.order(:created_at).last

@@ -4,7 +4,7 @@ module Collavre
   class LlmUsage
     class Report
       PERIODS = %w[day week month].freeze
-      GROUPS = %w[owner requester agent model].freeze
+      GROUPS = %w[owner requester agent model task].freeze
       FILTERS = %w[owner_id requester_id agent_id model].freeze
       attr_reader :period, :group, :from, :to
 
@@ -23,7 +23,11 @@ module Collavre
         relation.group(Arel.sql(bucket), Arel.sql(group_column)).pluck(
           Arel.sql("#{bucket} AS period_start"), Arel.sql("#{group_column} AS group_value"), Arel.sql("COUNT(*) AS records"),
           Arel.sql("COUNT(DISTINCT execution_id) AS executions"), *token_aggregates
-        ).map { |values| row(values) }.sort_by { |item| [ item[:period].to_s, item[:group].to_s ] }
+        ).map { |values| with_history(row(values)) }.sort_by { |item| [ item[:period].to_s, item[:group].to_s ] }
+      end
+
+      def task_group?
+        group == "task"
       end
 
       def range
@@ -33,10 +37,25 @@ module Collavre
 
       def totals
         values = relation.pick(Arel.sql("COUNT(*)"), Arel.sql("COUNT(DISTINCT execution_id)"), *token_aggregates)
-        row([ nil, nil, *values ]).except(:period, :group)
+        totals = row([ nil, nil, *values ]).except(:period, :group)
+        task_group? ? totals.merge(history_omitted: history_total) : totals
       end
 
       private
+
+      # A task's omitted count is a per-task figure, so a task spanning two
+      # periods shows it on both rows; the footer counts each task once.
+      def with_history(item)
+        task_group? ? item.merge(history_omitted: history_omitted[item[:group]]) : item
+      end
+
+      def history_total
+        history_omitted.values.sum if history_omitted.any?
+      end
+
+      def history_omitted
+        @history_omitted ||= HistoryOmission.by_task(relation.distinct.pluck(:task_id).compact)
+      end
 
       def date(key, fallback)
         @params[key].present? ? Date.iso8601(@params[key]) : fallback
