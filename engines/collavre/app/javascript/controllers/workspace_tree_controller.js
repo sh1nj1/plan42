@@ -9,6 +9,7 @@ import {
 // central creative tree (components/creative_tree_row.js#_toggleIcon).
 import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from '../utils/chevron_icons'
 import { createWorkspaceTreeDragDrop } from '../creatives/drag_drop/workspace_tree_adapter'
+import { branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../lib/workspace_tree_removal'
 
 // Module-scoped: a history restore replaces the whole body, swapping this
 // controller's instance mid-visit. The instance that observes turbo:visit is
@@ -138,7 +139,7 @@ export default class extends Controller {
       const data = await response.json()
       if (requestId !== this.loadRequestId) return null
 
-      const nodes = Array.isArray(data.creatives) ? data.creatives : []
+      const nodes = withoutDestroyed(this, data.creatives)
       if (invalidationGeneration === this.invalidationGeneration) this.restoreReadableCreativeIds(nodes)
       // A drop can reveal a branch while this response is still in flight, and
       // that reveal has not been rendered yet — carry it into the next request
@@ -218,10 +219,7 @@ export default class extends Controller {
       toggle.addEventListener('click', () => this.toggleBranch(item, toggle))
       row.appendChild(toggle)
     } else {
-      const spacer = document.createElement('span')
-      spacer.className = 'creative-workspace-tree-branch-spacer'
-      spacer.setAttribute('aria-hidden', 'true')
-      row.appendChild(spacer)
+      row.appendChild(branchSpacer())
     }
 
     const link = document.createElement('a')
@@ -300,7 +298,7 @@ export default class extends Controller {
       // children in would overwrite `nodesData` with the pre-move placement.
       if (this.loadRequestId !== loadGeneration || this.dragExpandGeneration !== expandGeneration) return
 
-      const nodes = Array.isArray(data.creatives) ? data.creatives : []
+      const nodes = withoutDestroyed(this, data.creatives)
       const expanded = this.renderExpandedBranch(id, nodes)
       if (expanded === false) requestedExpandedIds.delete(id)
       this.nodesData = nodes
@@ -366,12 +364,7 @@ export default class extends Controller {
     item.dataset.hasChildren = 'false'
     item.dataset.expanded = 'false'
     const toggle = item.querySelector(':scope > .creative-workspace-tree-row > .creative-workspace-tree-branch-toggle')
-    if (toggle) {
-      const spacer = document.createElement('span')
-      spacer.className = 'creative-workspace-tree-branch-spacer'
-      spacer.setAttribute('aria-hidden', 'true')
-      toggle.replaceWith(spacer)
-    }
+    if (toggle) toggle.replaceWith(branchSpacer())
     return false
   }
 
@@ -526,6 +519,7 @@ export default class extends Controller {
 
   queueRefresh(event) {
     this.rememberInvalidatedCreativeIds(event)
+    if (removeDestroyedSubtrees(this, event)) return
     this.revealDropDestination(event)
     if (this.refreshTimeout) window.clearTimeout(this.refreshTimeout)
     this.refreshTimeout = window.setTimeout(() => {

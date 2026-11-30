@@ -1533,4 +1533,185 @@ describe('WorkspaceTreeController', () => {
     expect(document.querySelector('.creative-workspace-tree-status').textContent).toBe('Error')
     console.error.mockRestore()
   })
+  describe('deletes that remove whole subtrees', () => {
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    const destroy = (creativeIds) => document.dispatchEvent(new CustomEvent('creative-destroyed', {
+      detail: { creativeIds, removesSubtree: true },
+    }))
+
+    test('drops the node in place and collapses a parent left without children', async () => {
+      controller.expandedCreativeIds.add('2')
+      controller.committedExpandedCreativeIds.add('2')
+      fetchMock.mockClear()
+
+      destroy(['2'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      const root = controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')
+      expect(root.querySelector(':scope > ul')).toBeNull()
+      expect(root.dataset.hasChildren).toBe('false')
+      expect(root.querySelector('.creative-workspace-tree-branch-toggle')).toBeNull()
+      expect(root.querySelector('.creative-workspace-tree-branch-spacer')).not.toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+      expect(controller.expandedCreativeIds.has('2')).toBe(false)
+      expect(controller.committedExpandedCreativeIds.has('2')).toBe(false)
+      expect(controller.destroyedCreativeIds.has('2')).toBe(true)
+    })
+
+    test('keeps the scroll position and the remaining siblings', async () => {
+      controller.expandedCreativeIds.add('1')
+      controller.render([{
+        id: 1,
+        label: 'Root',
+        url: '/creatives?id=1',
+        children: [
+          { id: 2, label: 'Read', url: '/creatives?id=2', children: [{ id: 4, label: 'Body', url: '/creatives?id=4' }] },
+          { id: 3, label: 'Next', url: '/creatives?id=3', children: [] },
+        ],
+      }], { syncChat: false })
+      controller.treeTarget.scrollTop = 40
+      fetchMock.mockClear()
+
+      destroy(['4', '2'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.scrollTop).toBe(40)
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="3"]')).not.toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]').dataset.expanded).toBe('true')
+      expect(controller.nodesData[0].children.map((node) => node.id)).toEqual([3])
+    })
+
+    test('shows the empty state when the last top-level node goes', async () => {
+      controller.render([{ id: 7, label: 'Only', url: '/creatives?id=7', children: [] }], { syncChat: false })
+      fetchMock.mockClear()
+
+      destroy([7])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-status').textContent).toBe('Empty')
+      expect(controller.nodesData).toEqual([])
+    })
+
+    // A request that left before the delete answers with the pre-delete tree.
+    const staleTree = { creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1',
+      children: [{ id: 2, label: 'Gone', url: '/creatives?id=2', children: [] }] }] }
+    const holdNextTreeResponse = () => {
+      let answer
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => {
+        answer = () => resolve({ ok: true, headers: new Headers(), json: async () => staleTree })
+      }))
+      return () => answer()
+    }
+
+    test('keeps the node gone when a load in flight answers after the delete', async () => {
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.load({ showLoading: false })
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')).not.toBeNull()
+    })
+
+    test('keeps the node gone when a hover expansion in flight answers after the delete', async () => {
+      const item = controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')
+      item.querySelector(':scope > .creative-workspace-tree-list').remove()
+      item.dataset.expanded = 'false'
+      controller.expandedCreativeIds.delete('1')
+      controller.committedExpandedCreativeIds.delete('1')
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.expandBranchForDrag('1')
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+    })
+
+    test('ignores creatives that are not in the tree', async () => {
+      fetchMock.mockClear()
+
+      destroy(['99'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).not.toBeNull()
+    })
+
+    test('refetches for an invalidation even when it carries the flag', async () => {
+      fetchMock.mockClear()
+
+      document.dispatchEvent(new CustomEvent('workspace-tree:invalidate', {
+        detail: { creativeIds: ['2'], removesSubtree: true },
+      }))
+      await settle()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('still refetches when the delete may have promoted children', async () => {
+      fetchMock.mockClear()
+
+      document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: { creativeIds: ['2'] } }))
+      await settle()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('overflow menu delete submitted into the center frame', () => {
+    const frameLoad = (markerIds) => {
+      const frame = document.createElement('turbo-frame')
+      frame.id = 'creative-workspace-content'
+      if (markerIds !== undefined) {
+        const marker = document.createElement('template')
+        marker.dataset.destroyedCreativeIds = markerIds
+        frame.appendChild(marker)
+      }
+      document.body.appendChild(frame)
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+      return frame
+    }
+
+    test('drops every node the server confirmed, once', () => {
+      const listener = jest.fn()
+      document.addEventListener('creative-destroyed', listener)
+
+      const frame = frameLoad('2,99')
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener.mock.calls[0][0].detail).toEqual({ creativeIds: ['2', '99'], removesSubtree: true })
+      expect(frame.querySelector('template')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      document.removeEventListener('creative-destroyed', listener)
+    })
+
+    test.each([
+      ['a frame load without a confirmed delete (e.g. a refused one)', undefined],
+      ['an empty marker', ''],
+    ])('ignores %s', (_label, markerIds) => {
+      const listener = jest.fn()
+      document.addEventListener('creative-destroyed', listener)
+
+      frameLoad(markerIds)
+
+      expect(listener).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).not.toBeNull()
+      document.removeEventListener('creative-destroyed', listener)
+    })
+  })
 })

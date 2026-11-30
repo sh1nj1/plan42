@@ -168,7 +168,7 @@
           <%= button_to creative_path(removable_creative), method: :delete,
                 params: { delete_with_children: true },
                 id: 'delete-current-creative-btn', class: 'popup-menu-item danger-link',
-                form: { data: { turbo_frame: '_top', turbo_confirm: t(removable_creative.origin_id.present? ? 'collavre.creatives.index.are_you_sure_remove_link' : 'collavre.creatives.index.are_you_sure_delete_with_children') } } do %>
+                form: { data: delete_current_creative_form_data(removable_creative) } do %>
             <span aria-hidden="true"><%= svg_tag 'trash-bold-outline.svg', width: 16, height: 16 %></span> <%= t(removable_creative.origin_id.present? ? 'collavre.creatives.index.remove_link' : 'collavre.creatives.index.delete') %>
           <% end %>
         <% end %>
@@ -372,6 +372,7 @@
 <% end %>
 <% if creative_workspace? %>
   <%= turbo_frame_tag "creative-workspace-content", data: { collavre_mount_path: request.script_name } do %>
+    <%= destroyed_creatives_marker %>
     <%= creative_index_content %>
   <% end %>
 <% else %>

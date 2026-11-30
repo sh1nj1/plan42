@@ -10,7 +10,10 @@ module Collavre
         @delete_with_children = delete_with_children
       end
 
+      # Returns the ids of every creative the call removed, including links that
+      # went with a destroyed origin, so clients can drop exactly those nodes.
       def call
+        candidate_ids = removal_candidate_ids
         if @delete_with_children
           destroy_descendants_recursively(@creative)
         else
@@ -19,9 +22,20 @@ module Collavre
 
         CreativeShare.where(creative: @creative).destroy_all
         @creative.destroy
+        candidate_ids - Creative.where(id: candidate_ids).pluck(:id)
       end
 
       private
+
+      def removal_candidate_ids
+        ids = [ @creative.id ]
+        ids.concat(@creative.descendant_ids) if @delete_with_children
+        frontier = ids
+        while (frontier = Creative.where(origin_id: frontier).where.not(id: ids).pluck(:id)).any?
+          ids.concat(frontier)
+        end
+        ids
+      end
 
       def reparent_children
         parent = @creative.parent

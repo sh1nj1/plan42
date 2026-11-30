@@ -1,4 +1,4 @@
-import { updateRemovalButtons, destroyedIdsForRemoval, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
+import { updateRemovalButtons, destroyedEventDetail, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
 import { needsCreativeReconciliation, fetchReconciledCreative } from '../lib/api/queue_reconciliation'
 import { queuedCreativePosition, rememberAcknowledgedPosition } from './recovered_creative_position'
 import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSaveRetry } from './failed_creative_save'
@@ -1639,13 +1639,12 @@ function setupEditorSession() {
         apiQueue.removeByDedupeKey(`creative_${id}`);
       }
 
-      creativesApi.destroy(id, withChildren).then(() => {
-        const destroyedIds = destroyedIdsForRemoval(id, withChildren);
-        document.dispatchEvent(new CustomEvent('creative-destroyed', {
-          detail: { creativeIds: destroyedIds }
-        }));
+      creativesApi.destroy(id, withChildren).then((response) => {
         const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
         const childrenTree = document.getElementById("creative-children-" + id)
+        const hasChildren = rowFlagHasChildren(treeRowElement(tree));
+        // removesSubtree lets the workspace sidebar drop the server-confirmed nodes in place.
+        document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: destroyedEventDetail(response, id, { isLink, withChildren, hasChildren, childrenTree }) }));
         // "Delete only this" does not delete the children: DestroyService#reparent_children
         // promotes them to the deleted creative's parent. When there is a parent row we
         // refetch it below and the promoted children come back under it. When there is
@@ -1662,8 +1661,7 @@ function setupEditorSession() {
         // container would say "no children" for every tree the user never opened.
         // The container is still consulted as well, because a child inserted
         // client-side is in the DOM before any flag round-trips.
-        const promotesChildrenToRoot = removalPromotesChildren({ isLink, withChildren, parentTree,
-          hasChildren: rowFlagHasChildren(treeRowElement(tree)), childrenTree });
+        const promotesChildrenToRoot = removalPromotesChildren({ isLink, withChildren, parentTree, hasChildren, childrenTree });
         if (shouldRefreshRemovalParent(isLink, withChildren, childrenTree, parentTree)) {
           refreshChildren(parentTree).then(() => {
             if (parentTree) refreshRow(parentTree);
