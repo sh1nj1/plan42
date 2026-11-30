@@ -38,7 +38,10 @@ module CollavreGithub
 
       def process_image(match, alt, url, dir, blobs)
         url_path = strip_fragment_and_query(url)
+        return match if url_path.include?("\0")
+
         resolved = resolve_path(dir, url_path)
+        return match unless repository_image_path?(resolved)
 
         blob = download_and_upload(resolved)
         return match unless blob
@@ -46,6 +49,18 @@ module CollavreGithub
         blobs << blob
         blob_url = Rails.application.routes.url_helpers.rails_blob_path(blob, only_path: true)
         "![#{alt}](#{blob_url})"
+      end
+
+      def repository_image_path?(path)
+        return false if path.empty?
+
+        # Check the URL-decoded form as well because Octokit interpolates the path into a URL.
+        decoded = URI::DEFAULT_PARSER.unescape(path).b.tr("\\", "/")
+        return false if decoded.include?("\0")
+
+        [ path, Pathname.new(decoded).cleanpath.to_s ].none? do |candidate|
+          candidate.match?(%r{\A(?:/|\.\.?(?:/|\z))})
+        end
       end
 
       def process_link(match, label, url, dir)
@@ -102,7 +117,7 @@ module CollavreGithub
       end
 
       def strip_fragment_and_query(url)
-        url.split("#").first.split("?").first
+        url.partition("#").first.partition("?").first
       end
 
       def strip_query(url)
