@@ -9,14 +9,21 @@ module Collavre
       unless @creative.destroyable_by?(Current.user)
         redirect_to @creative, alert: t("collavre.creatives.errors.no_permission") and return
       end
-      Creatives::DestroyService.new(
+      destroyed_ids = Creatives::DestroyService.new(
         creative: @creative,
         user: Current.user,
         delete_with_children: params[:delete_with_children].present?
       ).call
       respond_to do |format|
-        format.html { redirect_to destroy_redirect_path(parent), status: :see_other }
-        format.json { head :no_content }
+        format.html do
+          # Only a confirmed delete reaches the page, so the sidebar never drops a live node.
+          flash[:destroyed_creative_ids] = destroyed_ids
+          redirect_to destroy_redirect_path(parent), status: :see_other
+        end
+        format.json do
+          response.set_header("X-Destroyed-Creative-Ids", destroyed_ids.join(","))
+          head :no_content
+        end
       end
     end
 

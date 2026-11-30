@@ -62,15 +62,20 @@ function withoutNode(nodes, creativeId) {
 }
 
 // The overflow menu's delete submits into the center frame (see
-// CreativesHelper#delete_current_creative_form_data) and takes the creative's
-// whole subtree with it. Announce it like every other delete path does.
+// CreativesHelper#delete_current_creative_form_data). Only a delete the server
+// confirmed renders the marker (CreativeDestroyable#destroy), listing every
+// creative it removed, links to a deleted origin included.
 export function announceFrameDelete(event) {
-  const creativeId = event.target?.dataset?.destroyedCreativeId
-  if (!creativeId || event.detail?.success !== true) return
+  const marker = event.target?.querySelector?.('template[data-destroyed-creative-ids]')
+  if (!marker) return
+
+  marker.remove()
+  const creativeIds = marker.dataset.destroyedCreativeIds.split(',').filter(Boolean)
+  if (creativeIds.length === 0) return
 
   document.dispatchEvent(new CustomEvent('creative-destroyed', {
-    detail: { creativeIds: [creativeId], removesSubtree: true },
+    detail: { creativeIds, removesSubtree: true },
   }))
 }
 
-document.addEventListener('turbo:submit-end', announceFrameDelete)
+document.addEventListener('turbo:frame-load', announceFrameDelete)

@@ -64,10 +64,10 @@ describe('workspace_tree_removal', () => {
     expect(controller.collapseEmptyBranch).not.toHaveBeenCalled()
   })
 
-  test('ignores a submit-end without a target', () => {
+  test('ignores a frame load without a target', () => {
     const listener = jest.fn()
     document.addEventListener('creative-destroyed', listener)
-    announceFrameDelete({ detail: { success: true } })
+    announceFrameDelete({})
     expect(listener).not.toHaveBeenCalled()
     document.removeEventListener('creative-destroyed', listener)
   })

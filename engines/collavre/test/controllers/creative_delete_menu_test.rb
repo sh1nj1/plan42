@@ -23,7 +23,7 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
         # Deleting renders the parent into the center frame, so the sidebar tree
         # is not reloaded and only drops the deleted node.
         assert_select "#creative-overflow-menu form[action=?][data-turbo-frame='creative-workspace-content']" \
-                      "[data-turbo-action='advance'][data-destroyed-creative-id=?]", creative_path(@creative), @creative.id.to_s do
+                      "[data-turbo-action='advance']", creative_path(@creative) do
           assert_select "[name='_method'][value='delete']"
           assert_select "[name='delete_with_children'][value='true']"
           assert_select "#delete-current-creative-btn", text: I18n.t("collavre.creatives.index.delete", locale: locale)
@@ -41,7 +41,6 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#creative-overflow-menu form[action=?][data-turbo-frame='_top']", creative_path(@creative)
-    assert_select "#creative-overflow-menu form[data-destroyed-creative-id]", count: 0
     assert_select "#creative-overflow-menu form[data-turbo-confirm=?]",
       I18n.t("collavre.creatives.index.are_you_sure_delete_with_children")
   end
@@ -58,6 +57,40 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "turbo-frame#creative-workspace-content [data-workspace-navigation-state][data-creative-id=?]",
       @parent.id.to_s
+    # The confirmed delete tells the sidebar exactly which nodes went away, once.
+    assert_select "turbo-frame#creative-workspace-content > template[data-destroyed-creative-ids=?]",
+      [ @creative.id, @child.id ].join(",")
+    get creatives_path(id: @parent.id), headers: { "Turbo-Frame" => "creative-workspace-content" }
+    assert_select "template[data-destroyed-creative-ids]", count: 0
+  end
+
+  test "deleting an origin reports the links elsewhere in the tree that went with it" do
+    other_parent = Creative.create!(user: @user, description: "Other branch")
+    link = Creative.create!(user: @user, parent: other_parent, origin: @creative)
+
+    delete creative_path(@creative), params: { delete_with_children: true }
+
+    assert_equal [ @creative.id, @child.id, link.id ].sort, flash[:destroyed_creative_ids].sort
+    assert_not Creative.exists?(link.id)
+  end
+
+  test "a refused delete reports nothing as destroyed" do
+    shared = Creative.create!(user: users(:two), description: "Shared")
+    CreativeShare.create!(creative: shared, user: @user, permission: :read)
+
+    delete creative_path(shared), headers: { "Turbo-Frame" => "creative-workspace-content" }
+
+    assert_redirected_to creative_path(shared)
+    assert_nil flash[:destroyed_creative_ids]
+    delete creative_path(shared), headers: { "Accept" => "application/json" }
+    assert_nil response.headers["X-Destroyed-Creative-Ids"]
+  end
+
+  test "non workspace pages do not render the destroyed marker" do
+    @user.update!(creative_workspace_enabled: false)
+    delete creative_path(@creative), params: { delete_with_children: true }
+    follow_redirect!
+    assert_select "template[data-destroyed-creative-ids]", count: 0
   end
 
   test "menu is hidden at root and for missing or inaccessible creatives" do
@@ -258,6 +291,7 @@ class CreativeDeleteMenuTest < ActionDispatch::IntegrationTest
 
     assert_response :no_content
     assert_nil response.headers["Location"]
+    assert_equal @creative.id.to_s, response.headers["X-Destroyed-Creative-Ids"]
     assert_not Creative.exists?(@creative.id)
     assert_equal @parent, @child.reload.parent
   end

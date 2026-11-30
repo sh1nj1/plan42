@@ -1632,36 +1632,41 @@ describe('WorkspaceTreeController', () => {
   })
 
   describe('overflow menu delete submitted into the center frame', () => {
-    const submitEnd = (form, success) => {
-      document.body.appendChild(form)
-      form.dispatchEvent(new CustomEvent('turbo:submit-end', { bubbles: true, detail: { success } }))
-    }
-    const deleteForm = (attributes = {}) => {
-      const form = document.createElement('form')
-      Object.assign(form.dataset, attributes)
-      return form
+    const frameLoad = (markerIds) => {
+      const frame = document.createElement('turbo-frame')
+      frame.id = 'creative-workspace-content'
+      if (markerIds !== undefined) {
+        const marker = document.createElement('template')
+        marker.dataset.destroyedCreativeIds = markerIds
+        frame.appendChild(marker)
+      }
+      document.body.appendChild(frame)
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+      return frame
     }
 
-    test('announces the destroyed subtree once the delete succeeds', () => {
+    test('drops every node the server confirmed, once', () => {
       const listener = jest.fn()
       document.addEventListener('creative-destroyed', listener)
 
-      submitEnd(deleteForm({ destroyedCreativeId: '2' }), true)
+      const frame = frameLoad('2,99')
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
 
       expect(listener).toHaveBeenCalledTimes(1)
-      expect(listener.mock.calls[0][0].detail).toEqual({ creativeIds: ['2'], removesSubtree: true })
+      expect(listener.mock.calls[0][0].detail).toEqual({ creativeIds: ['2', '99'], removesSubtree: true })
+      expect(frame.querySelector('template')).toBeNull()
       expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
       document.removeEventListener('creative-destroyed', listener)
     })
 
     test.each([
-      ['a failed delete', { destroyedCreativeId: '2' }, false],
-      ['any other form', {}, true],
-    ])('ignores %s', (_label, attributes, success) => {
+      ['a frame load without a confirmed delete (e.g. a refused one)', undefined],
+      ['an empty marker', ''],
+    ])('ignores %s', (_label, markerIds) => {
       const listener = jest.fn()
       document.addEventListener('creative-destroyed', listener)
 
-      submitEnd(deleteForm(attributes), success)
+      frameLoad(markerIds)
 
       expect(listener).not.toHaveBeenCalled()
       expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).not.toBeNull()

@@ -399,7 +399,11 @@ describe('empty state after the last creative is removed', () => {
     ['a link shell', { button: 'inline-delete', child: true, link: true }, true],
     ['a row whose rendered children are promoted', { button: 'inline-delete', child: true }, false],
     ['a row whose collapsed children are promoted', { button: 'inline-delete', collapsed: true }, false],
+    ['a delete the server did not confirm', { button: 'inline-delete', unconfirmed: true }, false],
   ])('flags the destruction of %s as removesSubtree=%s', async (_label, setup, expected) => {
+    const serverIds = setup.unconfirmed ? null : '42,77'
+    destroyMock.mockImplementation(() => Promise.resolve({ ok: true,
+      headers: { get: (name) => (name === 'X-Destroyed-Creative-Ids' ? serverIds : null) } }))
     renderEmptyState()
     stubTreeController()
     const { tree, rowComponent } = appendExistingRow(42)
@@ -415,6 +419,8 @@ describe('empty state after the last creative is removed', () => {
 
     expect(destroyed).toHaveBeenCalledTimes(1)
     expect(destroyed.mock.calls[0][0].detail.removesSubtree).toBe(expected)
+    // Links the server removed elsewhere in the tree are dropped too.
+    expect(destroyed.mock.calls[0][0].detail.creativeIds.includes('77')).toBe(!setup.unconfirmed)
   })
 
   test('keeps the editor open on the next row when one remains', async () => {

@@ -33,6 +33,16 @@ export function removalRemovesSubtree({ isLink, withChildren, hasChildren, child
     !(hasChildren || !!childrenTree?.querySelector('creative-tree-row'));
 }
 
+// The server lists what it actually removed (links to a deleted origin included).
+// Without that list the delete is unconfirmed, so the sidebar falls back to a refetch.
+export function destroyedEventDetail(response, id, removal) {
+  const serverIds = (response?.headers?.get('X-Destroyed-Creative-Ids') || '').split(',').filter(Boolean);
+  return {
+    creativeIds: [...new Set([...destroyedIdsForRemoval(id, removal.withChildren), ...serverIds])],
+    removesSubtree: serverIds.length > 0 && removalRemovesSubtree(removal),
+  };
+}
+
 export function shouldRefreshRemovalParent(isLink, withChildren, childrenTree, parentTree) {
   return !isLink && !withChildren && childrenTree && parentTree;
 }

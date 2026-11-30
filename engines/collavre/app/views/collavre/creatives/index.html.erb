@@ -372,6 +372,7 @@
 <% end %>
 <% if creative_workspace? %>
   <%= turbo_frame_tag "creative-workspace-content", data: { collavre_mount_path: request.script_name } do %>
+    <%= destroyed_creatives_marker %>
     <%= creative_index_content %>
   <% end %>
 <% else %>

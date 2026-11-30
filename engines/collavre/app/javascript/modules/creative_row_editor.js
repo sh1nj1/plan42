@@ -1,4 +1,4 @@
-import { updateRemovalButtons, destroyedIdsForRemoval, promotesChildrenToRoot as removalPromotesChildren, removalRemovesSubtree, shouldRefreshRemovalParent } from './creative_removal'
+import { updateRemovalButtons, destroyedEventDetail, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
 import { needsCreativeReconciliation, fetchReconciledCreative } from '../lib/api/queue_reconciliation'
 import { queuedCreativePosition, rememberAcknowledgedPosition } from './recovered_creative_position'
 import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSaveRetry } from './failed_creative_save'
@@ -1639,13 +1639,12 @@ function setupEditorSession() {
         apiQueue.removeByDedupeKey(`creative_${id}`);
       }
 
-      creativesApi.destroy(id, withChildren).then(() => {
+      creativesApi.destroy(id, withChildren).then((response) => {
         const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
         const childrenTree = document.getElementById("creative-children-" + id)
         const hasChildren = rowFlagHasChildren(treeRowElement(tree));
-        // removesSubtree lets the workspace sidebar drop the node in place instead of refetching.
-        document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: { creativeIds: destroyedIdsForRemoval(id, withChildren),
-          removesSubtree: removalRemovesSubtree({ isLink, withChildren, hasChildren, childrenTree }) } }));
+        // removesSubtree lets the workspace sidebar drop the server-confirmed nodes in place.
+        document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: destroyedEventDetail(response, id, { isLink, withChildren, hasChildren, childrenTree }) }));
         // "Delete only this" does not delete the children: DestroyService#reparent_children
         // promotes them to the deleted creative's parent. When there is a parent row we
         // refetch it below and the promoted children come back under it. When there is
