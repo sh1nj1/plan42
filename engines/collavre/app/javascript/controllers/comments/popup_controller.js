@@ -12,6 +12,7 @@ const SIZE_STORAGE_KEY = 'commentsPopupSize'
 const CREATIVE_CLICK_EVENT = 'creative-comments-click'
 const CREATIVE_DESTROYED_EVENT = 'creative-destroyed'
 const LONG_PRESS_MS = 500
+const RESUME_RESYNC_DEDUPE_MS = 1000
 
 export default class extends Controller {
   static targets = [
@@ -780,23 +781,37 @@ export default class extends Controller {
   }
 
   handleOnline() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    // Coming back online is a real state change: always refetch, even if a
+    // focus/visibility resync just ran (that one probably failed offline).
+    this._resyncOnResume({ force: true })
   }
 
   handleWindowFocus() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    this._resyncOnResume()
   }
 
   handleVisibilityChange() {
-    if (!document.hidden && this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
+    if (document.hidden) return
+    this._resyncOnResume()
+    if (this.element.style.display === 'flex') {
       // Re-acquire wake lock — released automatically when tab loses visibility
       this._syncWakeLock()
     }
+  }
+
+  // Returning to the window fires `focus` and `visibilitychange` back to back.
+  // Each used to call loadInitialComments(), so the server rendered the same
+  // comments list twice and the first response was discarded. Coalesce resume
+  // signals that arrive within RESUME_RESYNC_DEDUPE_MS into one reload.
+  _resyncOnResume({ force = false } = {}) {
+    if (this.element.style.display !== 'flex') return
+
+    const now = Date.now()
+    if (!force && this._lastResumeResyncAt !== undefined &&
+        now - this._lastResumeResyncAt < RESUME_RESYNC_DEDUPE_MS) return
+
+    this._lastResumeResyncAt = now
+    this.listController?.loadInitialComments()
   }
 
   // Prevent wheel events on the popup from scrolling the background creative list
