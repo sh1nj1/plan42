@@ -183,7 +183,11 @@ describe('empty state after the last creative is removed', () => {
     expect(document.getElementById('inline-delete-with-children').hidden).toBe(false)
   })
 
-  test('regular recursive deletion includes descendants in its destruction event', async () => {
+  const respondWithDestroyedIds = (ids) => destroyMock.mockImplementation(() => Promise.resolve({ ok: true,
+    headers: { get: (name) => (name === 'X-Destroyed-Creative-Ids' ? ids : null) } }))
+
+  test('regular recursive deletion announces the descendants the server destroyed', async () => {
+    respondWithDestroyedIds('42,43,44')
     const { tree } = appendExistingRow(42)
     appendChildRow(42, 43)
     appendChildRow(43, 44)
@@ -194,6 +198,32 @@ describe('empty state after the last creative is removed', () => {
     await flush()
     expect(destroyMock).toHaveBeenCalledWith('42', true)
     expect(destroyed.mock.calls[0][0].detail.creativeIds).toEqual(['42', '43', '44'])
+  })
+
+  // DestroyService never cascades through a link shell into its origin, so the
+  // origin children displayed under the shell survive and must not be announced.
+  test('recursive deletion through an expanded link shell announces only server-confirmed ids', async () => {
+    respondWithDestroyedIds('42,43')
+    const { tree } = appendExistingRow(42)
+    appendChildRow(42, 43)
+    appendChildRow(43, 200)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+    await openEditorOn(tree)
+    document.getElementById('inline-delete-with-children').click()
+    await flush()
+    expect(destroyed.mock.calls[0][0].detail).toEqual({ creativeIds: ['42', '43'], removesSubtree: true })
+  })
+
+  test('an unconfirmed recursive deletion announces only the clicked creative', async () => {
+    const { tree } = appendExistingRow(42)
+    appendChildRow(42, 43)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+    await openEditorOn(tree)
+    document.getElementById('inline-delete-with-children').click()
+    await flush()
+    expect(destroyed.mock.calls[0][0].detail).toEqual({ creativeIds: ['42'], removesSubtree: false })
   })
 
   test('restores the hidden card when the first creative is deleted again', async () => {
@@ -388,6 +418,39 @@ describe('empty state after the last creative is removed', () => {
 
     expect(destroyMock).toHaveBeenCalledWith('42', true)
     expect(calls.requestReload).toBe(0)
+  })
+
+  // The workspace sidebar drops the node in place only when nothing under it
+  // survives; promoted children still need its refetch.
+  test.each([
+    ['a childless row deleted alone', { button: 'inline-delete' }, true],
+    ['a row deleted with its children', { button: 'inline-delete-with-children', child: true }, true],
+    ['a row deleted with collapsed children', { button: 'inline-delete-with-children', collapsed: true }, true],
+    ['a link shell', { button: 'inline-delete', child: true, link: true }, true],
+    ['a row whose rendered children are promoted', { button: 'inline-delete', child: true }, false],
+    ['a row whose collapsed children are promoted', { button: 'inline-delete', collapsed: true }, false],
+    ['a delete the server did not confirm', { button: 'inline-delete', unconfirmed: true }, false],
+  ])('flags the destruction of %s as removesSubtree=%s', async (_label, setup, expected) => {
+    const serverIds = setup.unconfirmed ? null : '42,77'
+    destroyMock.mockImplementation(() => Promise.resolve({ ok: true,
+      headers: { get: (name) => (name === 'X-Destroyed-Creative-Ids' ? serverIds : null) } }))
+    renderEmptyState()
+    stubTreeController()
+    const { tree, rowComponent } = appendExistingRow(42)
+    if (setup.link) rowComponent.dataset.originId = '100'
+    if (setup.child) appendChildRow(42, 43)
+    if (setup.collapsed) appendCollapsedChildren(42)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+
+    await openEditorOn(tree)
+    document.getElementById(setup.button).click()
+    await flush()
+
+    expect(destroyed).toHaveBeenCalledTimes(1)
+    expect(destroyed.mock.calls[0][0].detail.removesSubtree).toBe(expected)
+    // Links the server removed elsewhere in the tree are dropped too.
+    expect(destroyed.mock.calls[0][0].detail.creativeIds.includes('77')).toBe(!setup.unconfirmed)
   })
 
   test('keeps the editor open on the next row when one remains', async () => {

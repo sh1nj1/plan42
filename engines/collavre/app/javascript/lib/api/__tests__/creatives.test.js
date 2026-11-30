@@ -35,9 +35,20 @@ describe('creatives API workspace invalidation', () => {
     document.addEventListener('workspace-tree:invalidate', listener)
     csrfFetch.mockResolvedValue({ ok: true })
 
-    await creativesApi.destroy(42)
+    await creativesApi.archive(42)
 
     expect(listener).toHaveBeenCalledTimes(1)
+    document.removeEventListener('workspace-tree:invalidate', listener)
+  })
+
+  test('leaves a delete to the caller\'s creative-destroyed event instead of a refetch', async () => {
+    const listener = jest.fn()
+    document.addEventListener('workspace-tree:invalidate', listener)
+    csrfFetch.mockResolvedValue({ ok: true })
+
+    await creativesApi.destroy(42)
+
+    expect(listener).not.toHaveBeenCalled()
     document.removeEventListener('workspace-tree:invalidate', listener)
   })
 

@@ -38,6 +38,21 @@ module Collavre
         end
       end
 
+      test "returns every destroyed id, cascaded links included, and not the preserved ones" do
+        link = Creative.create!(user: @user, origin: @target)
+        child_link = Creative.create!(user: @user, origin: @child)
+        downstream = Creative.create!(user: @user, origin: link)
+
+        ids = DestroyService.new(creative: @target, user: @user, delete_with_children: true).call
+        assert_equal [ @target, @child, link, child_link, downstream ].map(&:id).sort, ids.sort
+
+        survivor = Creative.create!(user: @user, parent: @root, description: "Survivor")
+        shell = Creative.create!(user: @user, parent: @root, origin: survivor)
+        kept = Creative.create!(user: @user, origin: shell)
+        assert_equal [ shell.id ], DestroyService.new(creative: shell, user: @user).call
+        assert Creative.exists?(kept.id)
+      end
+
       test "reparents children by default" do
         DestroyService.new(creative: @target, user: @user).call
 
