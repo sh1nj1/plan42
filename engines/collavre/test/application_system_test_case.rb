@@ -15,6 +15,8 @@ at_exit { SystemTestChromeLocator.cleanup_temp_dirs }
 
 BUILD_CHROME_DRIVER = lambda do |app, extra_arguments|
   options = Selenium::WebDriver::Chrome::Options.new
+  # Match the English translations used by system test assertions.
+  options.add_preference("intl.accept_languages", "en-US,en")
   # Browser-owned password prompts can intercept WebDriver input after fixture logins.
   options.add_preference("credentials_enable_service", false)
   options.add_preference("profile.password_manager_enabled", false)
@@ -85,6 +87,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   if driver_name == "chrome"
     driven_by :selenium, using: :chrome, screen_size: [ 1920, 1080 ],
               options: { service: SystemTestChromeLocator.chrome_service } do |options|
+      options.add_preference("intl.accept_languages", "en-US,en")
       chrome_binary = SystemTestChromeLocator.chrome_binary
       options.binary = chrome_binary if chrome_binary
     end
