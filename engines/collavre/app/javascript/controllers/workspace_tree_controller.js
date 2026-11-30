@@ -8,6 +8,7 @@ import {
 // Keep the workspace tree's branch affordance visually aligned with the
 // central creative tree (components/creative_tree_row.js#_toggleIcon).
 import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from '../utils/chevron_icons'
+import { collapseRenderedBranches, deepestVisiblePathId } from '../lib/workspace_tree_visibility'
 import { createWorkspaceTreeDragDrop } from '../creatives/drag_drop/workspace_tree_adapter'
 import { branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../lib/workspace_tree_removal'
 
@@ -175,7 +176,7 @@ export default class extends Controller {
       return
     }
 
-    this.activeId = this.deepestVisiblePathId(nodes, this.currentPathValue)
+    this.activeId = deepestVisiblePathId(nodes, this.currentPathValue, this.expandedCreativeIds)
     this.treeTarget.appendChild(this.buildList(nodes))
     this.syncFromWorkspaceFrame(undefined, { syncChat })
   }
@@ -216,7 +217,7 @@ export default class extends Controller {
       toggle.setAttribute('aria-expanded', String(expanded))
       toggle.setAttribute('aria-label', node.label)
       toggle.innerHTML = expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED
-      toggle.addEventListener('click', () => this.toggleBranch(item, toggle))
+      toggle.addEventListener('click', () => this.toggleBranch(item))
       row.appendChild(toggle)
     } else {
       row.appendChild(branchSpacer())
@@ -249,18 +250,23 @@ export default class extends Controller {
     return item
   }
 
-  async toggleBranch(item, toggle) {
+  async toggleBranch(item) {
     const creativeId = item.dataset.creativeId
     if (!creativeId) return
 
-    if (this.expandedCreativeIds.has(creativeId)) {
+    if (item.dataset.expanded === 'true') {
+      this.cancelDragExpansion()
       this.expandedCreativeIds.delete(creativeId)
+      this.committedExpandedCreativeIds.delete(creativeId)
       this.pendingDropDestinationIds.delete(creativeId)
-    } else {
-      this.expandedCreativeIds.delete(creativeId)
-      this.expandedCreativeIds.add(creativeId)
-      this.trimExpandedCreativeIds()
+      collapseRenderedBranches(this.treeTarget, creativeId)
+      this.setActiveId(deepestVisiblePathId(this.nodesData || [], this.currentPathValue, this.expandedCreativeIds))
+      return
     }
+
+    this.expandedCreativeIds.delete(creativeId)
+    this.expandedCreativeIds.add(creativeId)
+    this.trimExpandedCreativeIds()
 
     await this.load({
       showLoading: false,
@@ -577,7 +583,7 @@ export default class extends Controller {
         this.pendingRevealPath = null
       }
     }
-    const activeId = this.deepestVisiblePathId(this.nodesData || [], path)
+    const activeId = deepestVisiblePathId(this.nodesData || [], path, this.expandedCreativeIds)
     this.setActiveId(activeId)
 
     if (syncChat) {
@@ -786,17 +792,6 @@ export default class extends Controller {
 
   isUnmodifiedPrimaryClick(event) {
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  }
-
-  deepestVisiblePathId(nodes, path = []) {
-    const visibleIds = new Set()
-    const collect = (items) => items.forEach((item) => {
-      visibleIds.add(String(item.id))
-      collect(Array.isArray(item.children) ? item.children : [])
-    })
-    collect(nodes)
-
-    return [...path].reverse().find((id) => visibleIds.has(String(id)))
   }
 
   showStatus(text) {
