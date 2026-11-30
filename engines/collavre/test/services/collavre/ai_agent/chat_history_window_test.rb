@@ -36,6 +36,25 @@ module Collavre
       end
     end
 
+    class ChatHistoryWindowRenderTest < ActiveSupport::TestCase
+      Row = Struct.new(:id, :content, :user_id, :user)
+
+      test "labels people by name, falls back to unknown, and leaves the agent's own turns bare" do
+        agent = users(:ai_bot)
+        person = users(:one)
+        rows = [
+          Row.new(3, "mine", agent.id, agent),
+          Row.new(2, "orphaned", person.id + 10_000, nil),
+          Row.new(1, "hi", person.id, person)
+        ]
+
+        picks = ChatHistoryWindow.new(rows, agent: agent, budget: 1_000).picks
+
+        assert_equal [ "[#{person.name}]: hi", "[unknown]: orphaned", "mine" ], picks.map(&:content)
+        assert_equal %w[user user model], picks.map(&:role)
+      end
+    end
+
     class HistoryNoticeTest < ActiveSupport::TestCase
       test "has no message until something is omitted, and pluralizes the count" do
         notice = HistoryNotice.new(topic_id: 9)
