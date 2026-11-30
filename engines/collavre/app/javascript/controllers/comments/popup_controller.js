@@ -811,7 +811,17 @@ export default class extends Controller {
         now - this._lastResumeResyncAt < RESUME_RESYNC_DEDUPE_MS) return
 
     this._lastResumeResyncAt = now
-    this.listController?.loadInitialComments()
+    const token = (this._resumeResyncToken || 0) + 1
+    this._resumeResyncToken = token
+    const result = this.listController?.loadInitialComments()
+    // Only in-flight or successful reloads suppress the next resume signal.
+    // A failed reload (e.g. transient 5xx while still online, so no `online`
+    // event follows) must let the next focus/visibilitychange retry.
+    Promise.resolve(result).then((ok) => {
+      if (ok === false && this._resumeResyncToken === token) {
+        this._lastResumeResyncAt = undefined
+      }
+    })
   }
 
   // Prevent wheel events on the popup from scrolling the background creative list

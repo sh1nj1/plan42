@@ -112,6 +112,41 @@ describe('CommentsPopupController resume resync', () => {
     expect(listController.loadInitialComments).toHaveBeenCalledTimes(1)
   })
 
+  test('a failed reload lets the next resume signal retry', async () => {
+    listController.loadInitialComments.mockResolvedValueOnce(false)
+    window.dispatchEvent(new Event('focus'))
+    await Promise.resolve()
+    await Promise.resolve()
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(listController.loadInitialComments).toHaveBeenCalledTimes(2)
+  })
+
+  test('an in-flight or successful reload keeps suppressing duplicates', async () => {
+    listController.loadInitialComments.mockResolvedValueOnce(true)
+    window.dispatchEvent(new Event('focus'))
+    await Promise.resolve()
+    await Promise.resolve()
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(listController.loadInitialComments).toHaveBeenCalledTimes(1)
+  })
+
+  test('a stale failure does not reopen the window of a newer reload', async () => {
+    let failFirst
+    listController.loadInitialComments
+      .mockReturnValueOnce(new Promise(resolve => { failFirst = () => resolve(false) }))
+      .mockReturnValueOnce(new Promise(() => {}))
+    window.dispatchEvent(new Event('focus'))
+    window.dispatchEvent(new Event('online'))
+    failFirst()
+    await Promise.resolve()
+    await Promise.resolve()
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(listController.loadInitialComments).toHaveBeenCalledTimes(2)
+  })
+
   test('tolerates a missing list controller', () => {
     Object.defineProperty(controller, 'listController', { configurable: true, value: null })
     expect(() => window.dispatchEvent(new Event('focus'))).not.toThrow()
