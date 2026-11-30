@@ -162,8 +162,8 @@ class LlmUsagesControllerTest < ActionDispatch::IntegrationTest
   test "omitted history reads the JSON payload with the PostgreSQL operator there" do
     connection = Struct.new(:adapter_name).new("PostgreSQL")
     Collavre::TaskAction.stub(:connection, connection) do
-      assert_equal "(payload->>'history_omitted')", Collavre::LlmUsage::HistoryOmission.extract
+      assert_equal "CAST(payload->>'history_omitted' AS INTEGER)", Collavre::LlmUsage::HistoryOmission.extract
     end
-    assert_equal "json_extract(payload, '$.history_omitted')", Collavre::LlmUsage::HistoryOmission.extract
+    assert_equal "CAST(json_extract(payload, '$.history_omitted') AS INTEGER)", Collavre::LlmUsage::HistoryOmission.extract
   end
 end
