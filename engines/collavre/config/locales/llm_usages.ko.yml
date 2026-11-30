@@ -14,6 +14,8 @@ ko:
       requester: "요청자"
       agent: "Agent"
       model: "모델"
+      task: "작업"
+      history_omitted: "생략된 대화 기록 코멘트"
       owner_id: "소유자"
       requester_id: "요청자"
       agent_id: "Agent"

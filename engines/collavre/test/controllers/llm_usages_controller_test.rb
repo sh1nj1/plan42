@@ -107,4 +107,63 @@ class LlmUsagesControllerTest < ActionDispatch::IntegrationTest
       assert_equal 0, totals["#{field}_missing".to_sym]
     end
   end
+  test "groups by task with omitted history counted once per task in both languages and JSON" do
+    user = users(:two)
+    sign_in_as(user, password: "password")
+    named = Collavre::Task.create!(name: "Summarize topic", agent: users(:one))
+    quiet = Collavre::Task.create!(name: "Short topic", agent: users(:one))
+    unknown = Collavre::Task.create!(name: "No prompt log", agent: users(:one))
+    named.task_actions.create!(action_type: "prompt_generated", payload: { messages: [], history_omitted: 3 })
+    named.task_actions.create!(action_type: "prompt_generated", payload: { messages: [], history_omitted: 4 })
+    named.task_actions.create!(action_type: "start", payload: { history_omitted: 100 })
+    quiet.task_actions.create!(action_type: "prompt_generated", payload: { messages: [], history_omitted: 0 })
+    unknown.task_actions.create!(action_type: "prompt_generated", payload: { messages: [] })
+    day = Time.zone.parse("2026-09-15 12:00:00")
+    [ [ named, day ], [ named, day + 1.day ], [ quiet, day ], [ unknown, day ] ].each_with_index do |(task, at), index|
+      Collavre::LlmUsage.create!(event_key: "task-#{index}", execution_id: "task-#{index}", owner_id: user.id,
+        task_id: task.id, requester_kind: "unknown", vendor: "openai", model: "test", occurred_at: at, input_tokens: 1)
+    end
+    range = { from: "2026-09-01", to: "2026-09-30" }
+
+    %w[en ko].each do |locale|
+      user.update!(locale: locale)
+      get llm_usages_path, params: { locale: locale, group: "task", **range }
+      assert_response :success
+      assert_select "select[name=group] option[value=task]", I18n.t("collavre.llm_usages.task", locale: locale)
+      assert_select "thead th", text: I18n.t("collavre.llm_usages.history_omitted", locale: locale)
+      assert_select "tbody tr", 4
+      assert_select "tbody td", text: "Summarize topic", count: 2
+      assert_select "tbody td", text: "Short topic"
+      assert_select "tbody tr td:last-child", text: "7", count: 2
+      assert_select "tbody tr td:last-child", text: I18n.t("collavre.llm_usages.unknown", locale: locale)
+      assert_select "tfoot td:last-child", "7"
+    end
+
+    get llm_usages_path(format: :json), params: { group: "task", **range }
+    omitted = response.parsed_body["rows"].to_h { |row| [ [ row["period"], row["group"] ], row["history_omitted"] ] }
+    assert_equal({ [ "2026-09-15", named.id ] => 7, [ "2026-09-16", named.id ] => 7,
+                   [ "2026-09-15", quiet.id ] => 0, [ "2026-09-15", unknown.id ] => nil }, omitted)
+    assert_equal 7, Collavre::LlmUsage::Report.new(user: user, params: { group: "task", **range }).totals[:history_omitted]
+  end
+
+  test "other groupings and task reports without logs leave the omitted column out or unknown" do
+    user = users(:two)
+    sign_in_as(user, password: "password")
+    task = Collavre::Task.create!(name: "Session agent", agent: users(:one))
+    Collavre::LlmUsage.create!(event_key: "plain", execution_id: "plain", owner_id: user.id, task_id: task.id,
+      requester_kind: "unknown", vendor: "openai", model: "test", occurred_at: Time.current, input_tokens: 1)
+    get llm_usages_path, params: { locale: "en", group: "agent" }
+    assert_select "thead th", text: I18n.t("collavre.llm_usages.history_omitted", locale: :en), count: 0
+    refute Collavre::LlmUsage::Report.new(user: user).totals.key?(:history_omitted)
+    report = Collavre::LlmUsage::Report.new(user: user, params: { group: "task" })
+    assert_nil report.totals[:history_omitted]
+    assert_equal({}, Collavre::LlmUsage::HistoryOmission.by_task([]))
+  end
+  test "omitted history reads the JSON payload with the PostgreSQL operator there" do
+    connection = Struct.new(:adapter_name).new("PostgreSQL")
+    Collavre::TaskAction.stub(:connection, connection) do
+      assert_equal "CAST(payload->>'history_omitted' AS INTEGER)", Collavre::LlmUsage::HistoryOmission.extract
+    end
+    assert_equal "CAST(json_extract(payload, '$.history_omitted') AS INTEGER)", Collavre::LlmUsage::HistoryOmission.extract
+  end
 end

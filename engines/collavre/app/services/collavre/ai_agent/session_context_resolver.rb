@@ -3,6 +3,11 @@
 module Collavre
   module AiAgent
     class SessionContextResolver
+      # A session-backed agent keeps the conversation in its own session, so the
+      # history window — and the notice about what that window left out — would
+      # only repeat or misdescribe what it already holds.
+      SESSION_OWNED_KINDS = [ :chat_history, HistoryNotice::KIND ].freeze
+
       def initialize(agent:, messages_data:, system_prompt:)
         @agent = agent
         @messages_data = messages_data
@@ -25,7 +30,7 @@ module Collavre
 
       def full_payload
         msgs = @messages_data[:messages]
-        msgs = msgs.reject { |m| m[:kind] == :chat_history } if @agent.supports_session?
+        msgs = msgs.reject { |m| m[:kind].in?(SESSION_OWNED_KINDS) } if @agent.supports_session?
 
         {
           messages: msgs,
