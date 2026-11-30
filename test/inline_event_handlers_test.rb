@@ -6,8 +6,10 @@ require "test_helper"
 class InlineEventHandlersTest < ActiveSupport::TestCase
   # Inside a tag, step over quoted values and ERB tags as whole units so a
   # ">" inside them (e.g. data-action="click->a#open", <%= a => b %>) does not
-  # end the tag scan early.
-  INLINE_HANDLER = /<[a-z](?:"[^"]*"|'[^']*'|<%.*?%>|[^'"<>])*?\son[a-z]+\s*=/im
+  # end the tag scan early. The ERB branch uses the unrolled
+  # "<%[^%]*%+(?:[^%>][^%]*%+)*>" form so each character has exactly one way
+  # to match, avoiding exponential backtracking on inputs like "<%%><%%><%...".
+  INLINE_HANDLER = /<[a-z](?:"[^"]*"|'[^']*'|<%[^%]*%+(?:[^%>][^%]*%+)*>|[^'"<>])*?\son[a-z]+\s*=/i
 
   test "views do not use inline event handler attributes" do
     views = Dir[Rails.root.join("{app,engines/*/app}/views/**/*.erb")]
@@ -25,6 +27,9 @@ class InlineEventHandlersTest < ActiveSupport::TestCase
     assert_match INLINE_HANDLER, %(<button data-action="click->a#open" onclick="go()">)
     assert_match INLINE_HANDLER, %(<button data-action='click->a#open' onclick="go()">)
     assert_match INLINE_HANDLER, %(<div <%= tag_options(a => b) %> onclick="go()">)
+    assert_match INLINE_HANDLER, %(<div <%= a %><%= b %>\n  <%= "x%y" %> onclick="go()">)
+    assert_no_match INLINE_HANDLER, %(<div <%= a %><%= b %> data-x="1">)
+    assert_no_match INLINE_HANDLER, "<a<%" + ("%><%" * 5000)
     assert_no_match INLINE_HANDLER, %(<p>Click on=this</p>)
     assert_no_match INLINE_HANDLER, %(<a title="x > y" data-on="1">on=z</a>)
   end
