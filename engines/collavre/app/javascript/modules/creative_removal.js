@@ -9,17 +9,6 @@ export function updateRemovalButtons(button, recursiveButton, isLink) {
   if (recursiveButton) recursiveButton.hidden = isLink;
 }
 
-export function destroyedIdsForRemoval(id, withChildren) {
-  const ids = [String(id)];
-  if (withChildren) {
-    document.getElementById(`creative-children-${id}`)?.querySelectorAll('creative-tree-row').forEach(row => {
-      const childId = row.getAttribute('creative-id');
-      if (childId) ids.push(childId);
-    });
-  }
-  return ids;
-}
-
 export function promotesChildrenToRoot({ isLink, withChildren, parentTree, hasChildren, childrenTree }) {
   return !isLink && !withChildren && !parentTree &&
     (hasChildren || !!childrenTree?.querySelector('creative-tree-row'));
@@ -34,11 +23,13 @@ export function removalRemovesSubtree({ isLink, withChildren, hasChildren, child
 }
 
 // The server lists what it actually removed (links to a deleted origin included).
-// Without that list the delete is unconfirmed, so the sidebar falls back to a refetch.
+// Displayed rows are never added: a link shell shows its origin's children, which
+// survive the delete. Without the list only the clicked creative is announced and
+// the sidebar falls back to a refetch.
 export function destroyedEventDetail(response, id, removal) {
   const serverIds = (response?.headers?.get('X-Destroyed-Creative-Ids') || '').split(',').filter(Boolean);
   return {
-    creativeIds: [...new Set([...destroyedIdsForRemoval(id, removal.withChildren), ...serverIds])],
+    creativeIds: serverIds.length > 0 ? serverIds : [String(id)],
     removesSubtree: serverIds.length > 0 && removalRemovesSubtree(removal),
   };
 }

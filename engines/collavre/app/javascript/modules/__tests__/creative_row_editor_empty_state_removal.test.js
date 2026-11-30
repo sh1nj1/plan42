@@ -183,7 +183,11 @@ describe('empty state after the last creative is removed', () => {
     expect(document.getElementById('inline-delete-with-children').hidden).toBe(false)
   })
 
-  test('regular recursive deletion includes descendants in its destruction event', async () => {
+  const respondWithDestroyedIds = (ids) => destroyMock.mockImplementation(() => Promise.resolve({ ok: true,
+    headers: { get: (name) => (name === 'X-Destroyed-Creative-Ids' ? ids : null) } }))
+
+  test('regular recursive deletion announces the descendants the server destroyed', async () => {
+    respondWithDestroyedIds('42,43,44')
     const { tree } = appendExistingRow(42)
     appendChildRow(42, 43)
     appendChildRow(43, 44)
@@ -194,6 +198,32 @@ describe('empty state after the last creative is removed', () => {
     await flush()
     expect(destroyMock).toHaveBeenCalledWith('42', true)
     expect(destroyed.mock.calls[0][0].detail.creativeIds).toEqual(['42', '43', '44'])
+  })
+
+  // DestroyService never cascades through a link shell into its origin, so the
+  // origin children displayed under the shell survive and must not be announced.
+  test('recursive deletion through an expanded link shell announces only server-confirmed ids', async () => {
+    respondWithDestroyedIds('42,43')
+    const { tree } = appendExistingRow(42)
+    appendChildRow(42, 43)
+    appendChildRow(43, 200)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+    await openEditorOn(tree)
+    document.getElementById('inline-delete-with-children').click()
+    await flush()
+    expect(destroyed.mock.calls[0][0].detail).toEqual({ creativeIds: ['42', '43'], removesSubtree: true })
+  })
+
+  test('an unconfirmed recursive deletion announces only the clicked creative', async () => {
+    const { tree } = appendExistingRow(42)
+    appendChildRow(42, 43)
+    const destroyed = jest.fn()
+    document.addEventListener('creative-destroyed', destroyed, { once: true })
+    await openEditorOn(tree)
+    document.getElementById('inline-delete-with-children').click()
+    await flush()
+    expect(destroyed.mock.calls[0][0].detail).toEqual({ creativeIds: ['42'], removesSubtree: false })
   })
 
   test('restores the hidden card when the first creative is deleted again', async () => {
