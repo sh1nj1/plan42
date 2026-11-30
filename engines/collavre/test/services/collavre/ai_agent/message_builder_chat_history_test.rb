@@ -205,6 +205,24 @@ module Collavre
         assert_operator total(result), :<=, total(unbounded) - 1
       end
 
+      test "a session agent spends no prompt budget on history or a notice it is never sent" do
+        conversation
+        trigger = post("now")
+        conf = ->(cap) { { "context" => { "chat_history_size" => 1, "max_prompt_chars" => cap }, "session" => { "enabled" => true } } }
+        @agent.update!(agent_conf: conf.call(1_000_000).to_json)
+        unbounded = build(trigger)
+
+        @agent.update!(agent_conf: conf.call(total(unbounded)).to_json)
+        result = build(trigger)
+
+        assert_nil notice(result)
+        assert_empty history(result)
+        assert_equal unbounded[:messages], result[:messages], "nothing sent may be shrunk to make room"
+        assert_equal false, result[:first_message], "the conversation still has a past"
+        assert_equal 0, result[:history_omitted]
+        assert_equal false, result[:history_truncated]
+      end
+
       test "a notice that cannot fit is dropped whole and the count is still reported" do
         conversation
         configure("chat_history_size" => 1, "max_prompt_chars" => 40)

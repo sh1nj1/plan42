@@ -12,11 +12,18 @@ module Collavre
         ChatHistoryWindow.new(rows.map { |r| Row.new(r.id, r.content, agent.id) }, agent: agent, budget: budget)
       end
 
-      test "a budget too small for the truncation marker keeps a bare prefix" do
+      test "a budget too small for the full marker still marks the cut with an ellipsis" do
         picks = window([ Row.new(2, "abcdefghij") ], 3).picks
 
-        assert_equal [ "abc" ], picks.map(&:content)
+        assert_equal [ "ab…" ], picks.map(&:content)
         assert picks.first.truncated
+      end
+
+      test "a budget that cannot hold the marker and some text omits the comment instead" do
+        subject = window([ Row.new(2, "abcdefghij"), Row.new(1, "old") ], 1)
+
+        assert_empty subject.picks
+        assert_equal [ 2, 1 ], subject.omitted_ids
       end
 
       test "an empty budget picks nothing and omits every candidate" do

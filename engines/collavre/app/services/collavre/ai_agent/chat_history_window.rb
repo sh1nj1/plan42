@@ -19,6 +19,7 @@ module Collavre
       Pick = Struct.new(:comment, :role, :content, :truncated, keyword_init: true)
 
       TRUNCATION_SUFFIX = MergedTriggerComments::TRUNCATION_SUFFIX
+      SHORT_SUFFIX = "…"
 
       def initialize(candidates, agent:, budget: agent.chat_history_size_limit)
         @candidates = candidates
@@ -48,7 +49,7 @@ module Collavre
             selected << pick(comment, content, truncated: false)
             remaining -= content.length
           else
-            selected << truncated_pick(comment, content, remaining) if selected.empty? && remaining.positive?
+            selected << truncated_pick(comment, content, remaining) if selected.empty? && remaining > SHORT_SUFFIX.length
             break
           end
         end
@@ -56,13 +57,13 @@ module Collavre
         selected
       end
 
+      # Always marked, so the agent can tell the entry is cut: the full suffix
+      # when it fits, a bare ellipsis when it does not. A budget that cannot
+      # hold the ellipsis and at least one character of the comment leaves it
+      # unpicked, so it is counted as omitted instead of sent unmarked.
       def truncated_pick(comment, content, limit)
-        text = if limit > TRUNCATION_SUFFIX.length
-                 content[0, limit - TRUNCATION_SUFFIX.length] + TRUNCATION_SUFFIX
-        else
-                 content[0, limit]
-        end
-        pick(comment, text, truncated: true)
+        suffix = limit > TRUNCATION_SUFFIX.length ? TRUNCATION_SUFFIX : SHORT_SUFFIX
+        pick(comment, content[0, limit - suffix.length] + suffix, truncated: true)
       end
 
       def pick(comment, content, truncated:)

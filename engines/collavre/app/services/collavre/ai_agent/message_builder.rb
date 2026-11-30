@@ -216,8 +216,14 @@ module Collavre
         creative_id = Kollavy::AccessScope.context_id(@context, @agent)
         return false unless creative_id
 
-        @history_notice = HistoryNotice.new(topic_id: trigger_comment&.topic_id)
         scope = chat_history_scope(creative_id)
+        # A session-backed agent already holds the conversation, and
+        # SessionContextResolver strips history from what it is sent. Building
+        # the window anyway would let PromptBudget spend the cap on entries and
+        # a notice that never leave, shrinking the context that does.
+        return scope.exists? if @agent.supports_session?
+
+        @history_notice = HistoryNotice.new(topic_id: trigger_comment&.topic_id)
         window = ChatHistoryWindow.new(
           scope.order(created_at: :desc, id: :desc).limit(@agent.chat_history_limit).to_a, agent: @agent
         )
