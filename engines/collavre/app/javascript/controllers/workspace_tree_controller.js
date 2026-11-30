@@ -253,14 +253,22 @@ export default class extends Controller {
     const creativeId = item.dataset.creativeId
     if (!creativeId) return
 
-    if (this.expandedCreativeIds.has(creativeId)) {
+    if (item.dataset.expanded === 'true') {
+      this.cancelDragExpansion()
       this.expandedCreativeIds.delete(creativeId)
+      this.committedExpandedCreativeIds.delete(creativeId)
       this.pendingDropDestinationIds.delete(creativeId)
-    } else {
-      this.expandedCreativeIds.delete(creativeId)
-      this.expandedCreativeIds.add(creativeId)
-      this.trimExpandedCreativeIds()
+      item.querySelector(':scope > .creative-workspace-tree-list')?.remove()
+      item.dataset.expanded = 'false'
+      toggle.setAttribute('aria-expanded', 'false')
+      toggle.innerHTML = CHEVRON_COLLAPSED
+      this.setActiveId(this.deepestVisiblePathId(this.nodesData || [], this.currentPathValue))
+      return
     }
+
+    this.expandedCreativeIds.delete(creativeId)
+    this.expandedCreativeIds.add(creativeId)
+    this.trimExpandedCreativeIds()
 
     await this.load({
       showLoading: false,
@@ -792,6 +800,7 @@ export default class extends Controller {
     const visibleIds = new Set()
     const collect = (items) => items.forEach((item) => {
       visibleIds.add(String(item.id))
+      if (!this.expandedCreativeIds.has(String(item.id))) return
       collect(Array.isArray(item.children) ? item.children : [])
     })
     collect(nodes)

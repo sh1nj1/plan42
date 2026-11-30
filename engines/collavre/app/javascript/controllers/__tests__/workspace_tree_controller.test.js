@@ -627,20 +627,20 @@ describe('WorkspaceTreeController', () => {
     expect(options.headers.get('X-Collavre-Last-Visited-Creative-Sequence')).toBe('2')
   })
 
-  test('lazily reloads toggled branches and restores focus and scroll', async () => {
+  test('collapses immediately and lazily reloads on expand and restores focus and scroll', async () => {
     let branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
     controller.treeTarget.scrollTop = 24
+    branchToggle.focus()
     branchToggle.click()
-    await new Promise((resolve) => setTimeout(resolve, 0))
 
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
-    branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
+    expect(document.querySelector('.creative-workspace-tree-branch-toggle')).toBe(branchToggle)
+    expect(document.querySelector('#workspace-creative-1 a').getAttribute('aria-current')).toBe('page')
     expect(branchToggle.getAttribute('aria-expanded')).toBe('false')
     expect(branchToggle.querySelector('svg path').getAttribute('d')).toBe('M9 6L15 12L9 18')
     expect(document.activeElement).toBe(branchToggle)
     expect(controller.treeTarget.scrollTop).toBe(24)
-    let requestUrl = fetchMock.mock.calls[1][0]
-    expect(new URL(requestUrl, window.location.origin).searchParams.getAll('expand[]')).toEqual(['2', '3'])
 
     branchToggle.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -649,7 +649,7 @@ describe('WorkspaceTreeController', () => {
     expect(branchToggle.getAttribute('aria-expanded')).toBe('true')
     expect(branchToggle.querySelector('svg path').getAttribute('d')).toBe('M6 9L12 15L18 9')
     expect(document.activeElement).toBe(branchToggle)
-    requestUrl = fetchMock.mock.calls[2][0]
+    const requestUrl = fetchMock.mock.calls[1][0]
     expect(new URL(requestUrl, window.location.origin).searchParams.getAll('expand[]')).toEqual(['2', '3', '1'])
 
     const panelToggle = document.querySelector('[data-workspace-tree-target="panelToggle"]')
@@ -769,6 +769,7 @@ describe('WorkspaceTreeController', () => {
   })
 
   test('keeps the rendered branch state when a lazy reload fails', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     fetchMock.mockRejectedValueOnce(new Error('offline'))
     jest.spyOn(console, 'error').mockImplementation(() => {})
     const branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
@@ -776,13 +777,14 @@ describe('WorkspaceTreeController', () => {
     branchToggle.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(true)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(false)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
     expect(branchToggle.disabled).toBe(false)
     console.error.mockRestore()
   })
 
   test('ignores a stale non-abort failure after a newer tree request commits', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     let rejectToggleRequest
     fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => {
       rejectToggleRequest = reject
@@ -793,18 +795,19 @@ describe('WorkspaceTreeController', () => {
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1', has_children: true, children: [] }] }),
+      json: async () => ({ creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1', has_children: true, children: [{ id: 2, label: 'Child', url: '/creatives?id=2' }] }] }),
     })
     await controller.load({ showLoading: false, syncChat: false })
     rejectToggleRequest(new Error('stale offline failure'))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(false)
-    expect(controller.committedExpandedCreativeIds.has('1')).toBe(false)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(true)
+    expect(controller.committedExpandedCreativeIds.has('1')).toBe(true)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
   })
 
   test('reverts an aborted toggle when the latest owner request fails', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     let rejectToggleRequest
     fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => {
       rejectToggleRequest = reject
@@ -818,9 +821,9 @@ describe('WorkspaceTreeController', () => {
     rejectToggleRequest(new DOMException('Aborted', 'AbortError'))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(true)
-    expect(controller.committedExpandedCreativeIds.has('1')).toBe(true)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(false)
+    expect(controller.committedExpandedCreativeIds.has('1')).toBe(false)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
     console.error.mockRestore()
   })
 
@@ -1125,7 +1128,7 @@ describe('WorkspaceTreeController', () => {
     await new Promise((resolve) => setTimeout(resolve, 120))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[data-creative-id="1"] > div > a').textContent).toBe('Renamed root')
     expect(document.querySelector('.creative-workspace-tree-branch-toggle').getAttribute('aria-expanded')).toBe('false')
   })
