@@ -198,16 +198,15 @@ export default class extends Controller {
     if (this.selection.size > 0) return
 
     const requestVersion = beginCommentsReload(this)
-    const params = {}
     const requestedHighlightId = this.highlightAfterLoad
-    if (requestedHighlightId) {
-      params.around_comment_id = requestedHighlightId
-    }
+    const params = requestedHighlightId ? { around_comment_id: requestedHighlightId } : {}
 
     const requestTopicId = this.currentTopicId || ""
     const requestCreativeId = this.creativeId
 
-    this.fetchComments(params, { loadVersion: requestVersion }).then((html) => {
+    // Resolves true when this load rendered, false when it rendered an error,
+    // and undefined when it was superseded. Callers may ignore it.
+    return this.fetchComments(params, { loadVersion: requestVersion }).then((html) => {
       // Discard stale responses if creative or topic changed while fetching.
       // This prevents a race condition where switching creatives causes
       // the old creative's comments to overwrite the new creative's list.
@@ -245,13 +244,14 @@ export default class extends Controller {
       this.element.dispatchEvent(new CustomEvent('comments--list:loaded', { bubbles: true }))
       this.reportRenderedAllTopics()
       this.markCommentsRead()
-
+      return true
     }).catch((error) => {
       if (requestVersion !== this._loadCommentsVersion) return
       if (this.creativeId !== requestCreativeId) return
       if (!this.isServerResolvedTopic(requestVersion) &&
           String(this.currentTopicId || "") !== String(requestTopicId)) return
       this.listTarget.innerHTML = `<div class="comments-list-error">${error.message}</div>`
+      return false
     })
   }
 

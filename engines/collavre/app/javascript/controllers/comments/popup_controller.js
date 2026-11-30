@@ -7,6 +7,7 @@ import chatDrafts from '../../lib/chat_drafts'
 import PopupFullscreen from './popup_fullscreen'
 import { openingFocusOptions } from './popup_focus'
 import { scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
+import { resumeResync } from './popup_resume_resync'
 
 const SIZE_STORAGE_KEY = 'commentsPopupSize'
 const CREATIVE_CLICK_EVENT = 'creative-comments-click'
@@ -780,20 +781,19 @@ export default class extends Controller {
   }
 
   handleOnline() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    // Coming back online is a real state change: always refetch, even if a
+    // focus/visibility resync just ran (that one probably failed offline).
+    resumeResync(this, { force: true })
   }
 
   handleWindowFocus() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    resumeResync(this)
   }
 
   handleVisibilityChange() {
-    if (!document.hidden && this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
+    if (document.hidden) return
+    resumeResync(this)
+    if (this.element.style.display === 'flex') {
       // Re-acquire wake lock — released automatically when tab loses visibility
       this._syncWakeLock()
     }

@@ -113,8 +113,10 @@ describe('comment pagination after returning to the app', () => {
     const first = deferred()
     const second = deferred()
     global.fetch = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    // focus + visibilitychange now coalesce into one reload; `online` still
+    // forces a second one, which supersedes the first.
     popup.handleWindowFocus()
-    popup.handleVisibilityChange()
+    popup.handleOnline()
 
     list.dispatchEvent(new Event('scroll'))
     controller.loadOlderComments()
