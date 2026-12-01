@@ -1,3 +1,8 @@
+## v0.31.1 (2026-12-02)
+
+### Changes
+- fa7bba57c feat(gateway): deliver proxy keys over the reverse tunnel (#2053)
+
 ## v0.31.0 (2026-12-02)
 
 ### Changes

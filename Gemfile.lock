@@ -50,7 +50,7 @@ PATH
 PATH
   remote: engines/collavre
   specs:
-    collavre (0.31.0)
+    collavre (0.31.1)
       addressable
       bcrypt
       closure_tree
