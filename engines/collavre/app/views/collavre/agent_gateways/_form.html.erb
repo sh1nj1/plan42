@@ -15,9 +15,19 @@
       <%= form.label :name, t("collavre.agent_gateways.name") %>
       <%= form.text_field :name, required: true, class: "stacked-form-control", placeholder: t("collavre.agent_gateways.name_placeholder") %>
     </div>
-    <div class="form-group">
+    <fieldset class="form-group gateway-form__modes">
+      <legend class="form-label"><%= t("collavre.agent_gateways.connection_mode.label") %></legend>
+      <% Collavre::AgentGateway.connection_modes.each_key do |mode| %>
+        <div class="gateway-form__mode">
+          <%= form.radio_button :connection_mode, mode, checked: agent_gateway.connection_mode == mode, class: "form-check-input" %>
+          <%= form.label "connection_mode_#{mode}", t("collavre.agent_gateways.connection_mode.#{mode}"), class: "form-check-label" %>
+          <small class="form-text text-muted"><%= t("collavre.agent_gateways.connection_mode.#{mode}_help") %></small>
+        </div>
+      <% end %>
+    </fieldset>
+    <div class="form-group gateway-form__direct-only">
       <%= form.label :base_url, t("collavre.agent_gateways.base_url") %>
-      <%= form.url_field :base_url, required: true, class: "stacked-form-control", placeholder: "https://proxy.example.com" %>
+      <%= form.url_field :base_url, class: "stacked-form-control", placeholder: "https://proxy.example.com" %>
       <small class="form-text text-muted">
         <%= t(Current.user.system_admin? ? "collavre.agent_gateways.base_url_help_admin" : "collavre.agent_gateways.base_url_help") %>
       </small>
