@@ -54,8 +54,11 @@ class GatewayTunnelEventBatchTest < ActiveSupport::TestCase
     assert_equal :unprocessable_entity, apply(too_many).status
   end
 
-  test "a non-integer seq is a gap" do
-    assert_equal :conflict, apply([ { "seq" => "0", "type" => "end" } ]).status
+  test "only integer seqs are accepted" do
+    [ "0", 0.0, false, {}, nil ].each do |seq|
+      assert_equal :unprocessable_entity, apply([ { "seq" => seq, "type" => "end" } ]).status, seq.inspect
+    end
+    assert_equal 0, @job.reload.next_seq
   end
 
   test "a rejected batch rolls back its chunks so the corrected retry succeeds" do

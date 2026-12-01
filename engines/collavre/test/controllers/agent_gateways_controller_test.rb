@@ -467,6 +467,7 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_select "turbo-stream[action='replace'][targets='.gateway-settings'] template [data-testid='registration-token']",
                   text: /\Acgr_/
+    assert_select "template section[data-turbo-temporary] [data-testid='registration-token']"
   end
 
   test "the gateway list shows each reverse gateway's tunnel state" do

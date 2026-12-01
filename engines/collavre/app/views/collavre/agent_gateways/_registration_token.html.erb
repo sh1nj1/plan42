@@ -1,6 +1,7 @@
 <div class="gateway-settings gateway-settings--form">
   <h1 class="no-top-margin"><%= t("collavre.agent_gateways.tunnel.token_title", name: @agent_gateway.name) %></h1>
-  <section class="gateway-form__section gateway-token" aria-labelledby="gateway-token-label">
+  <%# Turbo's snapshot cache ignores no-store; Back must not bring the token back. %>
+  <section class="gateway-form__section gateway-token" aria-labelledby="gateway-token-label" data-turbo-temporary>
     <p id="gateway-token-label"><%= t("collavre.agent_gateways.tunnel.token_once", hours: Collavre::AgentGatewayTunnel::REGISTRATION_TOKEN_TTL.in_hours.to_i) %></p>
     <code class="gateway-token__value" data-testid="registration-token"><%= @registration_token %></code>
     <p><%= t("collavre.agent_gateways.tunnel.token_usage") %></p>

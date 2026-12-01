@@ -67,6 +67,7 @@ module Collavre
         tunnel_last_seen_at: nil,
         updated_at: Time.current
       )
+      invalidate_health_after_configuration_change
       tunnel_jobs.unfinished.find_each { |job| job.fail!("Gateway credential was revoked") }
     end
 
@@ -107,8 +108,12 @@ module Collavre
         tunnel_registered_at: Time.current,
         tunnel_last_seen_at: Time.current,
         tunnel_client_name: name.to_s.truncate(100).presence,
-        tunnel_client_version: version.to_s.truncate(50).presence
+        tunnel_client_version: version.to_s.truncate(50).presence,
+        # A new proxy must not inherit the old one's verdict, and advancing
+        # updated_at voids any probe still running against the old credential.
+        updated_at: Time.current
       )
+      invalidate_health_after_configuration_change
       [ self, credential ]
     end
 

@@ -33,6 +33,7 @@ class GatewayTunnelJobTest < ActiveSupport::TestCase
     Collavre::GatewayTunnelJob.claim(@gateway, 1, now: @now)
 
     later = @now + Collavre::GatewayTunnel::LEASE + 1.second
+    job.update_columns(caller_seen_at: later)
     assert_equal [ job ], Collavre::GatewayTunnelJob.claim(@gateway, 1, now: later)
     assert_equal 2, job.reload.delivery_count
 
@@ -104,6 +105,14 @@ class GatewayTunnelJobTest < ActiveSupport::TestCase
     assert_predicate job, :failed?
     assert_predicate job, :finished?
     assert_equal 255, job.error_message.length
+  end
+
+  test "a job whose caller lease lapsed is never handed out" do
+    job = create_tunnel_job(@gateway, caller_seen_at: @now - Collavre::GatewayTunnel::CALLER_TIMEOUT - 1.second)
+
+    assert_empty Collavre::GatewayTunnelJob.claim(@gateway, 1, now: @now)
+    job.update_columns(caller_seen_at: @now)
+    assert_equal [ job ], Collavre::GatewayTunnelJob.claim(@gateway, 1, now: @now)
   end
 
   test "a stale gateway snapshot cannot claim after its credential is revoked or the gateway deactivated" do

@@ -19,7 +19,7 @@ module Collavre
       end
 
       def apply
-        return Result.new(:unprocessable_entity, "events must be an array") unless valid_shape?
+        return Result.new(:unprocessable_entity, "events must be an array of objects with integer seqs") unless valid_shape?
 
         result = nil
         @job.with_lock do
@@ -35,8 +35,10 @@ module Collavre
 
       private
 
+      # `0.0 == 0` in Ruby, so only real integers may name a seq.
       def valid_shape?
-        @events.is_a?(Array) && @events.size <= MAX_EVENTS && @events.all? { |event| event.is_a?(Hash) }
+        @events.is_a?(Array) && @events.size <= MAX_EVENTS &&
+          @events.all? { |event| event.is_a?(Hash) && event["seq"].is_a?(Integer) }
       end
 
       # A job past its liveness window was (or is about to be) failed by the
@@ -53,9 +55,9 @@ module Collavre
 
       def record_events
         attributes = { last_event_at: @now, lease_expires_at: @now + LEASE }
-        @events.sort_by { |event| event["seq"].to_i }.each do |event|
+        @events.sort_by { |event| event["seq"] }.each do |event|
           seq = event["seq"]
-          next if seq.is_a?(Integer) && seq < @job.next_seq
+          next if seq < @job.next_seq
           return Result.new(:conflict, "Expected seq #{@job.next_seq}") unless seq == @job.next_seq
 
           error = apply_event(event, attributes)

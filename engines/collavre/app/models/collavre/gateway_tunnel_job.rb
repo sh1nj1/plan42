@@ -26,10 +26,13 @@ module Collavre
     scope :unfinished, -> { where(state: UNFINISHED_STATES) }
     # A lease that lapsed before any event is the only redelivery allowed: a job
     # that produced output may have had side effects and must not run twice.
+    # Nobody is waiting on a job whose caller lease lapsed, so it is never
+    # started (the sweep fails it).
     scope :claimable, ->(now) do
       where(state: :queued)
         .or(where(state: :leased, next_seq: 0, lease_expires_at: ...now))
         .where(delivery_count: ...GatewayTunnel::MAX_DELIVERIES)
+        .where(caller_seen_at: (now - GatewayTunnel::CALLER_TIMEOUT)..)
     end
 
     # The gateway subquery is part of the same UPDATE, so a credential revoked

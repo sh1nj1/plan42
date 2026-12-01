@@ -125,4 +125,21 @@ class AgentGatewayTunnelTest < ActiveSupport::TestCase
     assert_nil gateway.tunnel_last_seen_at
     assert_equal "unknown", gateway.health_status
   end
+
+  test "a new credential or a revoke drops the previous proxy's health verdict" do
+    gateway = create_reverse_gateway
+    stale = 1.hour.ago
+    healthy = { health_status: Collavre::AgentGateway.health_statuses["ok"], health_engines: { "claude" => {} },
+                health_checked_at: Time.current, updated_at: stale }
+
+    gateway.update_columns(healthy)
+    connect_gateway(gateway)
+    assert_equal "unknown", gateway.health_status
+    assert_empty gateway.health_engines
+    assert_operator gateway.updated_at, :>, stale, "probes started against the old credential are voided"
+
+    gateway.update_columns(healthy)
+    gateway.revoke_tunnel_credential!
+    assert_equal "unknown", gateway.reload.health_status
+  end
 end
