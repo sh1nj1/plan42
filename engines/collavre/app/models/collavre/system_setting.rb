@@ -82,7 +82,7 @@ module Collavre
     def self.clear_all_cache
       # Clear known setting keys
       %w[
-        help_menu_link mcp_tool_approval_required max_login_attempts
+        help_menu_link max_login_attempts
         lockout_duration_minutes session_timeout_minutes password_min_length
         password_reset_rate_limit password_reset_rate_period_minutes
         api_rate_limit api_rate_period_minutes auth_providers_disabled
@@ -121,13 +121,6 @@ module Collavre
     def self.home_page_path_authenticated
       value = cached_value("home_page_path_authenticated")
       value.presence || DEFAULT_HOME_PAGE_PATH_AUTHENTICATED
-    end
-
-    def self.mcp_tool_approval_required?
-      if Current.mcp_tool_approval_required.nil?
-        Current.mcp_tool_approval_required = cached_value("mcp_tool_approval_required") == "true"
-      end
-      Current.mcp_tool_approval_required
     end
 
     # Account lockout settings
