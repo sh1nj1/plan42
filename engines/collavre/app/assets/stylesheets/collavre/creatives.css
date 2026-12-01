@@ -628,12 +628,12 @@ creative-tree-row:not([expanded]) .creative-toggle-btn {
 
 creative-tree-row.chat-active .creative-row {
     background-color: color-mix(in srgb, var(--color-active) 6%, transparent);
-    box-shadow: inset -3px 0 0 var(--color-active);
+    box-shadow: inset 3px 0 0 var(--color-active);
 }
 
 @media (hover: hover) {
     .creative-row:hover {
-        box-shadow: inset -3px 0 0 var(--color-active);
+        box-shadow: inset 3px 0 0 var(--color-active);
     }
 }
 
