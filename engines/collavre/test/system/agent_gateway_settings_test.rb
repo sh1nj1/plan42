@@ -67,8 +67,11 @@ class AgentGatewaySettingsTest < ApplicationSystemTestCase
   test "Turbo shows the one-time registration token after creating and reissuing" do
     visit collavre.new_agent_gateway_path
     fill_in "agent_gateway_name", with: "Office tunnel"
+    generated_help = I18n.t("collavre.agent_gateways.tunnel.generated_secrets_help")
+    assert_no_text generated_help
     choose "agent_gateway_connection_mode_reverse"
-    find("input[name='agent_gateway[admin_key]']").set("tunnel-admin")
+    assert_text generated_help
+    # Keys stay blank: a reverse gateway generates them.
     click_button I18n.t("common.save")
 
     first_token = find("[data-testid='registration-token']").text

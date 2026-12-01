@@ -14,6 +14,9 @@ module Collavre
       tunnel_registration_token_digest tunnel_registration_token_expires_at tunnel_credential_digest
       tunnel_registered_at tunnel_last_seen_at tunnel_client_name tunnel_client_version
     ].freeze
+    # Secrets a reverse gateway generates when left blank. The proxy fetches
+    # them over the tunnel (GET /gateway_tunnel/config), so nobody copies them.
+    GENERATED_SECRET_ATTRIBUTES = %i[admin_key completion_key identity_secret].freeze
 
     included do
       # No generated scopes: `reverse` would shadow Relation#reverse.
@@ -23,6 +26,7 @@ module Collavre
       has_many :tunnel_jobs, class_name: "Collavre::GatewayTunnelJob", dependent: :delete_all
 
       before_validation :drop_base_url_in_reverse_mode
+      before_validation :generate_blank_tunnel_secrets, if: :reverse?
       after_update :drop_tunnel_state_after_leaving_reverse_mode, if: -> { saved_change_to_connection_mode? && direct? }
     end
 
@@ -117,6 +121,18 @@ module Collavre
       [ self, credential ]
     end
 
+    # What a registered proxy needs to serve this gateway, delivered over the
+    # authenticated tunnel instead of copied into the proxy's environment.
+    def tunnel_proxy_config
+      {
+        admin_key: admin_key,
+        completion_key: completion_key.presence,
+        identity_secret: identity_secret.presence,
+        workspace_mode: workspace_mode,
+        provisioning: true
+      }
+    end
+
     # A host no URL dials: `.invalid` never resolves, so a reverse gateway that
     # somehow reached an HTTP transport fails closed instead of leaking.
     def tunnel_origin
@@ -127,6 +143,13 @@ module Collavre
 
     def drop_base_url_in_reverse_mode
       self.base_url = nil if reverse?
+    end
+
+    # 32 random bytes encode to 43 characters, above MIN_IDENTITY_SECRET_BYTES.
+    def generate_blank_tunnel_secrets
+      GENERATED_SECRET_ATTRIBUTES.each do |attribute|
+        public_send("#{attribute}=", SecureRandom.urlsafe_base64(32)) if public_send(attribute).blank?
+      end
     end
 
     def drop_tunnel_state_after_leaving_reverse_mode

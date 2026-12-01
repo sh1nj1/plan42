@@ -105,10 +105,11 @@ en:
         confirm_revoke: Disconnect the proxy now? It must register again with a new token.
         revoked: The gateway credential was revoked. The proxy will disconnect on its next poll.
         direct_only: Registration tokens are only used by reverse tunnel gateways.
+        generated_secrets_help: "In reverse tunnel mode, keys left blank are generated automatically and delivered to the proxy over the tunnel, so the proxy needs no key settings. The proxy picks up changed keys at its next restart."
         token_title: "Registration token for %{name}"
         token_once: "Copy this one-time token now. It is shown only once and expires in %{hours} hours."
         token_usage: "Start cli-openai-proxy with these environment variables. On first start it exchanges the token for a long-lived credential:"
-        token_security: Anyone holding this token can connect a proxy to this gateway until it is used. Keep API_KEYS and AUTH_ADMIN_KEYS set on the proxy.
+        token_security: Anyone holding this token can connect a proxy to this gateway until it is used. The proxy receives its keys from Collavre over the tunnel, so no other key settings are needed.
         done: Done
         status:
           connected: "Connected · %{client} · last seen %{time} ago"
