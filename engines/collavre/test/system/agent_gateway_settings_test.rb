@@ -63,4 +63,22 @@ class AgentGatewaySettingsTest < ApplicationSystemTestCase
       )
     JS
   end
+
+  test "Turbo shows the one-time registration token after creating and reissuing" do
+    visit collavre.new_agent_gateway_path
+    fill_in "agent_gateway_name", with: "Office tunnel"
+    choose "agent_gateway_connection_mode_reverse"
+    find("input[name='agent_gateway[admin_key]']").set("tunnel-admin")
+    click_button I18n.t("common.save")
+
+    first_token = find("[data-testid='registration-token']").text
+    assert first_token.start_with?("cgr_")
+
+    click_link I18n.t("collavre.agent_gateways.tunnel.done")
+    click_button I18n.t("collavre.agent_gateways.tunnel.issue_token")
+
+    second_token = find("[data-testid='registration-token']").text
+    assert second_token.start_with?("cgr_")
+    assert_not_equal first_token, second_token
+  end
 end

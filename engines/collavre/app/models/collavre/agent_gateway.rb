@@ -2,12 +2,16 @@
 
 module Collavre
   class AgentGateway < ApplicationRecord
+    include AgentGatewayTunnel
+
     self.table_name = "agent_gateways"
 
     # Must match the proxy's USER_IDENTITY_HMAC_SECRET.
     MIN_IDENTITY_SECRET_BYTES = 32
     DESKTOP_NATIVE_CREDENTIAL_ATTRIBUTES = %i[admin_key completion_key identity_secret].freeze
-    HEALTH_CONFIGURATION_ATTRIBUTES = %w[active admin_key base_url completion_key identity_secret].freeze
+    HEALTH_CONFIGURATION_ATTRIBUTES = %w[
+      active admin_key base_url completion_key identity_secret connection_mode tunnel_credential_digest
+    ].freeze
 
     # Three probe intervals. A verdict older than this describes a gateway
     # nothing has asked about lately, which is not the same claim as "it
@@ -36,11 +40,13 @@ module Collavre
     normalizes :base_url, with: ->(value) { value.to_s.strip.sub(%r{/+\z}, "") }
     normalizes :tenant_id, with: ->(value) { value.to_s.strip }
 
-    validates :name, :base_url, :admin_key, :tenant_id, presence: true
+    validates :name, :admin_key, :tenant_id, presence: true
+    validates :base_url, presence: true, if: :direct?
     validates :name, uniqueness: { scope: :owner_id }
     validates :tenant_id, format: { with: /\A[A-Za-z0-9][A-Za-z0-9._:@\/-]{0,199}\z/ }
-    validate :base_url_is_http
-    validate :base_url_is_safe_for_owner
+    validate :base_url_is_http, if: :direct?
+    validate :base_url_is_safe_for_owner, if: :direct?
+    validate :desktop_managed_gateway_is_direct
     validate :desktop_managed_base_url_is_immutable
     validate :desktop_managed_credentials_are_immutable
     validate :desktop_managed_gateway_uses_shared_workspace
@@ -69,6 +75,8 @@ module Collavre
     # gateway whose probe loop stopped would otherwise keep serving whatever it
     # last saw — reporting a dead host online for as long as nobody restarts it.
     def health_reachable?
+      return false if reverse? && !tunnel_connected?
+
       active? && health_fresh? && (health_ok? || health_degraded?)
     end
 
@@ -133,7 +141,7 @@ module Collavre
     private
 
     def proxy_base_url
-      base_url.delete_suffix("/v1")
+      reverse? ? tunnel_origin : base_url.delete_suffix("/v1")
     end
 
     def base_url_is_http
@@ -176,6 +184,12 @@ module Collavre
 
     # The macOS bundle deliberately runs one shared local proxy. Per-user
     # routing requires a worker and identity secret that desktop never starts.
+    # The desktop handoff registers a loopback URL; the tunnel is for proxies
+    # Collavre cannot reach.
+    def desktop_managed_gateway_is_direct
+      errors.add(:connection_mode, :desktop_direct_only) if desktop_managed? && reverse?
+    end
+
     def desktop_managed_gateway_uses_shared_workspace
       return unless desktop_managed? && !shared?
 

@@ -151,3 +151,25 @@
   background: var(--color-brand);
   color: var(--text-on-badge);
 }
+
+/* Reverse gateways have no URL to dial. */
+.gateway-form:has(#agent_gateway_connection_mode_reverse:checked) .gateway-form__direct-only {
+  display: none;
+}
+
+.gateway-token {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.gateway-token__value,
+.gateway-token__command {
+  display: block;
+  padding: var(--space-3);
+  border: var(--border-1) solid var(--color-border);
+  border-radius: var(--radius-2);
+  background: var(--surface-input);
+  font-size: var(--text-1);
+  white-space: pre-wrap;
+  user-select: all;
+}
