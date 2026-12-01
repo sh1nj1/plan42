@@ -22,6 +22,9 @@ import "./lib/creative_link_prefetch"
 import "./lib/turbo_stream_actions"
 import "./lib/turbo_confirm"
 import "./lib/utils/creative_link_navigation"
+import { startWorkspaceScrollRestoration } from "./lib/workspace_scroll_restoration"
+
+if (typeof window !== "undefined") startWorkspaceScrollRestoration()
 
 // Export controller registration
 export { registerControllers } from "./controllers"
