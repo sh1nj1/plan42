@@ -1,0 +1,17 @@
+<html>
+  <head>
+    <%= csrf_meta_tags %>
+    <%# Frame responses that advance history become Turbo's page snapshot. Turbo
+        compares their data-turbo-track elements with the current page, and a
+        mismatch permanently disables its scroll restoration. Keep these tags
+        identical to (and in the same order as) the tracked tags in
+        layouts/application. %>
+    <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
+    <%= javascript_include_tag "application", "data-turbo-track": "reload", defer: true, type: "module" %>
+    <%= render "layouts/turbo_tracked_theme_styles" %>
+    <%= yield :head %>
+  </head>
+  <body>
+    <%= yield %>
+  </body>
+</html>

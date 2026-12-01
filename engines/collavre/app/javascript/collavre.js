@@ -22,6 +22,7 @@ import "./lib/creative_link_prefetch"
 import "./lib/turbo_stream_actions"
 import "./lib/turbo_confirm"
 import "./lib/utils/creative_link_navigation"
+import "./lib/workspace_scroll_restoration"
 
 // Export controller registration
 export { registerControllers } from "./controllers"
