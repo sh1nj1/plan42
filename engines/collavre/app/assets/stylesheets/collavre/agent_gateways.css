@@ -157,6 +157,14 @@
   display: none;
 }
 
+.gateway-form .gateway-form__reverse-only {
+  display: none;
+}
+
+.gateway-form:has(input[name="agent_gateway[connection_mode]"][value="reverse"]:checked) .gateway-form__reverse-only {
+  display: block;
+}
+
 .gateway-token {
   display: grid;
   gap: var(--space-3);

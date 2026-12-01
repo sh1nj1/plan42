@@ -13,6 +13,50 @@ class AgentGatewayTunnelTest < ActiveSupport::TestCase
     assert_equal "http://agent-gateway-#{gateway.id}.tunnel.invalid/health", gateway.proxy_path("/health")
   end
 
+  test "reverse gateways generate the keys the owner left blank" do
+    gateway = Collavre::AgentGateway.create!(
+      owner: users(:two), name: "Generated", connection_mode: :reverse, admin_key: "", completion_key: ""
+    )
+
+    keys = gateway.reload.slice(:admin_key, :completion_key, :identity_secret).values
+    assert keys.all?(&:present?)
+    assert_equal keys.uniq, keys
+    assert_operator gateway.identity_secret.bytesize, :>=, Collavre::AgentGateway::MIN_IDENTITY_SECRET_BYTES
+  end
+
+  test "reverse gateways keep the keys the owner typed" do
+    gateway = create_reverse_gateway(connected: false, identity_secret: "i" * 32)
+
+    assert_equal [ "admin", "completion", "i" * 32 ], [ gateway.admin_key, gateway.completion_key, gateway.identity_secret ]
+  end
+
+  test "a cleared key on a reverse gateway is regenerated" do
+    gateway = create_reverse_gateway(connected: false)
+
+    gateway.update!(completion_key: nil)
+
+    assert_predicate gateway.reload.completion_key, :present?
+    assert_not_equal "completion", gateway.completion_key
+  end
+
+  test "direct gateways generate nothing" do
+    gateway = Collavre::AgentGateway.new(owner: users(:two), name: "Direct", base_url: "https://proxy.example.com")
+
+    assert_not gateway.valid?
+    assert gateway.errors.added?(:admin_key, :blank)
+    assert_nil gateway.completion_key
+    assert_nil gateway.identity_secret
+  end
+
+  test "the proxy config carries the gateway's keys and routing" do
+    gateway = create_reverse_gateway(connected: false, identity_secret: "i" * 32, workspace_mode: :per_user)
+
+    assert_equal(
+      { admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32, workspace_mode: "per_user", provisioning: true },
+      gateway.tunnel_proxy_config
+    )
+  end
+
   test "direct gateways still require a URL" do
     gateway = Collavre::AgentGateway.new(owner: users(:two), name: "x", admin_key: "a")
 
