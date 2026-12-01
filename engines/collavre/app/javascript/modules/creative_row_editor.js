@@ -5,7 +5,7 @@ import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSave
 import { updateQueuedCreativeRow, revealCreativeRow, queuedCreativeCompletion, queuedCreativeStatus, enqueueCreativeSnapshot, cacheSavedMarkdownSource, rowRefreshGuard } from './queued_creative_row'
 import { copyEditorIcons, initializeEditorForm, nextEditorTree } from './creative_inline_dataset'
 import { CreativeTypeEditor } from './creative_type_editor'
-import { trackCreate, afterCreated, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeDeferredAnchor, takeFailedDraft, createEditTickets, isMarkdownSourceDraft, fillFailedDraftForm, takeRetryDeletedIds, releaseFailedRows, holdRenderForCreates, trackNewRowSave, warnBeforeUnload, purgeOnUnload } from './background_creative_create'
+import { trackCreate, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeDeferredAnchor, takeFailedDraft, createEditTickets, isMarkdownSourceDraft, fillFailedDraftForm, takeRetryDeletedIds, releaseFailedRows, holdRenderForCreates, trackNewRowSave, warnBeforeUnload, purgeOnUnload } from './background_creative_create'
 import { bindPersistedTree } from './persisted_creative_tree'
 import creativesApi from '../lib/api/creatives'
 import apiQueue from '../lib/api/queue_manager'
@@ -1500,9 +1500,9 @@ function setupEditorSession() {
       const previousTree = findPreviousTree(currentTree);
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
-      // A row above still being created: level down once it has its id, if the
-      // open row is still right below it by then.
-      if (!previousId) return afterCreated(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
+      // A row above still being created: level down once it has its id, unless
+      // another edit request (open, close, add, ...) came in meanwhile.
+      if (!previousId) return editTickets.afterCreate(previousTree, levelDown);
       if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;

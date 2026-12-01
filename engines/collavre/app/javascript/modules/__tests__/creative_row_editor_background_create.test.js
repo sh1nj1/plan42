@@ -342,6 +342,34 @@ describe('Enter on a new creative saves it in the background', () => {
     expect(second.dataset.parentId).toBe('')
   })
 
+  test('a level-down shortcut waiting on the row above does not move a replacement row opened in the same slot', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+      .mockImplementation(() => Promise.resolve(created(78)))
+    const first = await startNewRow('first creative')
+    await pressEnter()
+    appendExistingRow(9)
+    const appendParent = document.createElement('button')
+    appendParent.className = 'append-parent-btn'
+    appendParent.dataset.childId = '9'
+    document.body.appendChild(appendParent)
+
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    document.getElementById('inline-close').click()
+    await flush()
+    appendParent.click()
+    await flush()
+    const replacement = editingTree()
+    // It opens right below the first row, in the slot the closed one left.
+    const trees = [...document.querySelectorAll('.creative-tree')]
+    expect(trees.indexOf(replacement)).toBe(trees.indexOf(first) + 1)
+    firstPost.resolve(created(77))
+    await flush()
+
+    expect(replacement.dataset.parentId).toBe('')
+    expect(document.getElementById('inline-parent-id').value).toBe('')
+  })
+
   test('a level-down shortcut waiting on a create that fails leaves the row where it is', async () => {
     const firstPost = deferred()
     saveMock.mockImplementationOnce(() => firstPost.promise)
