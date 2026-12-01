@@ -1,3 +1,8 @@
+## v0.31.0 (2026-12-02)
+
+### Changes
+- 6da139302 feat(gateway): reverse tunnel so cli-openai-proxy can dial Collavre (#2052)
+
 ## v0.30.0 (2026-12-01)
 
 ### Changes
