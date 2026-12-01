@@ -16,8 +16,13 @@
         <div class="gateway-card__heading">
           <h2 id="gateway-<%= gateway.id %>-name"><%= gateway.name %></h2>
           <% unless gateway.active? %><span class="gateway-badge"><%= t("collavre.agent_gateways.inactive") %></span><% end %>
+          <% if gateway.reverse? %><span class="gateway-badge"><%= t("collavre.agent_gateways.connection_mode.reverse") %></span><% end %>
         </div>
-        <code class="gateway-card__url"><%= gateway.base_url %></code>
+        <% if gateway.reverse? %>
+          <p class="gateway-card__url" role="status"><%= tunnel_status_text(gateway) %></p>
+        <% else %>
+          <code class="gateway-card__url"><%= gateway.base_url %></code>
+        <% end %>
         <dl class="gateway-card__details">
           <div>
             <dt><%= t("collavre.agent_gateways.workspace_mode.label") %></dt>
@@ -35,6 +40,16 @@
             <%= t("collavre.agent_gateways.check") %>
           </button>
           <%= link_to t("collavre.agent_gateways.edit"), collavre.edit_agent_gateway_path(gateway), class: "btn btn-sm btn-secondary" %>
+          <% if gateway.reverse? %>
+            <%= button_to t("collavre.agent_gateways.tunnel.issue_token"), collavre.registration_token_agent_gateway_path(gateway),
+                          class: "btn btn-sm btn-secondary",
+                          form: { data: { turbo_confirm: (t("collavre.agent_gateways.tunnel.confirm_issue_token") if gateway.tunnel_registered?) } } %>
+            <% if gateway.tunnel_registered? || gateway.tunnel_registration_pending? %>
+              <%= button_to t("collavre.agent_gateways.tunnel.revoke"), collavre.revoke_tunnel_agent_gateway_path(gateway),
+                            class: "btn btn-sm btn-danger",
+                            form: { data: { turbo_confirm: t("collavre.agent_gateways.tunnel.confirm_revoke") } } %>
+            <% end %>
+          <% end %>
           <%= button_to t("collavre.agent_gateways.delete"), collavre.agent_gateway_path(gateway), method: :delete,
                         class: "btn btn-sm btn-danger",
                         form: { data: { turbo_confirm: t("collavre.agent_gateways.confirm_delete") } } %>

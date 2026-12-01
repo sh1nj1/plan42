@@ -15,6 +15,10 @@ Collavre::Engine.routes.draw do
   post "desktop/setup/validate-registration-grant", to: "desktop_gateway_registrations#validate_registration_grant", as: :desktop_setup_validate_registration_grant
   post "desktop/setup/gateway-registered", to: "desktop_gateway_registrations#registered", as: :desktop_setup_gateway_registered
   post "desktop/setup/register-gateway", to: "desktop_gateway_registrations#create", as: :desktop_setup_register_gateway
+  # Reverse tunnel: called by cli-openai-proxy, which dials out to Collavre.
+  post "gateway_tunnel/register", to: "gateway_tunnel#register", as: :gateway_tunnel_register
+  get "gateway_tunnel/jobs", to: "gateway_tunnel#jobs", as: :gateway_tunnel_jobs
+  post "gateway_tunnel/jobs/:id/events", to: "gateway_tunnel#events", as: :gateway_tunnel_job_events
   resources :users, only: [ :index, :new, :create, :show, :edit, :update, :destroy ] do
     collection do
       get :new_ai

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -52,10 +52,41 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.index ["user_id"], name: "index_activity_logs_on_user_id"
   end
 
+  create_table "agent_gateway_tunnel_chunks", force: :cascade do |t|
+    t.integer "tunnel_job_id", null: false
+    t.integer "seq", null: false
+    t.binary "data", null: false
+    t.datetime "created_at", null: false
+    t.index ["tunnel_job_id", "seq"], name: "index_agent_gateway_tunnel_chunks_on_tunnel_job_id_and_seq", unique: true
+  end
+
+  create_table "agent_gateway_tunnel_jobs", force: :cascade do |t|
+    t.integer "agent_gateway_id", null: false
+    t.string "public_id", null: false
+    t.integer "state", default: 0, null: false
+    t.string "http_method", null: false
+    t.string "path", null: false
+    t.text "request_headers"
+    t.text "request_body"
+    t.integer "delivery_count", default: 0, null: false
+    t.datetime "lease_expires_at"
+    t.datetime "last_event_at"
+    t.integer "next_seq", default: 0, null: false
+    t.integer "response_status"
+    t.json "response_headers"
+    t.string "error_message"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_gateway_id", "state", "id"], name: "idx_on_agent_gateway_id_state_id_a55e2943af"
+    t.index ["agent_gateway_id"], name: "index_agent_gateway_tunnel_jobs_on_agent_gateway_id"
+    t.index ["public_id"], name: "index_agent_gateway_tunnel_jobs_on_public_id", unique: true
+    t.index ["state", "updated_at"], name: "index_agent_gateway_tunnel_jobs_on_state_and_updated_at"
+  end
+
   create_table "agent_gateways", force: :cascade do |t|
     t.boolean "active", default: true, null: false
     t.text "admin_key", null: false
-    t.string "base_url", null: false
+    t.string "base_url"
     t.text "completion_key"
     t.datetime "created_at", null: false
     t.boolean "desktop_managed", default: false, null: false
@@ -69,9 +100,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.string "tenant_id", default: "collavre", null: false
     t.datetime "updated_at", null: false
     t.integer "workspace_mode", default: 0, null: false
+    t.integer "connection_mode", default: 0, null: false
+    t.string "tunnel_registration_token_digest"
+    t.datetime "tunnel_registration_token_expires_at"
+    t.string "tunnel_credential_digest"
+    t.datetime "tunnel_registered_at"
+    t.datetime "tunnel_last_seen_at"
+    t.string "tunnel_client_name"
+    t.string "tunnel_client_version"
     t.index ["desktop_managed"], name: "index_agent_gateways_on_desktop_managed", unique: true, where: "desktop_managed"
     t.index ["owner_id", "name"], name: "index_agent_gateways_on_owner_id_and_name", unique: true
     t.index ["owner_id"], name: "index_agent_gateways_on_owner_id"
+    t.index ["tunnel_credential_digest"], name: "index_agent_gateways_on_tunnel_credential_digest", unique: true
+    t.index ["tunnel_registration_token_digest"], name: "index_agent_gateways_on_tunnel_registration_token_digest", unique: true
   end
 
   create_table "agent_subscriptions", force: :cascade do |t|
@@ -1343,6 +1384,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
   add_foreign_key "activity_logs", "comments"
   add_foreign_key "activity_logs", "creatives"
   add_foreign_key "activity_logs", "users"
+  add_foreign_key "agent_gateway_tunnel_chunks", "agent_gateway_tunnel_jobs", column: "tunnel_job_id", on_delete: :cascade
+  add_foreign_key "agent_gateway_tunnel_jobs", "agent_gateways", on_delete: :cascade
   add_foreign_key "agent_gateways", "users", column: "owner_id"
   add_foreign_key "agent_workspaces", "agent_gateways"
   add_foreign_key "agent_workspaces", "users"

@@ -110,13 +110,9 @@ module Collavre
       private
 
       def default_http_client(open_timeout, read_timeout, max_response_bytes, request_timeout)
-        requires_endpoint_policy = !@gateway.owner.system_admin? &&
-          !@gateway.desktop_loopback?
-        policy = EndpointPolicy.new if requires_endpoint_policy
-        Collavre::HttpClient.new(
+        Transport.for(@gateway).http_client(
           open_timeout: open_timeout,
           read_timeout: read_timeout,
-          endpoint_policy: policy,
           max_response_bytes: max_response_bytes,
           request_timeout: request_timeout
         )

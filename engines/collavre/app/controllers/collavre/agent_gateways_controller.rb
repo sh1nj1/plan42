@@ -2,7 +2,7 @@
 
 module Collavre
   class AgentGatewaysController < ApplicationController
-    before_action :set_gateway, only: %i[edit update destroy check]
+    before_action :set_gateway, only: %i[edit update destroy check registration_token revoke_tunnel]
 
     def index
       @agent_gateways = Current.user.owned_agent_gateways.order(:name)
@@ -15,6 +15,8 @@ module Collavre
     def create
       @agent_gateway = Current.user.owned_agent_gateways.new(gateway_params)
       if @agent_gateway.save
+        return render_registration_token if @agent_gateway.reverse?
+
         redirect_to agent_gateways_path, notice: t("collavre.agent_gateways.created")
       else
         render :new, status: :unprocessable_entity
@@ -56,6 +58,19 @@ module Collavre
       end
     end
 
+    # Shown once: only the digest is stored. Issuing a new token voids the
+    # previous unused one but leaves a registered proxy connected.
+    def registration_token
+      return redirect_to agent_gateways_path, alert: t("collavre.agent_gateways.tunnel.direct_only") unless @agent_gateway.reverse?
+
+      render_registration_token
+    end
+
+    def revoke_tunnel
+      @agent_gateway.revoke_tunnel_credential!
+      redirect_to agent_gateways_path, notice: t("collavre.agent_gateways.tunnel.revoked")
+    end
+
     def check
       if @agent_gateway.completion_key.present?
         data = connection_check_client(user_key: @agent_gateway.completion_key).engines
@@ -77,9 +92,15 @@ module Collavre
 
     def gateway_params
       params.require(:agent_gateway).permit(
-        :name, :base_url, :admin_key, :completion_key, :identity_secret,
+        :name, :connection_mode, :base_url, :admin_key, :completion_key, :identity_secret,
         :tenant_id, :workspace_mode, :active, :clear_completion_key
       )
+    end
+
+    def render_registration_token
+      @registration_token = @agent_gateway.issue_tunnel_registration_token!
+      response.headers["Cache-Control"] = "no-store"
+      render :registration_token
     end
 
     def retry_connection_check_with_workspace

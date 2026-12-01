@@ -30,6 +30,10 @@ production: &production
     class: Collavre::GatewayHealthSweepJob
     queue: gateway_health
     schedule: every minute
+  gateway_tunnel_sweep:
+    class: Collavre::GatewayTunnelSweepJob
+    queue: default
+    schedule: every minute
   endpoint_health_sweep:
     class: Collavre::EndpointHealthSweepJob
     queue: gateway_health
@@ -87,6 +91,10 @@ desktop:
     class: Collavre::GatewayHealthSweepJob
     queue: gateway_health
     schedule: every minute
+  gateway_tunnel_sweep:
+    class: Collavre::GatewayTunnelSweepJob
+    queue: default
+    schedule: every minute
   endpoint_health_sweep:
     class: Collavre::EndpointHealthSweepJob
     queue: gateway_health
@@ -143,6 +151,10 @@ development:
   gateway_health_sweep:
     class: Collavre::GatewayHealthSweepJob
     queue: gateway_health
+    schedule: every minute
+  gateway_tunnel_sweep:
+    class: Collavre::GatewayTunnelSweepJob
+    queue: default
     schedule: every minute
   endpoint_health_sweep:
     class: Collavre::EndpointHealthSweepJob

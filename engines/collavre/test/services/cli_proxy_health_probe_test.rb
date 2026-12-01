@@ -1,6 +1,9 @@
 require "test_helper"
+require_relative "../support/gateway_tunnel_test_helper"
 
 class CliProxyHealthProbeTest < ActiveSupport::TestCase
+  include GatewayTunnelTestHelper
+
   class FakeClient
     attr_reader :calls
 
@@ -161,6 +164,29 @@ class CliProxyHealthProbeTest < ActiveSupport::TestCase
     probe(ready: Collavre::CliProxy::Client::Error.new("x" * 500))
 
     assert_equal Collavre::CliProxy::HealthProbe::ERROR_LIMIT, @gateway.reload.health_error.length
+  end
+
+  test "a disconnected reverse gateway is unreachable without relaying a probe" do
+    gateway = create_reverse_gateway(name: "Tunnel probe")
+    gateway.update_columns(tunnel_last_seen_at: 1.hour.ago)
+    client = FakeClient.new(ready: { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 } })
+
+    Collavre::CliProxy::HealthProbe.new(gateway: gateway, client: client).call
+
+    assert_empty client.calls
+    assert_equal [ "unreachable", "Reverse tunnel gateway is not connected" ],
+                 [ gateway.reload.health_status, gateway.health_error ]
+  end
+
+  test "a connected reverse gateway relays readiness and stays degraded when the relay fails" do
+    gateway = create_reverse_gateway(name: "Tunnel probe")
+    ready = { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 } }
+    Collavre::CliProxy::HealthProbe.new(gateway: gateway, client: FakeClient.new(ready: ready)).call
+    assert_equal "ok", gateway.reload.health_status
+
+    failure = Collavre::CliProxy::Client::Error.new("Gateway did not accept the request", code: "proxy_unreachable")
+    Collavre::CliProxy::HealthProbe.new(gateway: gateway, client: FakeClient.new(ready: failure)).call
+    assert_equal [ "degraded", "Gateway did not accept the request" ], [ gateway.reload.health_status, gateway.health_error ]
   end
 
   private
