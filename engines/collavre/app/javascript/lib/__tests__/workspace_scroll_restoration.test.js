@@ -6,10 +6,17 @@ import { jest } from '@jest/globals'
 import {
   createWorkspaceScrollRestoration,
   startWorkspaceScrollRestoration,
-  workspaceScrollContainer
+  workspaceScrollContainer,
+  workspaceScrollRestoration
 } from '../workspace_scroll_restoration'
 
 describe('workspace_scroll_restoration', () => {
+  test('starts a restoration on import', () => {
+    expect(workspaceScrollRestoration.positions).toBeInstanceOf(Map)
+    // Detach the import-time instance so it cannot affect the tests below.
+    workspaceScrollRestoration.stop()
+  })
+
   let currentId
   let frames
   let restoration

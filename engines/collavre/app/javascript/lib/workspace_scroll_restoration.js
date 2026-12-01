@@ -80,3 +80,6 @@ export function startWorkspaceScrollRestoration(win = window) {
   restoration.start()
   return restoration
 }
+
+// Started on import, like the other side-effect modules in collavre.js.
+export const workspaceScrollRestoration = startWorkspaceScrollRestoration()
