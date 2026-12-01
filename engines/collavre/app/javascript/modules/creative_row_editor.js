@@ -940,7 +940,8 @@ function setupEditorSession() {
       document.dispatchEvent(new CustomEvent('creative-editing:stop', { detail: { creativeId: null } }));
       return trackCreate(tree, postNewCreative(tree, request, { afterId: afterInput.value, beforeId: beforeInput.value }, {
         save: creativesApi.save,
-        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); },
+        // The open row's level-down may depend on the id this row just got.
+        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); if (currentTree) updateActionButtonStates(); },
         failed: () => form.dataset.saveFailedMessage && alertDialog(form.dataset.saveFailedMessage),
       }));
     }
@@ -1499,8 +1500,11 @@ function setupEditorSession() {
       const previousTree = findPreviousTree(currentTree);
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
-      if (!previousId || previousId === currentTree.dataset?.id) return;
-      if (currentTree.dataset?.parentId === previousId) return;
+      // A row above still being created: level down once it has its id, unless
+      // another edit request (open, close, add, ...) came in meanwhile or the
+      // open row was moved (level up, move up/down) from right below it.
+      if (!previousId) return editTickets.afterCreate(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
+      if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;
       expandChildrenContainer(targetContainer);

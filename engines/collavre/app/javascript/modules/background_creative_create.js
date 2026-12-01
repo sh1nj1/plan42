@@ -247,6 +247,13 @@ export function createEditTickets() {
   let latest = 0
   return {
     take: () => ++latest,
+    // Runs `then` once the row's pending create has given it an id, unless a
+    // later edit request (open, close, add, ...) came in meanwhile; nothing
+    // when no create is pending or it fails.
+    afterCreate(tree, then) {
+      const ticket = ++latest
+      pendingCreate(tree)?.then(() => tree.dataset.id && ticket === latest && then())
+    },
     waitToEdit(tree) {
       const ticket = ++latest
       if (!tree) return true
