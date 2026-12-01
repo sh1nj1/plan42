@@ -22,8 +22,6 @@ ko:
       screening_invalid_thresholds: "임계값은 0보다 크고 1 이하여야 합니다. 주의 임계값은 차단 임계값 이하여야 합니다."
       help_link: "도움말 메뉴 링크 URL"
       help_link_hint: "상단 내비게이션의 \"?\" 메뉴가 이 URL을 엽니다. 외부 사이트 URL은 새 탭에서, 이 사이트의 URL은 현재 창에서 엽니다. 비워두면 기본 전체 기능 페이지를 현재 창에서 엽니다."
-      mcp_tool_approval: "MCP 도구 승인"
-      mcp_tool_approval_hint: "새 MCP 도구 등록 시 시스템 관리자의 승인이 필요합니다."
       creatives_login_required: "Creatives 로그인 필요"
       creatives_login_required_hint: "체크 시, 로그인을 한 사용자만 /creatives 에 접근할 수 있습니다."
       home_page_path: "홈 페이지 경로 (비로그인)"

@@ -22,8 +22,6 @@ en:
       screening_invalid_thresholds: "Thresholds must be greater than 0 and at most 1. The flagged threshold must be at or below the blocked threshold."
       help_link: "Help Menu Link URL"
       help_link_hint: "The \"?\" menu opens this URL. A URL on another site opens in a new tab; one on this site opens in the current window. Leave blank to open the built-in features page in the current window."
-      mcp_tool_approval: "MCP Tool Approval"
-      mcp_tool_approval_hint: "Require system administrator approval for new MCP tools."
       creatives_login_required: "Require Login for Creatives"
       creatives_login_required_hint: "If checked, users must be logged in to view /creatives."
       home_page_path: "Home Page Path (Unauthenticated)"

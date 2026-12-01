@@ -7,7 +7,6 @@ module Collavre
 
       def index
         @help_link = SystemSetting.find_by(key: "help_menu_link")&.value
-        @mcp_tool_approval = SystemSetting.find_by(key: "mcp_tool_approval_required")&.value == "true"
         @creatives_login_required = SystemSetting.creatives_login_required?
         @home_page_path = SystemSetting.home_page_path
         @home_page_path_authenticated = SystemSetting.home_page_path_authenticated
@@ -133,7 +132,6 @@ module Collavre
 
       def restore_access_form_state
         @help_link = params[:help_link]
-        @mcp_tool_approval = params[:mcp_tool_approval] == "1"
         @creatives_login_required = params[:creatives_login_required] == "1"
         @home_page_path = params[:home_page_path]
         @home_page_path_authenticated = params[:home_page_path_authenticated]
@@ -180,7 +178,6 @@ module Collavre
       def settings_from_params
         {
           "help_menu_link" => params[:help_link].to_s.strip,
-          "mcp_tool_approval_required" => boolean_setting(:mcp_tool_approval),
           "creatives_login_required" => boolean_setting(:creatives_login_required),
           "max_login_attempts" => int_setting(:max_login_attempts, SystemSetting::DEFAULT_MAX_LOGIN_ATTEMPTS),
           "lockout_duration_minutes" => int_setting(:lockout_duration_minutes, SystemSetting::DEFAULT_LOCKOUT_DURATION_MINUTES),
