@@ -10,27 +10,72 @@
 // Positions are recorded as the user scrolls, like Turbo does for the window.
 // A frame that advances history pushes the new entry before it swaps content,
 // so any scroll the swap causes is already attributed to the new entry.
+//
+// The restored page is not necessarily ready when Turbo renders it: without a
+// cached snapshot the tree fetches its rows asynchronously, and the workspace
+// may reload its content frame to match the URL. Until those land, the target
+// is clamped to the loading content. So after a restore render the target
+// stays armed and is re-applied whenever the DOM changes, until the user takes
+// over (wheel, touch, pointer, key), another visit starts, or it times out.
 
 export const WORKSPACE_SCROLL_SELECTOR = '.creative-workspace-shell > main'
+export const RESTORE_TIMEOUT_MS = 5000
+const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown']
 
 export function workspaceScrollContainer(doc = document) {
   return doc.querySelector(WORKSPACE_SCROLL_SELECTOR)
 }
 
-export function createWorkspaceScrollRestoration({ doc = document, restorationId, requestFrame }) {
+// Keeps `main` at `position` as the page's DOM changes, until released.
+// User input and the timeout also release it.
+function holdScrollPosition({ doc, position, setTimer, clearTimer, timeoutMs, onRelease }) {
+  const apply = () => {
+    const main = workspaceScrollContainer(doc)
+    if (main && main.scrollTop !== position) main.scrollTop = position
+  }
+  const observer = new doc.defaultView.MutationObserver(apply)
+  const release = () => {
+    observer.disconnect()
+    clearTimer(timer)
+    USER_SCROLL_EVENTS.forEach((type) => doc.removeEventListener(type, release, true))
+    onRelease()
+  }
+  const timer = setTimer(release, timeoutMs)
+  observer.observe(doc.documentElement, { childList: true, subtree: true })
+  USER_SCROLL_EVENTS.forEach((type) => doc.addEventListener(type, release, { capture: true, passive: true }))
+  apply()
+  return { apply, release }
+}
+
+function toggleListeners(doc, handlers, method) {
+  Object.entries(handlers).forEach(([type, handler]) => {
+    doc[method](type, handler, type === 'scroll' ? { capture: true, passive: true } : undefined)
+  })
+}
+
+export function createWorkspaceScrollRestoration({
+  doc = document,
+  restorationId,
+  setTimer = (callback, delay) => setTimeout(callback, delay),
+  clearTimer = (timer) => clearTimeout(timer),
+  timeoutMs = RESTORE_TIMEOUT_MS
+}) {
   const positions = new Map()
+  // Target picked by the restore visit, applied once its page renders.
   let pendingRestore = null
+  // Hold on the target while the restored page finishes loading.
+  let active = null
 
   const save = () => {
+    // While a restore is held, the clamped scroll of loading content is not the
+    // user's position; keep the saved target instead.
+    if (active) return
     const main = workspaceScrollContainer(doc)
     const id = restorationId()
     if (main && id) positions.set(id, main.scrollTop)
   }
 
-  const apply = () => {
-    const main = workspaceScrollContainer(doc)
-    if (main && pendingRestore !== null) main.scrollTop = pendingRestore
-  }
+  const finish = () => active?.release()
 
   const handlers = {
     // Scroll events do not bubble, so this listens in the capture phase.
@@ -39,34 +84,26 @@ export function createWorkspaceScrollRestoration({ doc = document, restorationId
     },
     'turbo:before-visit': save,
     'turbo:visit': (event) => {
+      finish()
       const id = restorationId()
       pendingRestore = event.detail?.action === 'restore' && positions.has(id) ? positions.get(id) : null
     },
-    'turbo:render': apply,
-    'turbo:load': () => {
+    'turbo:render': () => {
       if (pendingRestore === null) return
-      apply()
-      // The tree can grow after load; try again once layout has settled.
       const position = pendingRestore
       pendingRestore = null
-      requestFrame(() => {
-        const main = workspaceScrollContainer(doc)
-        if (main && main.scrollTop !== position) main.scrollTop = position
-      })
-    }
+      active = holdScrollPosition({ doc, position, setTimer, clearTimer, timeoutMs, onRelease: () => { active = null } })
+    },
+    'turbo:load': () => active?.apply()
   }
 
   return {
     positions,
-    start() {
-      Object.entries(handlers).forEach(([type, handler]) => {
-        doc.addEventListener(type, handler, type === 'scroll' ? { capture: true, passive: true } : undefined)
-      })
-    },
+    isRestoring: () => active !== null,
+    start: () => toggleListeners(doc, handlers, 'addEventListener'),
     stop() {
-      Object.entries(handlers).forEach(([type, handler]) => {
-        doc.removeEventListener(type, handler, type === 'scroll' ? { capture: true } : undefined)
-      })
+      finish()
+      toggleListeners(doc, handlers, 'removeEventListener')
     }
   }
 }
@@ -74,8 +111,7 @@ export function createWorkspaceScrollRestoration({ doc = document, restorationId
 export function startWorkspaceScrollRestoration(win = window) {
   const restoration = createWorkspaceScrollRestoration({
     doc: win.document,
-    restorationId: () => win.Turbo?.session?.restorationIdentifier,
-    requestFrame: (callback) => win.requestAnimationFrame(callback)
+    restorationId: () => win.Turbo?.session?.restorationIdentifier
   })
   restoration.start()
   return restoration

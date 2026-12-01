@@ -28,6 +28,19 @@ class WorkspaceBackScrollRestorationTest < ApplicationSystemTestCase
     assert_restored_after_round_trip { page.evaluate_script("document.querySelector('#{MAIN}').scrollTop") }
   end
 
+  test "Back restores the workspace main scroll position when the page is not cached" do
+    resize_window_to(1280, 900)
+    sign_in_via_ui(@user)
+
+    open_list_scrolled_to { |top| page.execute_script("document.querySelector('#{MAIN}').scrollTop = #{top}") }
+
+    # Without a snapshot Turbo refetches the page and the tree loads its rows
+    # asynchronously after the restore render.
+    assert_restored_after_round_trip(before_back: -> { page.execute_script("Turbo.cache.clear()") }) do
+      page.evaluate_script("document.querySelector('#{MAIN}').scrollTop")
+    end
+  end
+
   test "Back restores the window scroll position on mobile" do
     resize_window_to(390, 844)
     sign_in_via_ui(@user)
@@ -52,7 +65,7 @@ class WorkspaceBackScrollRestorationTest < ApplicationSystemTestCase
     JS
   end
 
-  def assert_restored_after_round_trip(&scroll_position)
+  def assert_restored_after_round_trip(before_back: nil, &scroll_position)
     assert_operator scroll_position.call, :>=, SCROLL_TOP - 1
 
     page.execute_script("document.addEventListener('turbo:load', () => { window.__workspaceVisitLoaded = true }, { once: true })")
@@ -62,6 +75,7 @@ class WorkspaceBackScrollRestorationTest < ApplicationSystemTestCase
     # back in between would race that visit rather than test restoration.
     wait_until { page.evaluate_script("window.__workspaceVisitLoaded === true") }
 
+    before_back&.call
     page.go_back
     assert_current_path collavre.creatives_path(id: @parent.id), wait: 10
     assert_selector "creative-tree-row[creative-id='#{@target.id}']", wait: 10
