@@ -1,3 +1,9 @@
+## v0.2.5 (2026-12-01)
+
+### Changes
+- 38b15cf87 feat: add native and chat decision adapters for trigger loops (#1841)
+- 8bfcf30bd feat: add cache-aware token usage and requester statistics (#1727)
+
 ## v0.2.4 (2026-09-02)
 
 ### Changes
