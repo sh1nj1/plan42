@@ -71,6 +71,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_000000) do
     t.integer "delivery_count", default: 0, null: false
     t.datetime "lease_expires_at"
     t.datetime "last_event_at"
+    t.datetime "caller_seen_at", null: false
     t.integer "next_seq", default: 0, null: false
     t.integer "response_status"
     t.json "response_headers"

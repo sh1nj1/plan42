@@ -18,7 +18,10 @@ module Collavre
     # Carries the proxy completion key and the prompt.
     encrypts :request_headers, :request_body
 
-    before_validation { self.public_id ||= SecureRandom.urlsafe_base64(24) }
+    before_validation do
+      self.public_id ||= SecureRandom.urlsafe_base64(24)
+      self.caller_seen_at ||= Time.current
+    end
 
     scope :unfinished, -> { where(state: UNFINISHED_STATES) }
     # A lease that lapsed before any event is the only redelivery allowed: a job
@@ -29,10 +32,16 @@ module Collavre
         .where(delivery_count: ...GatewayTunnel::MAX_DELIVERIES)
     end
 
+    # The gateway subquery is part of the same UPDATE, so a credential revoked
+    # (or a gateway deactivated) while a long poll waits cannot claim work with
+    # the poll's stale authentication.
     def self.claim(gateway, limit, now: Time.current)
+      authorized = AgentGateway.reverse_tunnel.where(
+        id: gateway.id, active: true, tunnel_credential_digest: gateway.tunnel_credential_digest
+      ).select(:id)
       ids = gateway.tunnel_jobs.claimable(now).order(:id).limit(limit).pluck(:id)
       claimed = ids.select do |id|
-        where(id: id).claimable(now).update_all(
+        where(id: id, agent_gateway_id: authorized).claimable(now).update_all(
           [ "state = ?, lease_expires_at = ?, last_event_at = ?, delivery_count = delivery_count + 1, updated_at = ?",
             states.fetch("leased"), now + GatewayTunnel::LEASE, now, now ]
         ) == 1
@@ -56,11 +65,26 @@ module Collavre
 
     # Why this job can no longer succeed, or nil while it still can.
     def expiry_reason(now = Time.current)
-      case state
-      when "queued" then pickup_expiry(created_at, now)
-      when "leased" then lease_expiry(now)
-      when "running" then "Gateway stopped responding" if last_event_at < now - GatewayTunnel::LIVENESS
+      proxy_expiry(now) || ("Caller stopped waiting" if caller_seen_at < now - GatewayTunnel::CALLER_TIMEOUT)
+    end
+
+    # Expiry is re-read under the row lock event uploads take, so a heartbeat
+    # or re-claim that lands after a stale read cannot be overridden.
+    def fail_if_expired!(now = Time.current)
+      with_lock do
+        reason = expiry_reason(now)
+        fail!(reason) if reason
+        reason
       end
+    end
+
+    # The caller writes this while it waits; throttled because it polls fast.
+    def touch_caller!(now = Time.current)
+      return if caller_seen_at > now - GatewayTunnel::CALLER_TOUCH_INTERVAL
+
+      self.class.where(id: id).update_all(caller_seen_at: now)
+      self.caller_seen_at = now
+      clear_attribute_changes([ :caller_seen_at ])
     end
 
     def fail!(message)
@@ -72,6 +96,14 @@ module Collavre
     end
 
     private
+
+    def proxy_expiry(now)
+      case state
+      when "queued" then pickup_expiry(created_at, now)
+      when "leased" then lease_expiry(now)
+      when "running" then "Gateway stopped responding" if last_event_at < now - GatewayTunnel::LIVENESS
+      end
+    end
 
     def finish!(state, **attributes)
       self.class.where(id: id, state: UNFINISHED_STATES)

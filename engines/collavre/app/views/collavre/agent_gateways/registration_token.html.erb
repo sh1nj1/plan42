@@ -1,13 +1,1 @@
-<div class="gateway-settings gateway-settings--form">
-  <h1 class="no-top-margin"><%= t("collavre.agent_gateways.tunnel.token_title", name: @agent_gateway.name) %></h1>
-  <section class="gateway-form__section gateway-token" aria-labelledby="gateway-token-label">
-    <p id="gateway-token-label"><%= t("collavre.agent_gateways.tunnel.token_once", hours: Collavre::AgentGatewayTunnel::REGISTRATION_TOKEN_TTL.in_hours.to_i) %></p>
-    <code class="gateway-token__value" data-testid="registration-token"><%= @registration_token %></code>
-    <p><%= t("collavre.agent_gateways.tunnel.token_usage") %></p>
-    <code class="gateway-token__command">COLLAVRE_URL=<%= request.base_url %> \
-COLLAVRE_REGISTRATION_TOKEN=<%= @registration_token %> \
-cli-openai-proxy</code>
-    <p class="text-muted"><%= t("collavre.agent_gateways.tunnel.token_security") %></p>
-  </section>
-  <p><%= link_to t("collavre.agent_gateways.tunnel.done"), collavre.agent_gateways_path, class: "btn btn-primary" %></p>
-</div>
+<%= render "registration_token" %>

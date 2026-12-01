@@ -75,8 +75,9 @@ module Collavre
       def refresh!
         @job.reload
         check_deadline!
-        reason = @job.expiry_reason(@clock.call)
-        @job.fail!(reason) && @job.reload if reason
+        now = @clock.call
+        @job.touch_caller!(now)
+        @job.reload if @job.expiry_reason(now) && @job.fail_if_expired!(now)
         @job
       end
 

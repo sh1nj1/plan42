@@ -85,6 +85,44 @@ class GatewayTunnelControllerTest < ActionDispatch::IntegrationTest
     assert_response :no_content
   end
 
+  test "a credential revoked during a long poll answers 401 and claims nothing queued afterwards" do
+    job = nil
+    revoke = lambda do |_seconds|
+      @gateway.revoke_tunnel_credential!
+      job = create_tunnel_job(@gateway)
+    end
+    Collavre::GatewayTunnelController.stub(:pause, revoke) do
+      get "/gateway_tunnel/jobs", params: { wait: 60 }, headers: @auth
+    end
+
+    assert_response :unauthorized
+    assert_predicate job.reload, :queued?
+  end
+
+  test "event uploads keep a proxy that stopped polling at capacity connected" do
+    job = claimed_job
+    @gateway.update_columns(tunnel_last_seen_at: 1.minute.ago)
+
+    post_events(job, [])
+
+    assert_response :success
+    assert_predicate @gateway.reload, :tunnel_connected?
+  end
+
+  test "event payloads are filtered from request logs" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    params = { "events" => [ { "seq" => 1, "type" => "chunk", "data_base64" => "c2VjcmV0" },
+                             { "seq" => 2, "type" => "head", "status" => 200, "headers" => { "x" => "y" } },
+                             { "seq" => 3, "type" => "error", "message" => "prompt echo" } ] }
+
+    events = filter.filter(params)["events"]
+
+    assert_equal "[FILTERED]", events[0]["data_base64"]
+    assert_equal "[FILTERED]", events[1]["headers"]
+    assert_equal "[FILTERED]", events[2]["message"]
+    assert_equal 200, events[1]["status"]
+  end
+
   test "events stream into the job and repeated seqs are ignored" do
     job = claimed_job
     events = [

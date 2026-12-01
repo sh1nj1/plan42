@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 module Collavre
-  # Fails tunnel jobs whose caller died without settling them (the caller
-  # normally applies the same expiry rules while it waits), and prunes finished
+  # Fails tunnel jobs whose caller or proxy went away without settling them
+  # (a live caller applies the same expiry rules while it waits), and prunes finished
   # jobs so request headers and bodies do not outlive their use.
   class GatewayTunnelSweepJob < ApplicationJob
     RETENTION = 1.hour
@@ -12,8 +12,7 @@ module Collavre
 
     def perform(now: Time.current)
       GatewayTunnelJob.unfinished.includes(:agent_gateway).find_each do |job|
-        reason = job.expiry_reason(now)
-        job.fail!(reason) if reason
+        job.fail_if_expired!(now) if job.expiry_reason(now)
       end
       GatewayTunnelJob.where.not(state: GatewayTunnelJob::UNFINISHED_STATES)
                       .where(updated_at: ...(now - RETENTION))

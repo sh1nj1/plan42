@@ -456,6 +456,19 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "Turbo form posts receive the one-time token as a stream" do
+    sign_in_as(@owner, password: "password")
+    gateway = create_reverse_gateway(owner: @owner)
+
+    post collavre.registration_token_agent_gateway_path(gateway), as: :turbo_stream
+
+    assert_response :success
+    assert_equal "text/vnd.turbo-stream.html", response.media_type
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_select "turbo-stream[action='replace'][targets='.gateway-settings'] template [data-testid='registration-token']",
+                  text: /\Acgr_/
+  end
+
   test "the gateway list shows each reverse gateway's tunnel state" do
     sign_in_as(@owner, password: "password")
     connected = create_reverse_gateway(owner: @owner, name: "Connected")

@@ -105,4 +105,49 @@ class GatewayTunnelJobTest < ActiveSupport::TestCase
     assert_predicate job, :finished?
     assert_equal 255, job.error_message.length
   end
+
+  test "a stale gateway snapshot cannot claim after its credential is revoked or the gateway deactivated" do
+    job = create_tunnel_job(@gateway)
+    stale = Collavre::AgentGateway.find(@gateway.id)
+
+    @gateway.update_columns(active: false)
+    assert_empty Collavre::GatewayTunnelJob.claim(stale, 1, now: @now)
+    @gateway.update_columns(active: true, tunnel_credential_digest: "rotated")
+    assert_empty Collavre::GatewayTunnelJob.claim(stale, 1, now: @now)
+    assert_predicate job.reload, :queued?
+  end
+
+  test "a job whose caller stopped renewing expires even while the proxy is live" do
+    job = create_tunnel_job(@gateway, state: :running, last_event_at: @now, caller_seen_at: @now)
+    later = @now + Collavre::GatewayTunnel::CALLER_TIMEOUT + 1.second
+    job.last_event_at = later
+
+    assert_nil job.expiry_reason(@now + 1.second)
+    assert_equal "Caller stopped waiting", job.expiry_reason(later)
+  end
+
+  test "the caller lease is renewed at most every few seconds" do
+    job = create_tunnel_job(@gateway, caller_seen_at: @now)
+
+    job.touch_caller!(@now + 1.second)
+    assert_equal @now.to_i, job.reload.caller_seen_at.to_i
+
+    job.touch_caller!(@now + 10.seconds)
+    assert_equal (@now + 10.seconds).to_i, job.caller_seen_at.to_i
+    assert_not job.changed?
+    assert_equal (@now + 10.seconds).to_i, job.reload.caller_seen_at.to_i
+  end
+
+  test "expiry is rechecked under the row lock before failing" do
+    job = create_tunnel_job(@gateway, state: :running, last_event_at: @now)
+    later = @now + Collavre::GatewayTunnel::LIVENESS + 1.second
+    assert job.expiry_reason(later), "the stale snapshot looks expired"
+
+    Collavre::GatewayTunnelJob.where(id: job.id).update_all(last_event_at: later, caller_seen_at: later)
+
+    assert_nil job.fail_if_expired!(later)
+    assert_predicate job.reload, :running?
+    assert_equal "Gateway stopped responding", job.fail_if_expired!(later + Collavre::GatewayTunnel::LIVENESS + 1.second)
+    assert_predicate job.reload, :failed?
+  end
 end

@@ -21,11 +21,16 @@ module Collavre
       def apply
         return Result.new(:unprocessable_entity, "events must be an array") unless valid_shape?
 
+        result = nil
         @job.with_lock do
-          next Result.new(:gone, "Job is no longer wanted") unless accepting?
+          next result = Result.new(:gone, "Job is no longer wanted") unless accepting?
 
-          record_events
+          result = record_events
+          # A rejected batch must leave no chunks behind, or its corrected
+          # retry collides with them on (tunnel_job_id, seq).
+          raise ActiveRecord::Rollback unless result.status == :ok
         end
+        result
       end
 
       private

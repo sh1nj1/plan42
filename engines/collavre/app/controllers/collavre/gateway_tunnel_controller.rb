@@ -34,12 +34,16 @@ module Collavre
 
     def jobs
       jobs = wait_for_jobs(capacity, wait_seconds)
+      return render_error("Invalid gateway credential", :unauthorized) if jobs.nil?
       return head :no_content if jobs.empty?
 
       render json: { jobs: jobs.map(&:payload) }
     end
 
+    # Uploads count as liveness too: a proxy at full capacity stops polling
+    # but keeps sending heartbeats and chunks.
     def events
+      @gateway.touch_tunnel_seen!
       job = @gateway.tunnel_jobs.find_by(public_id: params[:id].to_s)
       return render_error("Unknown job", :not_found) unless job
 
@@ -52,21 +56,32 @@ module Collavre
     private
 
     def authenticate_gateway!
-      @gateway = authenticate_with_http_token { |token, _options| AgentGateway.find_by_tunnel_credential(token) }
+      @gateway = authenticate_with_http_token do |token, _options|
+        @credential = token
+        AgentGateway.find_by_tunnel_credential(token)
+      end
       render_error("Invalid gateway credential", :unauthorized) unless @gateway
     end
 
     # Polling the database keeps every web task interchangeable: a job queued
-    # by any process is visible to whichever task holds the poll.
+    # by any process is visible to whichever task holds the poll. Returns nil
+    # once the credential is revoked mid-poll, so the proxy gets its 401 now.
     def wait_for_jobs(limit, wait)
       deadline = Time.current + wait
       loop do
+        return unless credential_current?
+
         @gateway.touch_tunnel_seen!(name: request.headers["X-Gateway-Name"])
-        jobs = @gateway.active? ? GatewayTunnelJob.claim(@gateway, limit) : []
+        jobs = GatewayTunnelJob.claim(@gateway, limit)
         return jobs if jobs.any? || Time.current >= deadline
 
         self.class.pause(POLL_INTERVAL)
       end
+    end
+
+    def credential_current?
+      @gateway.reload
+      @gateway.reverse? && @gateway.tunnel_credential_digest == AgentGateway.tunnel_digest(@credential)
     end
 
     def capacity

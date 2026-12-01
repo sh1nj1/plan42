@@ -58,6 +58,18 @@ class GatewayTunnelEventBatchTest < ActiveSupport::TestCase
     assert_equal :conflict, apply([ { "seq" => "0", "type" => "end" } ]).status
   end
 
+  test "a rejected batch rolls back its chunks so the corrected retry succeeds" do
+    chunk = { "seq" => 1, "type" => "chunk", "data_base64" => Base64.strict_encode64("hi") }
+
+    assert_equal :conflict, apply([ head_event(0), chunk, { "seq" => 3, "type" => "end" } ]).status
+    assert_empty @job.reload.chunks
+    assert_equal 0, @job.next_seq
+
+    assert_equal :ok, apply([ head_event(0), chunk, { "seq" => 2, "type" => "end" } ]).status
+    assert_equal [ "hi" ], @job.reload.chunks.pluck(:data)
+    assert_predicate @job, :completed?
+  end
+
   private
 
   def apply(events)

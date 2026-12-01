@@ -31,6 +31,7 @@ class AddReverseTunnelToAgentGateways < ActiveRecord::Migration[8.1]
       t.integer :delivery_count, null: false, default: 0
       t.datetime :lease_expires_at
       t.datetime :last_event_at
+      t.datetime :caller_seen_at, null: false
       t.integer :next_seq, null: false, default: 0
       t.integer :response_status
       t.json :response_headers

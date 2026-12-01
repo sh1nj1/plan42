@@ -100,7 +100,14 @@ module Collavre
     def render_registration_token
       @registration_token = @agent_gateway.issue_tunnel_registration_token!
       response.headers["Cache-Control"] = "no-store"
-      render :registration_token
+      respond_to do |format|
+        # Turbo rejects a 200 HTML answer to a form post, and a redirect would
+        # need the plaintext token to outlive this response.
+        format.turbo_stream do
+          render turbo_stream: turbo_stream.replace_all(".gateway-settings", partial: "collavre/agent_gateways/registration_token")
+        end
+        format.html { render :registration_token }
+      end
     end
 
     def retry_connection_check_with_workspace

@@ -16,6 +16,10 @@ module Collavre
     PICKUP_TIMEOUT = 30.seconds
     NOT_CONNECTED_TIMEOUT = 10.seconds
     MAX_DELIVERIES = 3
+    # A caller that died without cancelling (SIGKILL, OOM) stops renewing its
+    # job; the proxy's next upload is then answered 410 and its run killed.
+    CALLER_TIMEOUT = 30.seconds
+    CALLER_TOUCH_INTERVAL = 5.seconds
 
     class Error < StandardError
       attr_reader :code

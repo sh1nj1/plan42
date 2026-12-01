@@ -22,4 +22,15 @@ class GatewayTunnelSweepJobTest < ActiveJob::TestCase
     assert_not Collavre::GatewayTunnelChunk.exists?(tunnel_job_id: old.id)
     assert Collavre::GatewayTunnelJob.exists?(recent.id)
   end
+
+  test "fails a job whose caller died while the proxy kept streaming" do
+    gateway = create_reverse_gateway
+    now = Time.current
+    job = create_tunnel_job(gateway, state: :running, last_event_at: now, caller_seen_at: now - 1.minute)
+
+    Collavre::GatewayTunnelSweepJob.perform_now(now: now)
+
+    assert_predicate job.reload, :failed?
+    assert_equal "Caller stopped waiting", job.error_message
+  end
 end
