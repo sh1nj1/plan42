@@ -370,6 +370,33 @@ describe('Enter on a new creative saves it in the background', () => {
     expect(document.getElementById('inline-parent-id').value).toBe('')
   })
 
+  test('a level-down shortcut waiting on the row above is dropped once the row is moved out from under it', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+      .mockImplementation(() => Promise.resolve(created(78)))
+    const { tree: parent } = appendExistingRow(5)
+    clickRow(parent)
+    await flush()
+    editorOptions.onKeyDown({ key: 'Enter', altKey: true, preventDefault: jest.fn() }, {})
+    await flush()
+    type('first child')
+    const second = await pressEnter()
+    type('second child')
+    expect(second.dataset.parentId).toBe('5')
+
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    document.getElementById('inline-level-up').click()
+    expect(document.getElementById('inline-parent-id').value).toBe('')
+    firstPost.resolve(created(77))
+    await flush()
+
+    // Still outdented: not moved back under 5, the row now above it.
+    expect(document.getElementById('inline-parent-id').value).toBe('')
+    expect(second.dataset.parentId).toBeFalsy()
+    document.getElementById('inline-close').click()
+    await flush()
+  })
+
   test('a level-down shortcut waiting on a create that fails leaves the row where it is', async () => {
     const firstPost = deferred()
     saveMock.mockImplementationOnce(() => firstPost.promise)

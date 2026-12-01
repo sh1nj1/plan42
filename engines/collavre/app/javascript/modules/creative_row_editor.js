@@ -1501,8 +1501,9 @@ function setupEditorSession() {
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
       // A row above still being created: level down once it has its id, unless
-      // another edit request (open, close, add, ...) came in meanwhile.
-      if (!previousId) return editTickets.afterCreate(previousTree, levelDown);
+      // another edit request (open, close, add, ...) came in meanwhile or the
+      // open row was moved (level up, move up/down) from right below it.
+      if (!previousId) return editTickets.afterCreate(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
       if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;
