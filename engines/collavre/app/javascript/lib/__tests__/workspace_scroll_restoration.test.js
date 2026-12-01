@@ -24,17 +24,29 @@ describe('workspace_scroll_restoration', () => {
 
   // jsdom has no layout, so model the browser clamping scrollTop to the
   // scrollable height of whatever content `main` currently holds.
-  const renderShell = ({ rows = 100 } = {}) => {
-    document.body.innerHTML = '<div class="creative-workspace-shell"><main></main></div>'
-    const main = workspaceScrollContainer()
+  const clampScrollTop = (element, main) => {
     let top = 0
-    Object.defineProperty(main, 'scrollTop', {
+    Object.defineProperty(element, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value) => { top = Math.max(0, Math.min(value, main.querySelectorAll('.row').length * 50 - 500)) }
     })
+  }
+  // jsdom has no document.scrollingElement; stand in for the window scroller.
+  let windowScroller
+  const renderShell = ({ rows = 100 } = {}) => {
+    document.body.innerHTML = '<div class="creative-workspace-shell"><main></main></div>'
+    const main = workspaceScrollContainer()
+    clampScrollTop(main, main)
+    windowScroller = document.createElement('html')
+    clampScrollTop(windowScroller, main)
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, get: () => windowScroller })
     addRows(main, rows)
     return main
+  }
+  const scrollWindowTo = (top) => {
+    windowScroller.scrollTop = top
+    document.dispatchEvent(new Event('scroll'))
   }
   const addRows = (main, count) => {
     for (let i = 0; i < count; i += 1) main.insertAdjacentHTML('beforeend', '<div class="row"></div>')
@@ -69,6 +81,7 @@ describe('workspace_scroll_restoration', () => {
   afterEach(() => {
     restoration.stop()
     document.body.innerHTML = ''
+    delete document.scrollingElement
   })
 
   test('restores main scrollTop after a restore visit renders a fresh body', () => {
@@ -83,6 +96,32 @@ describe('workspace_scroll_restoration', () => {
     expect(restored.scrollTop).toBe(2000)
   })
 
+  test('restores the window scroll on narrow screens once late rows arrive', async () => {
+    renderShell()
+    scrollWindowTo(1800)
+    expect(restoration.positions.get('list')).toEqual({ main: 0, window: 1800 })
+    dispatch('turbo:before-visit')
+    currentId = 'item'
+    dispatch('turbo:visit', { action: 'advance' })
+    dispatch('turbo:load')
+    currentId = 'list'
+    dispatch('turbo:visit', { action: 'restore' })
+
+    // Uncached Back: Turbo's own window restore is clamped by the loading tree.
+    const restored = renderShell({ rows: 0 })
+    dispatch('turbo:render')
+    dispatch('turbo:load')
+    expect(windowScroller.scrollTop).toBe(0)
+
+    scrollWindowTo(0)
+    expect(restoration.positions.get('list').window).toBe(1800)
+
+    addRows(restored, 100)
+    await mutationsFlushed()
+    expect(windowScroller.scrollTop).toBe(1800)
+    expect(restored.scrollTop).toBe(0)
+  })
+
   test('holds the target until rows that load after render arrive', async () => {
     leaveAndComeBack(renderShell())
 
@@ -95,7 +134,7 @@ describe('workspace_scroll_restoration', () => {
 
     // The clamped scroll of the loading content must not replace the target.
     restored.dispatchEvent(new Event('scroll'))
-    expect(restoration.positions.get('list')).toBe(2000)
+    expect(restoration.positions.get('list')).toEqual({ main: 2000, window: 0 })
 
     addRows(restored, 20)
     await mutationsFlushed()
@@ -127,7 +166,7 @@ describe('workspace_scroll_restoration', () => {
     expect(restored.scrollTop).toBe(0)
 
     scrollTo(restored, 300)
-    expect(restoration.positions.get('list')).toBe(300)
+    expect(restoration.positions.get('list').main).toBe(300)
   })
 
   test('stops holding when the timeout fires', async () => {
@@ -168,8 +207,8 @@ describe('workspace_scroll_restoration', () => {
     dispatch('turbo:render')
     dispatch('turbo:load')
 
-    expect(restoration.positions.get('list')).toBe(2000)
-    expect(restoration.positions.get('item')).toBe(0)
+    expect(restoration.positions.get('list')).toEqual({ main: 2000, window: 0 })
+    expect(restoration.positions.get('item')).toEqual({ main: 0, window: 0 })
     expect(restoration.isRestoring()).toBe(false)
   })
 
@@ -200,7 +239,7 @@ describe('workspace_scroll_restoration', () => {
     document.body.innerHTML = ''
     dispatch('turbo:render')
     dispatch('turbo:load')
-    expect(restoration.positions.get('list')).toBe(700)
+    expect(restoration.positions.get('list').main).toBe(700)
   })
 
   test('does not save without a restoration identifier', () => {
@@ -218,7 +257,7 @@ describe('workspace_scroll_restoration', () => {
     expect(restoration.isRestoring()).toBe(false)
     scrollTo(renderShell(), 100)
     dispatch('turbo:before-visit')
-    expect(restoration.positions.get('list')).toBe(2000)
+    expect(restoration.positions.get('list')).toEqual({ main: 2000, window: 0 })
   })
 
   test('uses real timers by default', () => {
@@ -247,7 +286,7 @@ describe('workspace_scroll_restoration', () => {
     const started = startWorkspaceScrollRestoration(win)
     try {
       scrollTo(renderShell(), 400)
-      expect(started.positions.get('turbo-id')).toBe(400)
+      expect(started.positions.get('turbo-id').main).toBe(400)
     } finally {
       started.stop()
     }

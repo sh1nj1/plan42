@@ -50,6 +50,17 @@ class WorkspaceBackScrollRestorationTest < ApplicationSystemTestCase
     assert_restored_after_round_trip { page.evaluate_script("window.scrollY") }
   end
 
+  test "Back restores the window scroll position on mobile when the page is not cached" do
+    resize_window_to(390, 844)
+    sign_in_via_ui(@user)
+
+    open_list_scrolled_to { |top| page.execute_script("window.scrollTo(0, #{top})") }
+
+    assert_restored_after_round_trip(before_back: -> { page.execute_script("Turbo.cache.clear()") }) do
+      page.evaluate_script("window.scrollY")
+    end
+  end
+
   private
 
   def open_list_scrolled_to

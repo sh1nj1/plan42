@@ -6,6 +6,8 @@
 // restore visit swaps in a cached body whose `main` starts at scrollTop 0, so
 // Back always landed at the top of the list. This keeps `main.scrollTop` per
 // Turbo restoration identifier and re-applies it after restore visits render.
+// On narrow screens the same layout scrolls the window instead, so the window
+// position is kept alongside it; whichever one does not scroll stays at 0.
 //
 // Positions are recorded as the user scrolls, like Turbo does for the window.
 // A frame that advances history pushes the new entry before it swaps content,
@@ -26,13 +28,24 @@ export function workspaceScrollContainer(doc = document) {
   return doc.querySelector(WORKSPACE_SCROLL_SELECTOR)
 }
 
-// Keeps `main` at `position` as the page's DOM changes, until released.
+// Both scrollers of the workspace page: `main` on desktop, the window (the
+// document's scrolling element) on narrow screens.
+function readPosition(doc, main) {
+  return { main: main.scrollTop, window: doc.scrollingElement.scrollTop }
+}
+
+function applyPosition(doc, position) {
+  const main = workspaceScrollContainer(doc)
+  if (!main) return
+  const scroller = doc.scrollingElement
+  if (main.scrollTop !== position.main) main.scrollTop = position.main
+  if (scroller.scrollTop !== position.window) scroller.scrollTop = position.window
+}
+
+// Keeps the page at `position` as its DOM changes, until released.
 // User input and the timeout also release it.
 function holdScrollPosition({ doc, position, setTimer, clearTimer, timeoutMs, onRelease }) {
-  const apply = () => {
-    const main = workspaceScrollContainer(doc)
-    if (main && main.scrollTop !== position) main.scrollTop = position
-  }
+  const apply = () => applyPosition(doc, position)
   const observer = new doc.defaultView.MutationObserver(apply)
   const release = () => {
     observer.disconnect()
@@ -72,7 +85,7 @@ export function createWorkspaceScrollRestoration({
     if (active) return
     const main = workspaceScrollContainer(doc)
     const id = restorationId()
-    if (main && id) positions.set(id, main.scrollTop)
+    if (main && id) positions.set(id, readPosition(doc, main))
   }
 
   const finish = () => active?.release()
@@ -80,7 +93,7 @@ export function createWorkspaceScrollRestoration({
   const handlers = {
     // Scroll events do not bubble, so this listens in the capture phase.
     scroll: (event) => {
-      if (event.target === workspaceScrollContainer(doc)) save()
+      if (event.target === doc || event.target === workspaceScrollContainer(doc)) save()
     },
     'turbo:before-visit': save,
     'turbo:visit': (event) => {
