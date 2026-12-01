@@ -5,7 +5,7 @@ import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSave
 import { updateQueuedCreativeRow, revealCreativeRow, queuedCreativeCompletion, queuedCreativeStatus, enqueueCreativeSnapshot, cacheSavedMarkdownSource, rowRefreshGuard } from './queued_creative_row'
 import { copyEditorIcons, initializeEditorForm, nextEditorTree } from './creative_inline_dataset'
 import { CreativeTypeEditor } from './creative_type_editor'
-import { trackCreate, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeDeferredAnchor, takeFailedDraft, createEditTickets, isMarkdownSourceDraft, fillFailedDraftForm, takeRetryDeletedIds, releaseFailedRows, holdRenderForCreates, trackNewRowSave, warnBeforeUnload, purgeOnUnload } from './background_creative_create'
+import { trackCreate, afterCreated, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeDeferredAnchor, takeFailedDraft, createEditTickets, isMarkdownSourceDraft, fillFailedDraftForm, takeRetryDeletedIds, releaseFailedRows, holdRenderForCreates, trackNewRowSave, warnBeforeUnload, purgeOnUnload } from './background_creative_create'
 import { bindPersistedTree } from './persisted_creative_tree'
 import creativesApi from '../lib/api/creatives'
 import apiQueue from '../lib/api/queue_manager'
@@ -940,7 +940,8 @@ function setupEditorSession() {
       document.dispatchEvent(new CustomEvent('creative-editing:stop', { detail: { creativeId: null } }));
       return trackCreate(tree, postNewCreative(tree, request, { afterId: afterInput.value, beforeId: beforeInput.value }, {
         save: creativesApi.save,
-        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); },
+        // The open row's level-down may depend on the id this row just got.
+        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); if (currentTree) updateActionButtonStates(); },
         failed: () => form.dataset.saveFailedMessage && alertDialog(form.dataset.saveFailedMessage),
       }));
     }
@@ -1499,8 +1500,10 @@ function setupEditorSession() {
       const previousTree = findPreviousTree(currentTree);
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
-      if (!previousId || previousId === currentTree.dataset?.id) return;
-      if (currentTree.dataset?.parentId === previousId) return;
+      // A row above still being created: level down once it has its id, if the
+      // open row is still right below it by then.
+      if (!previousId) return afterCreated(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
+      if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;
       expandChildrenContainer(targetContainer);

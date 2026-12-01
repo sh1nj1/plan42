@@ -127,6 +127,12 @@ export function pendingCreate(tree) {
   return creates.get(tree) || holds.get(tree)
 }
 
+// Runs `then` once the row's pending create has given it an id; nothing when
+// no create is pending or it fails.
+export function afterCreated(tree, then) {
+  pendingCreate(tree)?.then(() => tree.dataset.id && then())
+}
+
 // Waits out a row's background create; true when there is no row to open the
 // editor on: none at all, or one left without an id and without a failed draft
 // to reopen.

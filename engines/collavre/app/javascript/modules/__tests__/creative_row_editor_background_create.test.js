@@ -285,6 +285,82 @@ describe('Enter on a new creative saves it in the background', () => {
     expect(sentField(saveMock.mock.calls[1], 'before_id')).toBe('')
   })
 
+  test('level down turns on once the row above gets its id from the background create', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+    await startNewRow('first creative')
+    await pressEnter()
+    const levelDownBtn = document.getElementById('inline-level-down')
+    expect(levelDownBtn.disabled).toBe(true)
+
+    firstPost.resolve(created(77))
+    await flush()
+
+    expect(levelDownBtn.disabled).toBe(false)
+  })
+
+  test('a level-down shortcut pressed while the row above is being created moves under it once it has an id', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+      .mockImplementation(() => Promise.resolve(created(78)))
+    const first = await startNewRow('first creative')
+    const second = await pressEnter()
+    type('second creative')
+
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    await flush()
+    expect(second.dataset.parentId).toBe('')
+
+    firstPost.resolve(created(77))
+    await flush()
+
+    expect(second.dataset.parentId).toBe('77')
+    expect(document.getElementById('inline-parent-id').value).toBe('77')
+    expect(document.getElementById('creative-children-77').contains(second)).toBe(true)
+    expect(first.dataset.id).toBe('77')
+
+    // Flush the move's autosave here, not on a timer in a later test.
+    document.getElementById('inline-close').click()
+    await flush()
+    expect(sentField(saveMock.mock.calls[1], 'creative[parent_id]')).toBe('77')
+  })
+
+  test('a level-down shortcut waiting on the row above is dropped when another row is opened first', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+      .mockImplementation(() => Promise.resolve(created(78)))
+    await startNewRow('first creative')
+    const second = await pressEnter()
+    type('second creative')
+
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    document.getElementById('inline-close').click()
+    await flush()
+    firstPost.resolve(created(77))
+    await flush()
+
+    expect(second.dataset.parentId).toBe('')
+  })
+
+  test('a level-down shortcut waiting on a create that fails leaves the row where it is', async () => {
+    const firstPost = deferred()
+    saveMock.mockImplementationOnce(() => firstPost.promise)
+    await startNewRow('first creative')
+    const second = await pressEnter()
+
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    firstPost.resolve({ ok: false, status: 500 })
+    await flush()
+
+    expect(second.dataset.parentId).toBe('')
+    expect(document.getElementById('inline-level-down').disabled).toBe(true)
+
+    // Pressed again with nothing left to wait for, it does nothing.
+    editorOptions.onKeyDown({ key: '.', ctrlKey: true, shiftKey: true, preventDefault: jest.fn() }, {})
+    await flush()
+    expect(second.dataset.parentId).toBe('')
+  })
+
   test('a failed create keeps the text, says so, and the next row takes its slot', async () => {
     saveMock.mockImplementationOnce(() => Promise.resolve({ ok: false, status: 500 }))
       .mockImplementationOnce(() => Promise.resolve(created(80)))
