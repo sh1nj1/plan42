@@ -432,6 +432,38 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
     assert_equal gateway, Collavre::AgentGateway.register_tunnel(token, name: nil, version: nil)&.first
   end
 
+  test "a reverse gateway can be created with blank keys" do
+    sign_in_as(@owner, password: "password")
+    get collavre.new_agent_gateway_path
+    assert_select "input[name='agent_gateway[admin_key]'][required]", count: 0
+    assert_select ".gateway-form__reverse-only", text: I18n.t("collavre.agent_gateways.tunnel.generated_secrets_help")
+
+    post collavre.agent_gateways_path, params: {
+      agent_gateway: { name: "Blank keys", connection_mode: "reverse", admin_key: "", completion_key: "",
+                       identity_secret: "", tenant_id: "collavre" }
+    }
+
+    assert_response :success
+    gateway = @owner.owned_agent_gateways.find_by!(name: "Blank keys")
+    assert gateway.slice(:admin_key, :completion_key, :identity_secret).values.all?(&:present?)
+    assert_not_includes response.body, gateway.admin_key
+  end
+
+  test "clearing a reverse gateway's completion key rotates it" do
+    sign_in_as(@owner, password: "password")
+    gateway = create_reverse_gateway(owner: @owner, connected: false)
+
+    patch collavre.agent_gateway_path(gateway), params: {
+      agent_gateway: { name: gateway.name, connection_mode: "reverse", admin_key: "", completion_key: "",
+                       clear_completion_key: "1", identity_secret: "", tenant_id: gateway.tenant_id }
+    }
+
+    assert_redirected_to collavre.agent_gateways_path
+    assert_equal "admin", gateway.reload.admin_key
+    assert_predicate gateway.completion_key, :present?
+    assert_not_equal "completion", gateway.completion_key
+  end
+
   test "owners reissue tokens and revoke credentials for reverse gateways only" do
     sign_in_as(@owner, password: "password")
     gateway = create_reverse_gateway(owner: @owner)

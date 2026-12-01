@@ -53,6 +53,14 @@ module Collavre
       render_error(result.message, result.status)
     end
 
+    # The proxy's keys, so an operator sets only COLLAVRE_URL and the
+    # registration token. Fetched at proxy start; key changes apply on restart.
+    def proxy_config
+      @gateway.touch_tunnel_seen!
+      response.headers["Cache-Control"] = "no-store"
+      render json: @gateway.tunnel_proxy_config
+    end
+
     private
 
     def authenticate_gateway!

@@ -27,5 +27,6 @@ patch "users/:user_id/agent-model", to: "agent_models#update"
 scope "gateway_tunnel", controller: :gateway_tunnel, as: :gateway_tunnel do
   post :register
   get :jobs
+  get :config, action: :proxy_config
   post "jobs/:id/events", action: :events, as: :job_events
 end

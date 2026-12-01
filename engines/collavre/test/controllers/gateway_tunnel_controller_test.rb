@@ -46,6 +46,46 @@ class GatewayTunnelControllerTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
   end
 
+  test "config hands the proxy its keys and counts as a heartbeat" do
+    @gateway.update!(identity_secret: "i" * 32)
+    @gateway.update_columns(tunnel_last_seen_at: 1.minute.ago)
+
+    get "/gateway_tunnel/config", headers: @auth
+
+    assert_response :success
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_equal(
+      { "admin_key" => "admin", "completion_key" => "completion", "identity_secret" => "i" * 32,
+        "workspace_mode" => "shared", "provisioning" => true },
+      response.parsed_body
+    )
+    assert_predicate @gateway.reload, :tunnel_connected?
+  end
+
+  test "config reports per-user routing and missing optional keys as null" do
+    @gateway.update!(workspace_mode: :per_user)
+    @gateway.update_columns(completion_key: nil, identity_secret: nil)
+
+    get "/gateway_tunnel/config", headers: @auth
+
+    assert_response :success
+    assert_equal "per_user", response.parsed_body["workspace_mode"]
+    assert_nil response.parsed_body["completion_key"]
+    assert_nil response.parsed_body["identity_secret"]
+    assert response.parsed_body.key?("completion_key")
+  end
+
+  test "config requires a live credential" do
+    get "/gateway_tunnel/config", headers: { "Authorization" => "Bearer cgt_unknown" }
+    assert_response :unauthorized
+    assert_equal "Invalid gateway credential", response.parsed_body.dig("error", "message")
+
+    @gateway.revoke_tunnel_credential!
+    get "/gateway_tunnel/config", headers: @auth
+    assert_response :unauthorized
+    assert_not response.parsed_body.key?("admin_key")
+  end
+
   test "a poll with nothing queued answers 204 and counts as a heartbeat" do
     @gateway.update_columns(tunnel_last_seen_at: 1.minute.ago)
 
