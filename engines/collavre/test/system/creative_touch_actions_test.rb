@@ -60,6 +60,22 @@ class CreativeTouchActionsTest < ApplicationSystemTestCase
     assert_equal "visible", control_visibility.fetch(".comments-btn")
   end
 
+  test "hover preserves the row background and shows the active bar on the right" do
+    element = find("#{row} .creative-row")
+    page.driver.browser.action.move_to_location(0, 0).perform
+    background = element.style("background-color")
+    assert_equal "none", element.style("box-shadow").fetch("box-shadow")
+
+    find("#{row} .creative-content").hover
+
+    assert_equal background, element.style("background-color")
+    shadow = element.style("box-shadow").fetch("box-shadow")
+    assert_match(/-3px 0px 0px 0px inset/, shadow)
+
+    page.driver.browser.action.move_to_location(0, 0).perform
+    assert_equal "none", element.style("box-shadow").fetch("box-shadow")
+  end
+
   private
 
   def initial_visibility
