@@ -1,3 +1,16 @@
+## v0.8.0 (2026-12-01)
+
+### Changes
+- df18fe530 fix: validate GitHub Markdown image paths (#2046)
+- ee8847f88 fix: notify PR monitors about merge conflicts and failed CI (#2015)
+- 987e8db17 chore: remove Notion and Linear integration engines (#2002)
+- 8d1a5bbf3 refactor: remove dead JavaScript and share integration wizard helpers (#1962)
+- fd4049539 feat: localized tool summaries with expandable details (#1856)
+- 9edeb3458 chore: update default LLM model to Gemini 3.5 Flash Lite (#1826)
+- 3ba753a5e feat(github): sync markdown file bodies into content creatives (#1782)
+- a397d0738 feat: group agent tools by category with select-all toggles (#1776)
+- 1b1fb3510 feat: add creative revision history (#1618)
+
 ## v0.7.0 (2026-09-02)
 
 ### Changes

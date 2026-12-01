@@ -1,3 +1,18 @@
+## v0.6.7 (2026-12-01)
+
+### Changes
+- 05200f867 build(deps): bump activestorage in /engines/collavre_openclaw (#1948)
+- c16659fd5 build(deps): bump faraday in /engines/collavre_openclaw (#1969)
+- e46d1009a build(deps): bump mail from 2.9.0 to 2.9.1 in /engines/collavre_openclaw (#1967)
+- 8a3e7a7fe build(deps): bump action_text-trix to 2.1.19 in /engines/collavre_openclaw (#1966)
+- b0f39c452 build(deps): bump net-imap from 0.6.2 to 0.6.8 in /engines/collavre_openclaw (#1965)
+- 4da9fd791 build(deps): bump websocket-driver in /engines/collavre_openclaw (#1968)
+- 1aee62caf build(deps): bump actionpack in /engines/collavre_openclaw (#1947)
+- 44c176d05 build(deps): batch-merge open Dependabot updates (#1938)
+- 38b15cf87 feat: add native and chat decision adapters for trigger loops (#1841)
+- 8bfcf30bd feat: add cache-aware token usage and requester statistics (#1727)
+- 6de235312 feat: add optional vendor endpoint health checks (#1667)
+
 ## v0.6.6 (2026-09-02)
 
 ### Changes

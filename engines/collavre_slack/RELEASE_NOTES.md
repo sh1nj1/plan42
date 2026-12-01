@@ -1,3 +1,9 @@
+## v0.2.11 (2026-12-01)
+
+### Changes
+- 8d1a5bbf3 refactor: remove dead JavaScript and share integration wizard helpers (#1962)
+- b53351392 Allow external Slack bot messages while filtering Collavre echoes (#1643)
+
 ## v0.2.10 (2026-09-02)
 
 ### Changes

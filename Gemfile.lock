@@ -1,7 +1,7 @@
 PATH
   remote: engines/collavre_completion_api
   specs:
-    collavre_completion_api (0.2.4)
+    collavre_completion_api (0.2.5)
       collavre
       doorkeeper
       rails (>= 8.0)
@@ -9,7 +9,7 @@ PATH
 PATH
   remote: engines/collavre_github
   specs:
-    collavre_github (0.7.0)
+    collavre_github (0.8.0)
       collavre
       octokit
       rails (>= 8.0)
@@ -17,7 +17,7 @@ PATH
 PATH
   remote: engines/collavre_openclaw
   specs:
-    collavre_openclaw (0.6.6)
+    collavre_openclaw (0.6.7)
       eventmachine (~> 1.2)
       faraday (>= 2.0)
       faye-websocket (~> 0.11)
@@ -26,14 +26,14 @@ PATH
 PATH
   remote: engines/collavre_plan
   specs:
-    collavre_plan (0.1.2)
+    collavre_plan (0.1.3)
       collavre
       rails (>= 8.0)
 
 PATH
   remote: engines/collavre_slack
   specs:
-    collavre_slack (0.2.10)
+    collavre_slack (0.2.11)
       collavre
       faraday
       faraday-retry
@@ -42,7 +42,7 @@ PATH
 PATH
   remote: engines/collavre_translation
   specs:
-    collavre_translation (0.1.0)
+    collavre_translation (0.2.0)
       cld3 (~> 3.6)
       collavre
       rails (>= 8.0)
@@ -50,7 +50,7 @@ PATH
 PATH
   remote: engines/collavre
   specs:
-    collavre (0.25.0)
+    collavre (0.30.0)
       addressable
       bcrypt
       closure_tree
