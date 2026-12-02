@@ -25,6 +25,9 @@ module Collavre
     scope :live, -> { where(archived_at: nil) }
 
     before_validation :mirror_config
+    # Loop state used to live in creative data, so every loop write broadcast
+    # `creative:updated`; open loop controls refresh on that event.
+    after_commit :broadcast_creative_updated
     validates :source, inclusion: { in: SOURCES }
     validates :state, presence: true
 
@@ -33,6 +36,10 @@ module Collavre
     end
 
     private
+
+    def broadcast_creative_updated
+      Creative.find_by(id: creative_id)&.broadcast_creative_updated
+    end
 
     def mirror_config
       config = self.config ||= {}

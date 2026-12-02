@@ -43,6 +43,23 @@ module Collavre
       assert LoopRun.create!(topic: @topic, creative: @creative, config: {})
     end
 
+    test "every committed loop change broadcasts the creative update" do
+      previous_adapter = ActiveJob::Base.queue_adapter
+      ActiveJob::Base.queue_adapter = :test
+      run = nil
+      assert_enqueued_with(job: CreativeBroadcastJob, args: ->(args) { args[0] == @creative.id && args[1] == "updated" }) do
+        run = LoopRun.create!(topic: @topic, creative: @creative, config: { "state" => "running" })
+      end
+      assert_enqueued_jobs 1, only: CreativeBroadcastJob do
+        run.update!(config: { "state" => "completed" })
+      end
+      assert_enqueued_jobs 1, only: CreativeBroadcastJob do
+        run.archive!
+      end
+    ensure
+      ActiveJob::Base.queue_adapter = previous_adapter
+    end
+
     test "archive retires the run" do
       run = LoopRun.create!(topic: @topic, creative: @creative, config: {})
       assert_includes LoopRun.live, run
