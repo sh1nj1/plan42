@@ -38,6 +38,16 @@ module Creatives
       assert_error "admin_required", "workflow_rule"
     end
 
+    test "admins of the child alone cannot convert it without admin on the workflow" do
+      perform_enqueued_jobs do
+        CreativeShare.create!(creative: @parent, user: users(:two), permission: :write)
+        CreativeShare.create!(creative: @creative, user: users(:two), permission: :admin)
+      end
+      @user = users(:two)
+      assert @creative.has_permission?(@user, :admin)
+      assert_error "admin_required", "workflow_rule"
+    end
+
     test "rules need an active workflow parent" do
       root = Creative.create!(user: @user, description: "Root", progress: 0)
       assert_error "incompatible", "workflow_rule", creative: root

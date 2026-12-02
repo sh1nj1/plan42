@@ -19,6 +19,7 @@ module Collavre
         return error(:protected) unless convertible?(target)
         return error(:data_present) if workflow_data?
         return error(:admin_required) if admin_boundary?(target) && !admin?
+        return error(:admin_required) if one_way?(target) && !parent_admin?
         return error(:read_only) if read_only?
         return error(:incompatible) if one_way?(target) && !one_way_compatible?
 
@@ -72,6 +73,13 @@ module Collavre
       def admin?
         scope = @creative.persisted? ? @creative : @creative.parent
         scope ? scope.has_permission?(@user, :admin) : @creative.user == @user
+      end
+
+      # Rules are configured and resolved through their workflow parent, so an
+      # irreversible conversion also needs admin there, as the rule editor does.
+      def parent_admin?
+        parent = @creative.parent
+        parent.nil? || parent.has_permission?(@user, :admin)
       end
 
       def error(key)
