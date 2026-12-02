@@ -181,8 +181,9 @@ module Collavre
       end
 
       def restart_message(parent)
-        if @transitioned_loop_data["source"] == "keep"
-          return [ @transitioned_loop_data["goal"], I18n.t("collavre.trigger_loop.instructions") ].join("\n\n")
+        # Keep and rule loops restart from their saved goal (a rule's instruction).
+        if %w[keep rule].include?(@transitioned_loop_data["source"])
+          return [ @transitioned_loop_data["goal"], I18n.t("collavre.trigger_loop.instructions") ].compact.join("\n\n")
         end
 
         trigger_text = I18n.t(
@@ -197,7 +198,8 @@ module Collavre
       def trigger_context
         parent = creative.trigger_loop_context(topic: loop_topic_id)
         topic = creative.topics.find_by(id: loop_topic_id)
-        if creative.keep_loop?(topic: loop_topic_id)
+        # Keep and rule loops continue with the agent they started with.
+        if creative.keep_loop?(topic: loop_topic_id) || creative.rule_loop?(topic: loop_topic_id)
           [ parent, topic, creative.trigger_loop_agent(topic: loop_topic_id) ]
         else
           [ parent, topic, parent&.find_ai_agent(:write, capability: :chat) ]

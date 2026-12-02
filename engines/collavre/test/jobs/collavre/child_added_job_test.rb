@@ -110,6 +110,7 @@ module Collavre
       assert_equal @agent, @child.trigger_loop_agent(topic: topic)
       assert_equal @parent, @child.trigger_loop_context(topic: topic)
       assert KeepLoop.turn?(Task.new(trigger_event_name: "child_added"))
+      assert KeepLoop.turn?(Task.new(trigger_event_name: "workflow_step_completed"))
 
       CreativeShare.where(creative: @parent, user: @agent).destroy_all
       CreativeSharesCache.where(creative: @parent, user: @agent).delete_all

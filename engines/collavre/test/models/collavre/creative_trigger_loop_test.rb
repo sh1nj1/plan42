@@ -26,6 +26,12 @@ module Collavre
       assert_equal @parent, @child.trigger_loop_context(topic: @main)
     end
 
+    test "a parentless rule loop evaluates against the creative itself" do
+      root = Creative.create!(user: @user, description: "Root")
+      seed_loop!(root, TriggerLoopConfig.build(root.main_topic.id, source: "rule", state: "running"))
+      assert_equal root, root.trigger_loop_context(topic: root.main_topic)
+    end
+
     test "status reads the topic's loop or the creative's primary loop" do
       assert_equal @keep, @child.trigger_loop_status
       assert_equal @drop_loop, @child.trigger_loop_status(topic: @drop)

@@ -383,6 +383,27 @@ module Collavre
         end
       end
 
+      test "rule resume and restart keep the rule's agent and restart from its goal" do
+        agent = users(:ai_bot)
+        parent = Creative.create!(user: @user, description: "Plain stage")
+        child = Creative.create!(user: @user, parent: parent, description: "Rule task")
+        CreativeShare.create!(creative: child, user: agent, permission: :feedback)
+        topic = child.main_topic
+        seed_loop!(child, TriggerLoopConfig.build(topic.id, source: "rule", state: "paused", agent_id: agent.id, goal: "Triage it"))
+
+        SystemEvents::Dispatcher.stub(:dispatch, [ agent ]) do
+          assert command(creative: child, action: "resume").call.success?
+          assert_match(/\A@#{Regexp.escape(agent.name)}:/, child.comments.order(:id).last.content)
+
+          LoopState.update!(child, topic: topic) { |config| config["state"] = "completed" }
+          assert command(creative: child, action: "restart").call.success?
+        end
+        restarted = child.comments.order(:id).last.content
+        assert_match(/\A@#{Regexp.escape(agent.name)}: Triage it/, restarted)
+        assert_includes restarted, I18n.t("collavre.trigger_loop.instructions")
+        assert_equal "rule", loop_config(child, topic: topic)["source"]
+      end
+
       test "keep resume dispatches once under the creative lock" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @child, user: agent, permission: :feedback)

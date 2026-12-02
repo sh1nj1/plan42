@@ -75,7 +75,8 @@ module Collavre
       def trigger_loop_context(topic:)
         return parent if parent&.drop_trigger_enabled?
 
-        keep_loop?(topic: topic) ? self : parent
+        # Keep loops and parentless rule loops evaluate against the creative itself.
+        keep_loop?(topic: topic) || parent.nil? ? self : parent
       end
     end
   end
