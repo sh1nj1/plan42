@@ -21,9 +21,11 @@ production wordings belong in the `CLAUDE_SESSION_CAPS` corpus in
 combinations. "Rate limit", spending, token, context, input, budget and credit
 limits are excluded so another provider's transient 429, billing cap or input
 limit is not mistaken for a session cap. Generic wording with neither a
-"· resets" marker nor "Claude" in the text (e.g. "You have reached your usage
-limit.") is trusted only from the `cli_proxy` vendor; the
-`AMBIGUOUS_SESSION_CAPS` corpus pins that split.
+parseable "· resets" time nor "Claude" in the text (e.g. "You have reached your
+usage limit." or "... limit - resets tomorrow.") is trusted only from the
+`cli_proxy` vendor; the `AMBIGUOUS_SESSION_CAPS` corpus pins that split. All
+three messages are scanned before deciding, so a parseable reset time in any of
+them wins over an untimed match in an earlier one.
 Explicit billing, credit-balance and account-disabled errors retain the normal
 failure path. General OpenAI API quota failures do not enter session recovery.
 

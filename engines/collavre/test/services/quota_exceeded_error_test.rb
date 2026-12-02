@@ -102,7 +102,6 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
       "Switch to another model, or manage usage credits." => Time.utc(2026, 12, 4, 2),
     "Claude run failed: You’ve hit your weekly limit · resets Dec 5 at 4am (Asia/Seoul)" => Time.utc(2026, 12, 4, 19),
     "You've hit your Opus limit · resets 6am (Asia/Seoul)" => Time.utc(2026, 12, 2, 21),
-    "You've hit your limit · resets 4:10am" => nil,
     "Claude run failed: You have reached your usage limit." => nil,
     "Claude AI usage limit reached|#{Time.utc(2026, 12, 2, 19, 10).to_i}" => Time.utc(2026, 12, 2, 19, 10)
   }.freeze
@@ -130,10 +129,12 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     end
   end
 
-  # Generic wording with neither a reset marker nor Claude context: other
+  # Generic wording with neither a parseable reset nor Claude context: other
   # providers could say it, so only the cli_proxy vendor (whose upstream is the
   # Claude CLI) treats it as a session cap.
-  AMBIGUOUS_SESSION_CAPS = [ "You have reached your usage limit.", "You've hit your Opus limit." ].freeze
+  AMBIGUOUS_SESSION_CAPS = [ "You have reached your usage limit.", "You've hit your Opus limit.",
+                             "You've hit your limit · resets 4:10am",
+                             "You have reached your daily request limit - resets tomorrow." ].freeze
 
   test "ambiguous session-cap wording is trusted only from the cli_proxy vendor" do
     AMBIGUOUS_SESSION_CAPS.each do |message|
@@ -143,6 +144,18 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
       end
       assert_instance_of Collavre::Quota::ExceededError, Collavre::Quota::ExceededError.from_response(StandardError.new(message))
       assert_nil Collavre::Quota::ExceededError.from_response(RubyLLM::RateLimitError.new(message), session_cap_only: true)
+    end
+  end
+
+  test "a timed reset in a later message wins over an untimed match in an earlier one" do
+    travel_to(Time.utc(2026, 12, 2, 16, 52)) do
+      [ true, false ].each do |session_cap_only|
+        body = { "error" => { "code" => "server_error", "message" => "Claude run failed: You have reached your usage limit." } }
+        error = RubyLLM::Error.new("You've hit your limit · resets 4:10am (Asia/Seoul)",
+                                   response: Faraday::Response.new(status: 429, body: body.to_json))
+        cap = Collavre::Quota::ExceededError.from_response(error, session_cap_only: session_cap_only)
+        assert_equal Time.utc(2026, 12, 2, 19, 10), cap.reset_at
+      end
     end
   end
 

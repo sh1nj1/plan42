@@ -31,8 +31,8 @@ module Collavre
 
       # Every vendor recognizes the Claude session cap from the body message,
       # RubyLLM's provider_message (kept even when messages are redacted) or
-      # the exception message when it carries a "· resets" marker or Claude
-      # context. An ambiguous "You have reached your usage limit." counts only
+      # the exception message when it carries a parseable "· resets" time or
+      # Claude context. An ambiguous "You have reached your usage limit." counts only
       # for the cli_proxy vendor, whose only upstream is the Claude CLI.
       # A structured insufficient_quota without that text
       # counts only for the cli_proxy vendor (session_cap_only: false), whose
@@ -52,19 +52,24 @@ module Collavre
         new(reset_at: header_reset) if (detail["code"] || detail["type"]) == "insufficient_quota"
       end
 
+      # Scans every message before deciding, so a timed reset in one message
+      # wins over an untimed match in an earlier one. Outside cli_proxy a reset
+      # marker vouches for the wording only when it parses to a real reset.
       def self.claude_session_cap(messages, trust_bare_wording:)
-        messages.each do |text|
-          text = text.to_s
-          match = CLAUDE_SESSION_LIMIT.match(text)
-          if match && (match[:reset] || trust_bare_wording || text.match?(CLAUDE_CONTEXT))
-            return { reset_at: match[:reset] && RetryTime.parse_claude_clock(match[:reset].strip) }
-          elsif (match = CLAUDE_EPOCH_LIMIT.match(text))
-            return { reset_at: RetryTime.parse(Time.at(match[:epoch].to_i).httpdate) }
-          end
-        end
-        nil
+        caps = messages.filter_map { |text| session_cap_in(text.to_s, trust_bare_wording) }
+        caps.find { |cap| cap[:reset_at] } || caps.first
       end
       private_class_method :claude_session_cap
+
+      def self.session_cap_in(text, trust_bare_wording)
+        if (match = CLAUDE_SESSION_LIMIT.match(text))
+          reset_at = match[:reset] && RetryTime.parse_claude_clock(match[:reset].strip)
+          { reset_at: reset_at } if reset_at || trust_bare_wording || text.match?(CLAUDE_CONTEXT)
+        elsif (match = CLAUDE_EPOCH_LIMIT.match(text))
+          { reset_at: RetryTime.parse(Time.at(match[:epoch].to_i).httpdate) }
+        end
+      end
+      private_class_method :session_cap_in
 
       def self.error_detail(body)
         body = JSON.parse(body) if body.is_a?(String)
