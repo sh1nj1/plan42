@@ -41,10 +41,14 @@ export default class extends Controller {
         this._loopState = null
         this._onCreativeUpdated = this._handleCreativeUpdated.bind(this)
         document.addEventListener('creative:updated', this._onCreativeUpdated)
+        // The requester gets no broadcast of their own loop actions; the run chip announces them.
+        this._onLoopChanged = (event) => { if (event.detail?.source !== 'drop-trigger') this._loadTriggerState() }
+        this.element.addEventListener('collavre:loop-changed', this._onLoopChanged)
     }
 
     disconnect() {
         document.removeEventListener('creative:updated', this._onCreativeUpdated)
+        this.element.removeEventListener('collavre:loop-changed', this._onLoopChanged)
     }
 
     get creativeId() {
@@ -131,6 +135,7 @@ export default class extends Controller {
             })
 
             if (response.ok) {
+                this.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'drop-trigger' } }))
                 await this._loadTriggerState()
             }
         } catch (e) {

@@ -45,4 +45,33 @@ describe('drop trigger state loading', () => {
     expect(controller._role).toBe('task')
     expect(controller._updateUI).not.toHaveBeenCalled()
   })
+
+  test('a successful loop action announces itself and reloads', async () => {
+    Object.defineProperty(controller, 'element', { value: new EventTarget() })
+    controller._loopState = 'running'
+    controller._loadTriggerState = jest.fn()
+    const events = []
+    controller.element.addEventListener('collavre:loop-changed', (event) => events.push(event.detail))
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, headers: new Headers() })
+
+    await controller._performTaskAction()
+
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ action_name: 'pause' })
+    expect(events).toEqual([{ source: 'drop-trigger' }])
+    expect(controller._loadTriggerState).toHaveBeenCalledTimes(1)
+  })
+
+  test('reloads on loop actions from other controls only', () => {
+    Object.defineProperty(controller, 'element', { value: new EventTarget() })
+    controller._loadTriggerState = jest.fn()
+    controller.connect()
+
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'run-chip' } }))
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'drop-trigger' } }))
+    expect(controller._loadTriggerState).toHaveBeenCalledTimes(1)
+
+    controller.disconnect()
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'run-chip' } }))
+    expect(controller._loadTriggerState).toHaveBeenCalledTimes(1)
+  })
 })

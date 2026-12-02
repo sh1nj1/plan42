@@ -2577,3 +2577,48 @@ li:hover .topic-create-option {
     background: var(--surface-hover);
     font-size: 0.75rem;
 }
+
+/* Run chip: the selected topic's live loop and its controls. */
+.loop-run-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin: 0.25em 0;
+    padding: 2px 8px;
+    border: 1px solid var(--color-border, currentcolor);
+    border-radius: var(--radius-round, 999px);
+    font-size: 0.85em;
+}
+
+.loop-run-chip[hidden],
+.loop-run-chip-action[hidden] {
+    display: none;
+}
+
+.loop-run-chip[data-state="running"] .loop-run-chip-status,
+.loop-run-chip[data-state="pending_verification"] .loop-run-chip-status {
+    color: var(--color-active);
+}
+
+.loop-run-chip-detail {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.loop-run-chip-actions {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+}
+
+.loop-run-chip-action {
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}

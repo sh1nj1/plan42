@@ -239,6 +239,17 @@ module Collavre
         end
       end
 
+      test "update broadcasts carry the row's automation indicators" do
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, state: "running", current_iteration: 2))
+        clear_enqueued_jobs
+
+        @child.update!(description: "Looping child")
+
+        job = enqueued_jobs.find { |j| j["job_class"] == "Collavre::CreativeBroadcastJob" }
+        automation = job["arguments"].last.dig("payload", "inline_editor_payload", "automation")
+        assert_equal [ 0, "running", 2 ], [ automation["rule_count"], automation.dig("loop", "state"), automation.dig("loop", "iteration") ]
+      end
+
       test "broadcast_creative_updated skips progress-only changes" do
         assert_no_enqueued_jobs(only: Collavre::CreativeBroadcastJob) do
           @child.update!(progress: 0.9)
