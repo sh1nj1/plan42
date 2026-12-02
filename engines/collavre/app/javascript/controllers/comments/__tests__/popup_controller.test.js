@@ -1118,6 +1118,30 @@ describe('CommentsPopupController', () => {
         expect(presenceController.onPopupOpened).toHaveBeenCalledWith({ creativeId: '456' })
     })
 
+    test('drops the previous run chip before awaiting topics', async () => {
+        let finishTopicsLoad
+        const topicsController = {
+            clearOverrideTopicId: jest.fn(),
+            currentTopicId: 'new-topic',
+            onPopupOpened: jest.fn(() => new Promise(resolve => { finishTopicsLoad = resolve })),
+        }
+        const loopRunChipController = { onChatWillOpen: jest.fn() }
+        Object.defineProperty(controller, 'topicsController', { configurable: true, value: topicsController })
+        Object.defineProperty(controller, 'loopRunChipController', { configurable: true, value: loopRunChipController })
+
+        controller.openGeneration = 1
+        const pendingOpen = controller.notifyChildControllers({
+            creativeId: '456', canComment: true, openGeneration: 1,
+        })
+        await Promise.resolve()
+
+        expect(loopRunChipController.onChatWillOpen).toHaveBeenCalledWith({ creativeId: '456' })
+        expect(topicsController.onPopupOpened).toHaveBeenCalled()
+
+        finishTopicsLoad()
+        await pendingOpen
+    })
+
     test('logout submit clears popup size and chat drafts from localStorage', () => {
         window.localStorage.setItem('commentsPopupSize', '{"w":300}')
         window.localStorage.setItem('collavre_chat_drafts_9', '{"77":{"text":"x","updatedAt":1}}')

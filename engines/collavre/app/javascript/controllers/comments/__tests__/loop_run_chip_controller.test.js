@@ -244,6 +244,32 @@ describe('comments--loop-run-chip', () => {
     expect(csrfFetch).not.toHaveBeenCalled()
   })
 
+  test('opening a different chat drops the previous run and its pending load', async () => {
+    await switchTopic('11')
+    let finishLoad
+    global.fetch.mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve }))
+    controller().creativeUpdated({ creativeId: 7 })
+
+    popup.dataset.creativeId = '8'
+    controller().onChatWillOpen({ creativeId: '8' })
+
+    expect(chip().hidden).toBe(true)
+    expect(controller().topicId).toBeNull()
+    button('pause').click()
+    finishLoad(jsonResponse({ loop: RUNNING }))
+    await tick()
+    expect(csrfFetch).not.toHaveBeenCalled()
+    expect(chip().hidden).toBe(true)
+  })
+
+  test('reopening the same chat keeps its run', async () => {
+    await switchTopic('11')
+    controller().onChatWillOpen({ creativeId: '7' })
+
+    expect(chip().hidden).toBe(false)
+    expect(controller().topicId).toBe('11')
+  })
+
   test('closing the popup hides the chip', async () => {
     await switchTopic('11')
     popup.dispatchEvent(new CustomEvent('comments-popup:closed'))

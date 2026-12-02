@@ -54,8 +54,16 @@ export default class extends Controller {
         if ([creativeId, originId].some((id) => id != null && watched.includes(String(id)))) this.refresh()
     }
 
+    // Called by comments--popup when a chat starts opening, before its topics
+    // load: the previous creative's run (and any pending load) is dropped so
+    // its controls cannot act beneath the new chat.
+    onChatWillOpen({ creativeId }) {
+        if (String(creativeId) !== String(this.creativeIdShown)) this.reset()
+    }
+
     reset() {
         this.topicId = null
+        this.creativeIdShown = null
         this.loop = null
         this.requestId += 1
         this.render()
@@ -65,6 +73,7 @@ export default class extends Controller {
         const creativeId = this.creativeId
         const topicId = this.topicId
         const requestId = ++this.requestId
+        this.creativeIdShown = creativeId
         if (!creativeId || !topicId) return this.show(null)
 
         try {
