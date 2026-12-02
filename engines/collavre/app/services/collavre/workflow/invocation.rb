@@ -26,6 +26,12 @@ module Collavre
         end
       end
 
+      # An until_done rule needs the topic's loop slot. While another loop is
+      # active there it would run only once, so admission refuses it instead.
+      def loop_busy?
+        until_done? && LoopState.active_in?(topic)
+      end
+
       def scheduling_context
         @execution.context.merge("topic" => { "id" => topic.id })
       end
@@ -33,6 +39,7 @@ module Collavre
       def persist!(agents:)
         topic.with_lock do
           next unless self.class.usable_topic?(topic, creative.id) && creative.reload.archived_at.nil?
+          next if loop_busy?
           comment = creative.comments.create!(topic: topic, user_id: author_id,
             content: instruction_content(agents),
             skip_default_user: true, skip_dispatch: true, skip_create_notifications: true)

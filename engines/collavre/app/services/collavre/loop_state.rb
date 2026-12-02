@@ -133,8 +133,9 @@ module Collavre
     end
 
     # Yields (creative, topic_id) for every live keep loop (any state).
+    # Keep and rule loops, the loops that continue with a saved agent.
     def each_keep_loop
-      LoopRun.live.where(source: "keep").includes(:creative).find_each do |run|
+      LoopRun.live.where(source: %w[keep rule]).includes(:creative).find_each do |run|
         yield run.creative, run.topic_id
       end
     end
@@ -165,14 +166,19 @@ module Collavre
       LoopRun.create!(topic_id: id, creative_id: creative.id, config: config).config
     end
 
+    # Whether an active loop (running or awaiting verification) owns the topic.
+    def active_in?(topic)
+      id = topic_id(topic)
+      id.present? && LoopRun.live.where(topic_id: id, state: ACTIVE_STATES).exists?
+    end
+
     # Starts a rule `run: until_done` loop. An active loop already owning the
     # topic is left alone (returns nil); an inactive one is superseded.
     def start_rule!(creative, topic:, **options)
       id = required_topic_id(topic)
-      live = LoopRun.live.where(topic_id: id)
-      return if live.where(state: ACTIVE_STATES).exists?
+      return if active_in?(id)
 
-      live.find_each(&:archive!)
+      LoopRun.live.where(topic_id: id).find_each(&:archive!)
       LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id, source: "rule", **options)).config
     end
 
