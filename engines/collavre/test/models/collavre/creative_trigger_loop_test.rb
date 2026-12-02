@@ -78,5 +78,19 @@ module Collavre
       assert @child.trigger_loop_task?(turn.call(agent, continuation))
       assert_not @child.trigger_loop_task?(turn.call(agent, start))
     end
+
+    test "rule loop turns dispatch to the saved agent by id, other comments by mention" do
+      agent = users(:ai_bot)
+      topic = @child.topics.create!(name: "Rule", user: @user)
+      start = @child.comments.create!(topic: topic, user: @user, content: "Start", skip_dispatch: true)
+      seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "rule", state: "running", agent_id: agent.id,
+        start_comment_id: start.id, current_comment_id: start.id))
+      continuation = @child.comments.create!(topic: topic, user: @user, content: "@Renamed: go on",
+        loop_continuation: true, skip_dispatch: true)
+      unrelated = @child.comments.create!(topic: topic, user: @user, content: "Note", skip_dispatch: true)
+
+      assert_equal [ { id: agent.id } ], continuation.dispatch_payload[:chat][:mentioned_users]
+      assert_nil unrelated.dispatch_payload[:chat][:mentioned_users]
+    end
   end
 end

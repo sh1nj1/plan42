@@ -39,6 +39,17 @@ module Collavre
       assert_nil LoopState.read(@child, topic: message.topic)
     end
 
+    test "an inherited agent is eligible before the new child's permission cache is built" do
+      child_added_rule
+      child = Creative.create!(user: @owner, description: "Fresh", progress: 0.0, parent: @parent)
+      assert_not child.has_permission?(@agent, :feedback)
+
+      execution = perform(child)
+
+      assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id), execution.reason
+      assert_nil Current.authoritative_permissions
+    end
+
     test "a retried job recovers its first dispatch" do
       child_added_rule
       job = ChildAddedJob.new(@child.id, @parent.id)

@@ -32,7 +32,9 @@ module Collavre
       def loop_dispatch_chat
         chat = { content: content }
         config = LoopState.read(creative, topic: topic_id)
-        if config && config["source"] == "keep" && config["agent_id"].present? &&
+        # Keep and rule loops pin their saved agent by id, so a continuation
+        # reaches it even when its name does not resolve as a mention.
+        if config && %w[keep rule].include?(config["source"]) && config["agent_id"].present? &&
            [ config["start_comment_id"], config["current_comment_id"] ].include?(id)
           chat[:mentioned_users] = [ { id: config["agent_id"] } ]
         end

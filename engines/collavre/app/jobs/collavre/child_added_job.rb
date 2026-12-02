@@ -19,9 +19,13 @@ module Collavre
       # No inherited context means no rule can apply.
       return if Workflow::Resolver.new(context).start_point_ids.empty?
 
-      SystemEvents::Dispatcher.dispatch_with_outcome(
-        "child_added", context, source: SOURCE, invocation: { source: SOURCE, job_id: job_id }
-      )
+      # The new child's permission cache is rebuilt by a separate worker, so
+      # agent eligibility is read from current shares instead of that cache.
+      Current.set(authoritative_permissions: true) do
+        SystemEvents::Dispatcher.dispatch_with_outcome(
+          "child_added", context, source: SOURCE, invocation: { source: SOURCE, job_id: job_id }
+        )
+      end
     end
 
     private
