@@ -202,4 +202,20 @@ class CreativesControllerTriggerTaskTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal side.id, response.parsed_body.dig("trigger_loop", "trigger_topic_id")
   end
+
+  test "status cache validators change with any loop config change" do
+    child = Collavre::Creative.create!(user: @user, parent: @normal_parent, description: "Recached loop")
+    seed_loop!(child, Collavre::TriggerLoopConfig.build(child.main_topic.id, source: "keep", state: "paused", goal: "Old"))
+    Collavre::LoopRun.live.where(creative_id: child.id).update_all(updated_at: 1.day.ago)
+    Collavre::Creative.where(id: child.id).update_all(updated_at: 2.days.ago)
+    get creative_path(child), as: :json
+    etag = response.headers["ETag"]
+    last_modified = response.headers["Last-Modified"]
+
+    seed_loop!(child, Collavre::TriggerLoopConfig.build(child.main_topic.id, source: "keep", state: "paused", goal: "New"))
+    get creative_path(child), headers: { "If-None-Match" => etag }, as: :json
+    assert_response :success
+    assert_equal "New", response.parsed_body.dig("trigger_loop", "goal")
+    assert_operator Time.httpdate(response.headers["Last-Modified"]), :>, Time.httpdate(last_modified)
+  end
 end

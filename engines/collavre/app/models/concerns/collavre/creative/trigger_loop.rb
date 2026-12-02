@@ -26,6 +26,11 @@ module Collavre
         topic ? LoopState.read(target, topic: topic) : LoopState.primary(target)
       end
 
+      # Last write to the loop #trigger_loop_status shows (for HTTP caching).
+      def trigger_loop_updated_at
+        LoopState.primary_updated_at(trigger_loop_control_target)
+      end
+
       def keep_loop?(topic:)
         LoopState.keep?(self, topic: topic)
       end

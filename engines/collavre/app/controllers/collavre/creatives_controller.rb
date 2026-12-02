@@ -161,7 +161,7 @@ module Collavre
           last_modified = [
             @creative.updated_at,
             effective.updated_at,
-            prompt_updated
+            prompt_updated, @creative.trigger_loop_updated_at
           ].compact.max
 
           trigger_loop_data = @creative.trigger_loop_status
@@ -179,7 +179,7 @@ module Collavre
             "children",
             children_key,
             "trigger_v3",
-            trigger_loop_data&.values_at("trigger_topic_id", "state", "current_iteration"),
+            trigger_loop_data&.to_json,
             parent_trigger_enabled,
             "can_edit",
             can_edit

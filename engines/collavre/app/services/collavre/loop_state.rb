@@ -97,6 +97,11 @@ module Collavre
       primary_run(creative)&.topic_id
     end
 
+    # Last write to #primary.
+    def primary_updated_at(creative)
+      primary_run(creative)&.updated_at
+    end
+
     # The keep identity of a comment: its loop generation when it is the
     # keep loop's current turn, otherwise nil.
     def keep_turn_generation(config, comment_id)
