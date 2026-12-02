@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_100000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -444,7 +444,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_000000) do
     t.index ["origin_id"], name: "index_creatives_on_origin_id"
     t.index ["parent_id"], name: "index_creatives_on_parent_id"
     t.index ["public_id"], name: "index_creatives_on_public_id", unique: true
-    t.index ["user_id"], name: "index_creatives_on_user_id"
+    t.index ["user_id", "parent_id", "sequence"], name: "index_creatives_on_user_parent_sequence"
   end
 
   create_table "devices", force: :cascade do |t|
