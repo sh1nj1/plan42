@@ -38,8 +38,11 @@ export default class extends Controller {
 
     // Main is the topic of the "all messages" view: comments posted there,
     // /keep included, land in Main.
+    // The previous topic's run is dropped first, so its controls cannot act
+    // while the new topic loads (or after its load fails).
     topicChanged({ topicId, mainTopicId }) {
         this.topicId = topicId || mainTopicId || null
+        this.show(null)
         this.refresh()
     }
 

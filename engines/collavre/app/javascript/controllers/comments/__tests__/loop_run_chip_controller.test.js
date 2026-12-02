@@ -233,6 +233,17 @@ describe('comments--loop-run-chip', () => {
     expect(chip().hidden).toBe(false)
   })
 
+  test('switching topics drops the previous run before the new one loads', async () => {
+    await switchTopic('11')
+    global.fetch.mockImplementationOnce(() => new Promise(() => {}))
+    popup.dispatchEvent(new CustomEvent('comments--topics:change', { detail: { topicId: '12' } }))
+
+    expect(chip().hidden).toBe(true)
+    button('pause').click()
+    await tick()
+    expect(csrfFetch).not.toHaveBeenCalled()
+  })
+
   test('closing the popup hides the chip', async () => {
     await switchTopic('11')
     popup.dispatchEvent(new CustomEvent('comments-popup:closed'))
