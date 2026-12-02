@@ -6,7 +6,6 @@ export class CreativeTypeEditor {
     if (!this.root) return
     this.input = this.root.querySelector('[role="combobox"]')
     this.field = this.root.querySelector('[name="creative[creative_type]"]')
-    this.link = this.root.querySelector('a')
     this.error = this.root.querySelector('[role=alert]')
     this.protectedLabels = JSON.parse(this.root.dataset.protectedLabels || '{}')
     // Server-rendered registry protection ("both" / "one_way") by type key.
@@ -20,7 +19,6 @@ export class CreativeTypeEditor {
       onSelect: item => {
         if (item.custom) this.options.push({ value: item.value, name: item.value })
         this.error.textContent = ''
-        this.link.hidden = true
         this.field.value = item.value
         this.field.disabled = false
         this.restoreLabel()
@@ -78,7 +76,6 @@ export class CreativeTypeEditor {
     this.field.value = this.baseline
     this.field.disabled = true
     this.syncSelection()
-    this.updateLink(data)
   }
 
   syncSelection() {
@@ -88,11 +85,6 @@ export class CreativeTypeEditor {
       this.options.push({ value: this.field.value, name: this.field.value })
     }
     this.restoreLabel()
-  }
-
-  updateLink(data) {
-    this.link.hidden = data.creative_type !== 'workflow' || !data.id
-    this.link.href = `/creatives/${data.id}/edit`
   }
 
   acknowledgeSave(snapshot, data, currentTree, savedTree) {
@@ -107,7 +99,6 @@ export class CreativeTypeEditor {
     this.field.value = data.creative_type ?? value ?? this.field.value
     this.field.disabled = true
     this.syncSelection()
-    this.updateLink(data)
   }
 
   async failed(response) {

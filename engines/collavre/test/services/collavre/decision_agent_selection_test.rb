@@ -61,8 +61,7 @@ module Collavre
         assert_nil @child.find_ai_agent(:feedback, capability: :judge)
         assert_not_includes User.chat_capable, @judge
         assert_not_includes User.mentionable_for(@child), @judge
-        editor = Workflow::Editor.new(@parent, @human)
-        assert_not_includes editor.as_json[:agents].pluck(:id), @judge.id
+        assert_judge_unavailable_to_rules
         assert_includes User.chat_capable, @chat
       end
     end
@@ -73,7 +72,7 @@ module Collavre
         assert_not @judge.supports?(:chat)
         assert_not_includes User.chat_capable, @judge
         assert_not_includes User.mentionable_for(@child), @judge
-        assert_not_includes Workflow::Editor.new(@parent, @human).as_json[:agents].pluck(:id), @judge.id
+        assert_judge_unavailable_to_rules
       end
     end
 
@@ -287,6 +286,18 @@ module Collavre
         assert_equal I18n.t("collavre.trigger_loop.incomplete_reason"),
           job.send(:incomplete_reason, { "source" => "chat" }, "Task", task)
       end
+    end
+
+    private
+
+    # The rule editor only offers chat-capable agents; others are flagged unavailable.
+    def assert_judge_unavailable_to_rules
+      rule = Creative.new(description: "Rule", user: @human, parent: @parent, data: {
+        "kind" => "workflow_rule",
+        "workflow_rule" => { "on" => "comment_created", "handler" => { "type" => "agent", "agent_ids" => [ @judge.id ] } }
+      })
+      assert_equal [ I18n.t("collavre.workflow.editor.agent_unavailable") ],
+                   Workflow::Editor.new(rule, @human).rule_json[:warnings]
     end
   end
 end

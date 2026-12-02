@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 module WorkflowCreativeHelper
-  def create_workflow(description: "Workflow", **attributes)
-    create_workflow_creative(description:, data: { "kind" => "workflow" }, **attributes)
+  # An ordinary document holding rules; connecting it as context applies them.
+  def create_rule_container(description: "Workflow", **attributes)
+    create_workflow_creative(description:, **attributes)
   end
 
   def create_workflow_rule(parent:, event: "comment_created", handler: { "type" => "human" }, **attributes)

@@ -1,6 +1,6 @@
 # Creative types
 
-The inline editor's footer offers General, Workflow and an explicit custom-type
+The inline editor's footer offers General, Workflow rule and an explicit custom-type
 addition. It shares the searchable popup with the agent model picker. Search text
 is not submitted: selecting an option or choosing Add stages a type alongside the
 body for the existing autosave/close save. Escape or Tab dismisses an uncommitted
@@ -9,7 +9,7 @@ The Cancel type change button restores the last acknowledged type without
 discarding body edits. Cancel omits a reverted type from pending saves so an empty
 new row is not created; independent body edits still save. If a request is already
 in flight, the restored type remains pending for a follow-up save. Failed saves
-retain both inputs for correction and retry. The confirmed Workflow selection exposes Edit rules, which opens the existing workflow editor.
+retain both inputs for correction and retry.
 
 ## Storage and authorization
 
@@ -22,9 +22,9 @@ values are classifications only. Canonically equal values are the same type; no
 separate global registry is created. Existing custom values remain visible when
 reopening their creative. Arbitrary JSON and null are rejected.
 
-Type updates require write access to the actual placement and origin. A change
-across the Workflow boundary additionally requires admin permission, matching
-rule management. Body, type, metadata and context requests lock and reload the origin before changing JSON data;
+Type updates require write access to the actual placement and origin. Turning a
+creative into a workflow rule additionally requires admin permission on it and on
+its parent, matching rule management. Body, type, metadata and context requests lock and reload the origin before changing JSON data;
 a rejected request rolls back linked placement changes as well. Archived and
 externally managed creatives cannot change type. For linked updates, both the
 requested placement and its effective origin must be unarchived; an unchanged type
@@ -39,16 +39,17 @@ values (as of the base commit e00fe7a5f):
 | --- | --- | --- |
 | absent | Ordinary creative | General selection |
 | `inbox` | `Creative.inbox_for`, `inbox?`, inbox scope and system topics | No entry or exit through the selector |
-| `workflow` | Workflow resolver and editor | Admin-only entry/exit |
-| `workflow_rule` | `Workflow::Rule`, direct-child rule endpoints | No entry or exit through the selector; dedicated endpoint validates payload and parent |
+| `workflow_rule` | `Workflow::Rule`, `Workflow::Resolver`, rule update endpoint | One-way: admins may convert a childless, unlinked creative without trigger settings under an active ordinary document (not the root, an inbox or a rule); never converted back |
+
+`workflow` is no longer a system type. Former workflow creatives were migrated to
+plain documents; the value is an ordinary free-form classification.
 
 Topic `system_kind` and message/drag payload `kind` are separate discriminators.
-The selector cannot manufacture a rule, even directly below a workflow. Existing
-system types permit unchanged body edits. Generic metadata protections remain.
+Existing system types permit unchanged body edits. Generic metadata protections remain.
 
-Any actual type change is refused if `workflow` or `workflow_rule` metadata keys
-exist (even empty/invalid), or if a direct workflow-rule child exists, including
-archived rules. This also prevents activating dormant configuration. No settings,
+Any actual type change is refused if a `workflow_rule` metadata key exists (even
+empty/invalid). This prevents activating dormant configuration. Documents holding
+rules change type freely; their rules stay in place. No settings,
 rules, execution history or receipts are deleted. Moving/removing settings is a
 separate explicit action; there is no implicit cleanup or conversion operation.
 
@@ -66,7 +67,7 @@ replacing a newly committed type or unrelated settings.
 | Writer | Serialization |
 | --- | --- |
 | Body/type, metadata, contexts | Effective origin row |
-| Rule creation / update | Workflow row first; existing rule row second |
+| Rule update | Parent row first; rule row second |
 | Container toggle | Effective origin row; notification after release |
 | Pause / resume / restart | Placement row holding the loop; eligibility checked after reload |
 | Loop check / verify jobs | Placement row; merge only requested loop fields |

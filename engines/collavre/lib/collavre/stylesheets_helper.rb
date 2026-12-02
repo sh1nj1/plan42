@@ -17,7 +17,6 @@ module Collavre
       collavre/secret_fields
       collavre/gnb
       collavre/creatives
-      collavre/workflow_editor
       collavre/actiontext
       collavre/attachment_card
       collavre/activity_logs

@@ -7,7 +7,7 @@ module Collavre
     included do
       before_action :validate_type_input, only: %i[create update]
       around_action :lock_creative_content, only: %i[update update_metadata update_contexts]
-      around_action :lock_rule_authoring, only: %i[create_workflow_rule update_workflow_rule]
+      around_action :lock_rule_authoring, only: :update_workflow_rule
     end
 
     private
@@ -49,17 +49,13 @@ module Collavre
       render json: { errors: [ t("collavre.creatives.types.errors.invalid") ] }, status: :unprocessable_entity
     end
 
+    # Locks the parent, then the rule, so a save sees a stable placement while
+    # the parent admin check runs.
     def lock_rule_authoring
-      workflow = action_name == "create_workflow_rule" ? @creative.effective_origin(Set.new) : @creative.parent
-      return yield unless workflow
+      parent = @creative.parent
+      return yield unless parent
 
-      workflow.with_lock do
-        if action_name == "update_workflow_rule"
-          @creative.with_lock { yield }
-        else
-          yield
-        end
-      end
+      parent.with_lock { @creative.with_lock { yield } }
     end
 
     def lock_creative_content

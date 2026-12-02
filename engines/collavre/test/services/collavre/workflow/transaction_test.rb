@@ -15,7 +15,7 @@ module Collavre
         @adapter = ActiveJob::Base.queue_adapter
         ActiveJob::Base.queue_adapter = :test
         @owner = users(:one)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @rule = create_workflow_rule(parent: @workflow, handler: { "type" => "human" })
         @creative = create_workflow_creative(description: "Committed workflow", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, user: @owner, name: "Committed workflow")

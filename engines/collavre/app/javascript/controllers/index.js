@@ -16,7 +16,6 @@ import CreativesDocumentSelectionController from "./creatives/document_selection
 import CreativesRowEditorController from "./creatives/row_editor_controller"
 import CreativesTreeController from "./creatives/tree_controller"
 import CreativesSyncController from "./creatives/sync_controller"
-import CreativesWorkflowRuleController from "./creatives/workflow_rule_controller"
 import CreativesWriteAccessRequestController from "./creatives/write_access_request_controller"
 import CommentsLoadingController from "./comments/loading_controller"
 import CommentsListController from "./comments/list_controller"
@@ -151,7 +150,6 @@ function registerCreativeControllers(application) {
   application.register("creatives--tree", CreativesTreeController)
   application.register("creatives--sync", CreativesSyncController)
   application.register("creatives--write-access-request", CreativesWriteAccessRequestController)
-  application.register("creatives--workflow-rule", CreativesWorkflowRuleController)
 }
 
 // Agent new/edit forms and gateway settings.

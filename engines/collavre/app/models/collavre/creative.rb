@@ -107,10 +107,6 @@ module Collavre
       data.is_a?(Hash) && data["kind"] == "inbox"
     end
 
-    def workflow?
-      data.is_a?(Hash) && data["kind"] == "workflow"
-    end
-
     def workflow_rule?
       data.is_a?(Hash) && data["kind"] == "workflow_rule"
     end
