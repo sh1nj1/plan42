@@ -90,6 +90,19 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     end
   end
 
+  test "session-cap-only classification accepts just the Claude session cap" do
+    claude = "Claude run failed: subtype=success: You've hit your 5-hour limit · resets 4:10am (Asia/Seoul)"
+    travel_to(Time.utc(2026, 12, 2, 16, 52)) do
+      [ "rate_limit_exceeded", "insufficient_quota" ].each do |code|
+        error = classify(code: code, message: claude, session_cap_only: true)
+        assert_equal Time.utc(2026, 12, 2, 19, 10), error.reset_at
+      end
+      assert_nil classify(code: "server_error", message: claude, session_cap_only: true)
+    end
+    assert_nil classify(session_cap_only: true)
+    assert_nil classify(code: "rate_limit_exceeded", session_cap_only: true)
+  end
+
   private
 
   def classify_claude(reset: "5:40am (Asia/Seoul)", headers: {})
@@ -97,9 +110,9 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
              message: "Claude run failed: subtype=success: You've hit your 5-hour limit · resets #{reset}")
   end
 
-  def classify(headers: {}, status: 429, code: "insufficient_quota", message: "Usage limit reached")
+  def classify(headers: {}, status: 429, code: "insufficient_quota", message: "Usage limit reached", session_cap_only: false)
     response = Faraday::Response.new(status: status, response_headers: headers,
                                     body: { "error" => { "code" => code, "message" => message } }.to_json)
-    Collavre::Quota::ExceededError.from_response(RubyLLM::Error.new(response: response))
+    Collavre::Quota::ExceededError.from_response(RubyLLM::Error.new(response: response), session_cap_only: session_cap_only)
   end
 end

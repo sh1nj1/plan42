@@ -31,4 +31,25 @@ class QuotaClientTest < ActiveSupport::TestCase
     client.stub(:build_conversation, conversation) { assert_nil client.chat([]) { |delta| deltas << delta } }
     assert_match "AI Error", deltas.join
   end
+
+  test "Claude session cap through an OpenAI-compatible proxy vendor is recoverable" do
+    client = Collavre::AiClient.new(vendor: "openai", model: "paperclip/claude_local/claude-opus-5-5",
+                                    system_prompt: "", log_interactions: false)
+    message = "Claude run failed: subtype=success: You've hit your 5-hour limit · resets 4:10am (Asia/Seoul)"
+    response = Faraday::Response.new(status: 429, body: { "error" => { "code" => "rate_limit_exceeded", "message" => message } })
+    conversation = Object.new
+    conversation.define_singleton_method(:with_provider_options) { |**_params| conversation }
+    conversation.define_singleton_method(:after_message) { |&_callback| conversation }
+    conversation.define_singleton_method(:complete) { raise RubyLLM::RateLimitError.new(response: response) }
+    conversation.define_singleton_method(:messages) { [] }
+    conversation.define_singleton_method(:tools) { [] }
+    deltas = []
+    travel_to(Time.utc(2026, 12, 2, 16, 52)) do
+      client.stub(:build_conversation, conversation) do
+        error = assert_raises(Collavre::Quota::ExceededError) { client.chat([]) { |delta| deltas << delta } }
+        assert_equal Time.utc(2026, 12, 2, 19, 10), error.reset_at
+      end
+    end
+    assert_empty deltas
+  end
 end

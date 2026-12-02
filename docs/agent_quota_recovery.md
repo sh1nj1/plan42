@@ -8,6 +8,11 @@ cron tool. This feature depends on the task suspend/resume foundation.
 The inspected proxy release (`20260910T053758Z-602550`) maps `provider_quota` to
 `insufficient_quota` and transient upstream failures to `rate_limit_exceeded`.
 Only the former enters session recovery, and only for the `cli_proxy` vendor.
+The exception is the Claude adapter's session-cap message ("Claude run failed:
+… hit your … limit · resets …"): agents that reach the proxy through the generic
+`openai` vendor with a `paperclip/…` gateway model also enter recovery for it,
+because no other provider emits that text. A bare `insufficient_quota` from
+those vendors keeps the ordinary error path.
 Explicit billing, credit-balance and account-disabled errors retain the normal
 failure path. General OpenAI API quota failures do not enter session recovery.
 
