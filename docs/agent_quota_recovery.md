@@ -18,8 +18,12 @@ the exception message. Earlier fixes gated it on the vendor (#2069), the limit
 name (#2035) and the error code, and each gate later missed a real failure. New
 production wordings belong in the `CLAUDE_SESSION_CAPS` corpus in
 `quota_exceeded_error_test.rb`, which checks each against all of those
-combinations. "Rate limit" wording is excluded so another provider's transient
-429 is not mistaken for a session cap.
+combinations. "Rate limit", spending, token, context, input, budget and credit
+limits are excluded so another provider's transient 429, billing cap or input
+limit is not mistaken for a session cap. Generic wording with neither a
+"· resets" marker nor "Claude" in the text (e.g. "You have reached your usage
+limit.") is trusted only from the `cli_proxy` vendor; the
+`AMBIGUOUS_SESSION_CAPS` corpus pins that split.
 Explicit billing, credit-balance and account-disabled errors retain the normal
 failure path. General OpenAI API quota failures do not enter session recovery.
 

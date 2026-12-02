@@ -9,11 +9,15 @@ module Collavre
       # insufficient_quota, rate_limit_exceeded and unmapped codes, and with or
       # without a parsed response body. Matching any of those incidental parts
       # is what kept regressing, so none of them gate recognition. A transient
-      # "rate limit" from another provider is not a session cap.
+      # rate limit, spending cap or token/context limit is not a session cap.
       CLAUDE_SESSION_LIMIT = /
-        \byou(?:['’]ve|\s+have)\s+(?:hit|reached)\s+your\s+(?:(?!rate\b)[\w.-]+\s+){0,3}?limit\b
+        \byou(?:['’]ve|\s+have)\s+(?:hit|reached)\s+your\s+
+        (?:(?!(?:rate|spending|token|context|input|budget|credit)s?\b)[\w.-]+\s+){0,3}?limit\b
         (?:\s*[·•|-]\s*resets\s+(?<reset>[^\n]+))?
       /ix
+      # Without a reset marker the wording alone is too generic to trust from
+      # any provider; it also needs the Claude CLI's own context.
+      CLAUDE_CONTEXT = /\bClaude\b/i
       # Older Claude CLI releases: "Claude AI usage limit reached|<epoch>".
       CLAUDE_EPOCH_LIMIT = /\bClaude(?:\s+AI)?\s+usage\s+limit\s+reached\|(?<epoch>\d{10})\b/i
       BILLING = /billing|credit balance|payment|account (?:disabled|deactivated|on hold)/i
@@ -27,7 +31,10 @@ module Collavre
 
       # Every vendor recognizes the Claude session cap from the body message,
       # RubyLLM's provider_message (kept even when messages are redacted) or
-      # the exception message. A structured insufficient_quota without that text
+      # the exception message when it carries a "· resets" marker or Claude
+      # context. An ambiguous "You have reached your usage limit." counts only
+      # for the cli_proxy vendor, whose only upstream is the Claude CLI.
+      # A structured insufficient_quota without that text
       # counts only for the cli_proxy vendor (session_cap_only: false), whose
       # proxy maps provider_quota to it; elsewhere it is ordinary API billing.
       def self.from_response(error, session_cap_only: false)
@@ -37,17 +44,19 @@ module Collavre
         header_reset = RetryTime.parse(retry_header(headers))
 
         provider_message = error.provider_message if error.respond_to?(:provider_message)
-        cap = claude_session_cap([ detail&.dig("message"), provider_message, error.message ])
+        cap = claude_session_cap([ detail&.dig("message"), provider_message, error.message ],
+                                 trust_bare_wording: !session_cap_only)
         return new(reset_at: header_reset || cap[:reset_at]) if cap
         return if session_cap_only || detail.nil? || detail["message"].to_s.match?(BILLING)
 
         new(reset_at: header_reset) if (detail["code"] || detail["type"]) == "insufficient_quota"
       end
 
-      def self.claude_session_cap(messages)
+      def self.claude_session_cap(messages, trust_bare_wording:)
         messages.each do |text|
           text = text.to_s
-          if (match = CLAUDE_SESSION_LIMIT.match(text))
+          match = CLAUDE_SESSION_LIMIT.match(text)
+          if match && (match[:reset] || trust_bare_wording || text.match?(CLAUDE_CONTEXT))
             return { reset_at: match[:reset] && RetryTime.parse_claude_clock(match[:reset].strip) }
           elsif (match = CLAUDE_EPOCH_LIMIT.match(text))
             return { reset_at: RetryTime.parse(Time.at(match[:epoch].to_i).httpdate) }

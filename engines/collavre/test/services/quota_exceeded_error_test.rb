@@ -103,7 +103,7 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     "Claude run failed: You’ve hit your weekly limit · resets Dec 5 at 4am (Asia/Seoul)" => Time.utc(2026, 12, 4, 19),
     "You've hit your Opus limit · resets 6am (Asia/Seoul)" => Time.utc(2026, 12, 2, 21),
     "You've hit your limit · resets 4:10am" => nil,
-    "You have reached your usage limit." => nil,
+    "Claude run failed: You have reached your usage limit." => nil,
     "Claude AI usage limit reached|#{Time.utc(2026, 12, 2, 19, 10).to_i}" => Time.utc(2026, 12, 2, 19, 10)
   }.freeze
 
@@ -126,6 +126,35 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
             assert_reset reset_at, error, message
           end
         end
+      end
+    end
+  end
+
+  # Generic wording with neither a reset marker nor Claude context: other
+  # providers could say it, so only the cli_proxy vendor (whose upstream is the
+  # Claude CLI) treats it as a session cap.
+  AMBIGUOUS_SESSION_CAPS = [ "You have reached your usage limit.", "You've hit your Opus limit." ].freeze
+
+  test "ambiguous session-cap wording is trusted only from the cli_proxy vendor" do
+    AMBIGUOUS_SESSION_CAPS.each do |message|
+      [ "rate_limit_exceeded", "server_error", nil ].each do |code|
+        assert_instance_of Collavre::Quota::ExceededError, classify(code: code, message: message), message
+        assert_nil classify(code: code, message: message, session_cap_only: true), message
+      end
+      assert_instance_of Collavre::Quota::ExceededError, Collavre::Quota::ExceededError.from_response(StandardError.new(message))
+      assert_nil Collavre::Quota::ExceededError.from_response(RubyLLM::RateLimitError.new(message), session_cap_only: true)
+    end
+  end
+
+  test "billing spending and token limits from any provider are never session caps" do
+    [ "You have reached your monthly spending limit. Check your billing details.",
+      "Invalid input: You have reached your token limit.",
+      "You've hit your context limit.", "You have reached your credit limit · resets Jan 1" ].each do |message|
+      [ true, false ].each do |session_cap_only|
+        [ "rate_limit_exceeded", "context_length_exceeded", "server_error" ].each do |code|
+          assert_nil classify(code: code, message: message, session_cap_only: session_cap_only), "#{message} #{code}"
+        end
+        assert_nil Collavre::Quota::ExceededError.from_response(StandardError.new(message), session_cap_only: session_cap_only)
       end
     end
   end
