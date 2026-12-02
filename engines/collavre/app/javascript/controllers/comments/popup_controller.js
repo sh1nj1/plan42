@@ -229,10 +229,6 @@ export default class extends Controller {
     return this.application.getControllerForElementAndIdentifier(this.element, 'comments--drop-trigger')
   }
 
-  get loopRunChipController() {
-    return this.application.getControllerForElementAndIdentifier(this.element, 'comments--loop-run-chip')
-  }
-
   handleCreativeClick(event) {
     handleCreativeChatClick(this, event.detail || {})
   }
@@ -418,9 +414,6 @@ export default class extends Controller {
     // Participant rows can insert mentions, so clear them before the same topic
     // await rather than leaving the previous creative's popup interactive.
     this.presenceController?.onChatWillOpen?.({ creativeId })
-    // The run chip's controls act on the previous creative's loop until the
-    // new creative's topics load; drop it before the same topic await.
-    this.loopRunChipController?.onChatWillOpen?.({ creativeId })
     // Pre-set creativeId on list controller BEFORE loading topics.
     // Topics loading triggers a change event that list controller handles.
     // Without this, list controller still holds the previous creative's ID

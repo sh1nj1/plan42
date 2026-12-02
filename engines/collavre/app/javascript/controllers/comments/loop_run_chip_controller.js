@@ -20,12 +20,17 @@ export default class extends Controller {
         this.element.addEventListener("comments--topics:change", this.onTopicChange)
         this.element.addEventListener("comments-popup:closed", this.onClosed)
         document.addEventListener("creative:updated", this.onCreativeUpdated)
+        // comments--popup sets data-creative-id as soon as a chat starts
+        // opening, before its topics load.
+        this.creativeObserver = new MutationObserver(() => this.chatWillOpen(this.creativeId))
+        this.creativeObserver.observe(this.element, { attributes: true, attributeFilter: ["data-creative-id"] })
     }
 
     disconnect() {
         this.element.removeEventListener("comments--topics:change", this.onTopicChange)
         this.element.removeEventListener("comments-popup:closed", this.onClosed)
         document.removeEventListener("creative:updated", this.onCreativeUpdated)
+        this.creativeObserver.disconnect()
     }
 
     get creativeId() {
@@ -54,10 +59,9 @@ export default class extends Controller {
         if ([creativeId, originId].some((id) => id != null && watched.includes(String(id)))) this.refresh()
     }
 
-    // Called by comments--popup when a chat starts opening, before its topics
-    // load: the previous creative's run (and any pending load) is dropped so
-    // its controls cannot act beneath the new chat.
-    onChatWillOpen({ creativeId }) {
+    // A different chat started opening: the previous creative's run (and any
+    // pending load) is dropped so its controls cannot act beneath the new chat.
+    chatWillOpen(creativeId) {
         if (String(creativeId) !== String(this.creativeIdShown)) this.reset()
     }
 

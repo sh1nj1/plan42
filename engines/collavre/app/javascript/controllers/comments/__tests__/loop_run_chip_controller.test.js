@@ -251,7 +251,7 @@ describe('comments--loop-run-chip', () => {
     controller().creativeUpdated({ creativeId: 7 })
 
     popup.dataset.creativeId = '8'
-    controller().onChatWillOpen({ creativeId: '8' })
+    await Promise.resolve()
 
     expect(chip().hidden).toBe(true)
     expect(controller().topicId).toBeNull()
@@ -264,7 +264,8 @@ describe('comments--loop-run-chip', () => {
 
   test('reopening the same chat keeps its run', async () => {
     await switchTopic('11')
-    controller().onChatWillOpen({ creativeId: '7' })
+    popup.dataset.creativeId = '7'
+    await Promise.resolve()
 
     expect(chip().hidden).toBe(false)
     expect(controller().topicId).toBe('11')
