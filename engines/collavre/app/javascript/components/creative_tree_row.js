@@ -10,6 +10,7 @@ import { replaceProgressControl, syncProgressHtmlFromDom } from "../creatives/tr
 import {
   isDocumentView, renderDragHandle, rowDraggableAttr, renderDocumentTitle, visitRowLink, handleDocumentBodyClick
 } from "./creative_tree_row_document_view";
+import { renderTypeIcon } from "./creative_tree_row_type_icon";
 
 
 const BULLET_STARTING_LEVEL = 3;
@@ -338,18 +339,11 @@ class CreativeTreeRow extends LitElement {
     </span>`;
   }
 
-  // Server-provided registry icon for the row's type (e.g. ⚡ for a rule).
-  _renderTypeIcon() {
-    if (!this.typeIcon) return nothing;
-    const label = this.typeIconLabel || nothing;
-    return html`<span class="creative-type-icon" role="img" aria-label=${label} title=${label}>${this.typeIcon}</span>`;
-  }
-
   _renderContent() {
     const level = Number(this.level) || 1;
     // Toggle is now rendered outside
     const githubBadge = this._renderGithubBadge();
-    const typeIcon = this._renderTypeIcon();
+    const typeIcon = renderTypeIcon(this);
     const content = html`${typeIcon}
       <div class="creative-content" @click=${this._handleContentClick}>
         ${githubBadge}${unsafeHTML(this.descriptionHtml || "")}
@@ -486,14 +480,9 @@ class CreativeTreeRow extends LitElement {
   }
 
   _handleToggleClick(event) {
-    if (!this.hasChildren) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     event.preventDefault();
     event.stopPropagation();
-    this._dispatchRowClick("creative-toggle-click", event.currentTarget);
+    if (this.hasChildren) this._dispatchRowClick("creative-toggle-click", event.currentTarget);
   }
 
   _handleEditClick(event) {
