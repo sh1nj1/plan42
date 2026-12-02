@@ -59,6 +59,9 @@ module Collavre
         loop_data = LoopState.read(self, topic: task.topic_id) || {}
         return Collavre::KeepLoop.task?(self, task) if loop_data["source"] == "keep"
 
+        # A rule loop's turns belong to its own agent only.
+        return false if loop_data["source"] == "rule" && loop_data["agent_id"].present? && task.agent_id != loop_data["agent_id"]
+
         if loop_data.key?("current_comment_id")
           ids = Collavre::KeepLoop.loop_comment_ids(task.trigger_event_payload || {})
           return loop_data["current_comment_id"].present? && ids.include?(loop_data["current_comment_id"])

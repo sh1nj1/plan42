@@ -56,5 +56,27 @@ module Collavre
       task.topic_id = @main.id
       assert_not @child.trigger_loop_task?(task)
     end
+
+    test "a rule loop counts only its own agent's current turn, advanced by each continuation" do
+      agent, other = users(:ai_bot), users(:two)
+      topic = @child.topics.create!(name: "Rule", user: @user)
+      start = @child.comments.create!(topic: topic, user: @user, content: "Start", skip_dispatch: true)
+      seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "rule", state: "running", agent_id: agent.id,
+        start_comment_id: start.id, current_comment_id: start.id))
+      unrelated = @child.comments.create!(topic: topic, user: @user, content: "@Other: help", skip_dispatch: true)
+      turn = ->(user, comment) { Task.new(creative: @child, agent: user, topic_id: topic.id,
+        trigger_event_name: "comment_created", trigger_event_payload: { "comment" => { "id" => comment.id } }) }
+
+      assert @child.trigger_loop_task?(turn.call(agent, start))
+      assert_not @child.trigger_loop_task?(turn.call(other, start))
+      assert_not @child.trigger_loop_task?(turn.call(agent, unrelated))
+
+      continuation = @child.comments.create!(topic: topic, user: @user, content: "Continue",
+        loop_continuation: true, skip_dispatch: true)
+
+      assert_equal continuation.id, LoopState.current_comment_id(@child, topic: topic)
+      assert @child.trigger_loop_task?(turn.call(agent, continuation))
+      assert_not @child.trigger_loop_task?(turn.call(agent, start))
+    end
   end
 end

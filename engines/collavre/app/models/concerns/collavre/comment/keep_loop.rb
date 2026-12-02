@@ -56,10 +56,12 @@ module Collavre
           config["source"] == "keep"
       end
 
+      # Keep and rule loops advance their exact turn to each continuation, so
+      # an unrelated conversation in the topic cannot complete the loop.
       def track_loop_turn
         LoopState.with_lock(creative, topic: topic_id) do
           loop_data = LoopState.read(creative, topic: topic_id)
-          return unless loop_data && loop_data["source"] == "keep" && loop_data["state"] == "running"
+          return unless loop_data && %w[keep rule].include?(loop_data["source"]) && loop_data["state"] == "running"
 
           LoopState.update!(creative, topic: topic_id) { |config| config["current_comment_id"] = id }
         end
