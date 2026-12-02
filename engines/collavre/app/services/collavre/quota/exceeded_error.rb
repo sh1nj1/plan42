@@ -3,7 +3,20 @@
 module Collavre
   module Quota
     class ExceededError < StandardError
-      CLAUDE_SESSION_LIMIT = /\AClaude run failed: (?:subtype=\w+: )?You['’]ve hit your (?:(?:5-hour|Fable) )?limit · resets\s/i
+      # The Claude CLI's subscription cap. Its wording is the signal: it has
+      # shipped as "5-hour", "Fable", "weekly" and "Opus" limits, reached the
+      # app through cli_proxy and generic OpenAI-compatible vendors, under
+      # insufficient_quota, rate_limit_exceeded and unmapped codes, and with or
+      # without a parsed response body. Matching any of those incidental parts
+      # is what kept regressing, so none of them gate recognition. A transient
+      # "rate limit" from another provider is not a session cap.
+      CLAUDE_SESSION_LIMIT = /
+        \byou(?:['’]ve|\s+have)\s+(?:hit|reached)\s+your\s+(?:(?!rate\b)[\w.-]+\s+){0,3}?limit\b
+        (?:\s*[·•|-]\s*resets\s+(?<reset>[^\n]+))?
+      /ix
+      # Older Claude CLI releases: "Claude AI usage limit reached|<epoch>".
+      CLAUDE_EPOCH_LIMIT = /\bClaude(?:\s+AI)?\s+usage\s+limit\s+reached\|(?<epoch>\d{10})\b/i
+      BILLING = /billing|credit balance|payment|account (?:disabled|deactivated|on hold)/i
 
       attr_reader :reset_at
 
@@ -12,34 +25,37 @@ module Collavre
         super("Agent session quota exhausted")
       end
 
-      # CLI proxy SSE errors can have a synthetic HTTP status. Use the
-      # envelope code and recognize the Claude adapter's specific session cap.
-      # A proxy reached through a generic OpenAI-compatible vendor only counts
-      # when the message is the Claude session cap, which no other provider
-      # emits; a bare insufficient_quota there stays an ordinary billing error.
+      # Every vendor recognizes the Claude session cap from the body message,
+      # RubyLLM's provider_message (kept even when messages are redacted) or
+      # the exception message. A structured insufficient_quota without that text
+      # counts only for the cli_proxy vendor (session_cap_only: false), whose
+      # proxy maps provider_quota to it; elsewhere it is ordinary API billing.
       def self.from_response(error, session_cap_only: false)
-        return unless error.respond_to?(:response) && (response = error.response)
-
-        detail = error_detail(response.body)
-        return unless detail
-        message = detail["message"].to_s
-        return if message.match?(/billing|credit balance|payment|account (?:disabled|deactivated|on hold)/i)
-
-        code = detail["code"] || detail["type"]
-        claude_reset = CLAUDE_SESSION_LIMIT.match(message)&.post_match
-        return unless session_quota?(code, claude_reset, session_cap_only)
-
+        response = error.response if error.respond_to?(:response)
+        detail = error_detail(response&.body)
         headers = response.respond_to?(:headers) ? response.headers : {}
-        reset_at = RetryTime.parse(retry_header(headers)) || RetryTime.parse_claude_clock(claude_reset)
-        new(reset_at: reset_at)
+        header_reset = RetryTime.parse(retry_header(headers))
+
+        provider_message = error.provider_message if error.respond_to?(:provider_message)
+        cap = claude_session_cap([ detail&.dig("message"), provider_message, error.message ])
+        return new(reset_at: header_reset || cap[:reset_at]) if cap
+        return if session_cap_only || detail.nil? || detail["message"].to_s.match?(BILLING)
+
+        new(reset_at: header_reset) if (detail["code"] || detail["type"]) == "insufficient_quota"
       end
 
-      def self.session_quota?(code, claude_reset, session_cap_only)
-        return %w[insufficient_quota rate_limit_exceeded].include?(code) && !claude_reset.nil? if session_cap_only
-
-        code == "insufficient_quota" || (code == "rate_limit_exceeded" && claude_reset)
+      def self.claude_session_cap(messages)
+        messages.each do |text|
+          text = text.to_s
+          if (match = CLAUDE_SESSION_LIMIT.match(text))
+            return { reset_at: match[:reset] && RetryTime.parse_claude_clock(match[:reset].strip) }
+          elsif (match = CLAUDE_EPOCH_LIMIT.match(text))
+            return { reset_at: RetryTime.parse(Time.at(match[:epoch].to_i).httpdate) }
+          end
+        end
+        nil
       end
-      private_class_method :session_quota?
+      private_class_method :claude_session_cap
 
       def self.error_detail(body)
         body = JSON.parse(body) if body.is_a?(String)

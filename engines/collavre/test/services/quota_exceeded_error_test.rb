@@ -90,20 +90,63 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     end
   end
 
-  test "session-cap-only classification accepts just the Claude session cap" do
-    claude = "Claude run failed: subtype=success: You've hit your 5-hour limit · resets 4:10am (Asia/Seoul)"
+  # Every Claude session-cap wording seen in production, with the reset it must
+  # schedule (nil = bounded backoff). Each regression so far came from gating on
+  # an incidental part of the failure, so each entry is checked against every
+  # vendor gate, error code, synthetic status and body shape.
+  # Add new production messages here instead of widening one call site.
+  CLAUDE_SESSION_CAPS = {
+    "Claude run failed: subtype=success: You've hit your 5-hour limit · resets 4:10am (Asia/Seoul)" =>
+      Time.utc(2026, 12, 2, 19, 10),
+    "Claude run failed: subtype=success: You've hit your Fable limit · resets Dec 4 at 11am (Asia/Seoul). " \
+      "Switch to another model, or manage usage credits." => Time.utc(2026, 12, 4, 2),
+    "Claude run failed: You’ve hit your weekly limit · resets Dec 5 at 4am (Asia/Seoul)" => Time.utc(2026, 12, 4, 19),
+    "You've hit your Opus limit · resets 6am (Asia/Seoul)" => Time.utc(2026, 12, 2, 21),
+    "You've hit your limit · resets 4:10am" => nil,
+    "You have reached your usage limit." => nil,
+    "Claude AI usage limit reached|#{Time.utc(2026, 12, 2, 19, 10).to_i}" => Time.utc(2026, 12, 2, 19, 10)
+  }.freeze
+
+  test "recognizes every Claude session cap regardless of vendor code status or body shape" do
     travel_to(Time.utc(2026, 12, 2, 16, 52)) do
-      [ "rate_limit_exceeded", "insufficient_quota" ].each do |code|
-        error = classify(code: code, message: claude, session_cap_only: true)
-        assert_equal Time.utc(2026, 12, 2, 19, 10), error.reset_at
+      CLAUDE_SESSION_CAPS.each do |message, reset_at|
+        [ true, false ].each do |session_cap_only|
+          [ "rate_limit_exceeded", "insufficient_quota", "server_error", nil ].each do |code|
+            [ 200, 400, 429, 500 ].each do |status|
+              error = classify(status: status, code: code, message: message, session_cap_only: session_cap_only)
+              assert_instance_of Collavre::Quota::ExceededError, error, "#{message} #{code} #{status} #{session_cap_only}"
+              assert_reset reset_at, error, message
+            end
+          end
+          [ RubyLLM::RateLimitError.new(message), RubyLLM::Error.new(message, response: Faraday::Response.new(body: "not json")),
+            RubyLLM::RateLimitError.new(provider_message: message, redact: true),
+            StandardError.new("[RubyLLM::RateLimitError] #{message}") ].each do |bare|
+            error = Collavre::Quota::ExceededError.from_response(bare, session_cap_only: session_cap_only)
+            assert_instance_of Collavre::Quota::ExceededError, error, "unstructured #{message}"
+            assert_reset reset_at, error, message
+          end
+        end
       end
-      assert_nil classify(code: "server_error", message: claude, session_cap_only: true)
     end
+  end
+
+  test "session-cap-only classification rejects provider quota rate limits and lookalikes" do
     assert_nil classify(session_cap_only: true)
     assert_nil classify(code: "rate_limit_exceeded", session_cap_only: true)
+    [ "You have reached your rate limit, retry shortly", "You exceeded your current quota", "Claude run failed: timeout",
+      "Rate limit reached for requests" ].each do |message|
+      [ true, false ].each do |session_cap_only|
+        assert_nil classify(code: "rate_limit_exceeded", message: message, session_cap_only: session_cap_only), message
+      end
+      assert_nil Collavre::Quota::ExceededError.from_response(StandardError.new(message)), message
+    end
   end
 
   private
+
+  def assert_reset(expected, error, message)
+    expected ? assert_equal(expected, error.reset_at, message) : assert_nil(error.reset_at, message)
+  end
 
   def classify_claude(reset: "5:40am (Asia/Seoul)", headers: {})
     classify(status: 429, code: "rate_limit_exceeded", headers: headers,
