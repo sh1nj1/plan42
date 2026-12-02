@@ -2,14 +2,15 @@
 
 Workflow creatives own ordered routing rules. Their immediate children are rules;
 descendants of a rule are notes. The editor uses the same schema as the routing
-resolver and does not change routing mode when a rule is saved.
+resolver. Saved rules route immediately; there is no shadow or opt-in mode.
 
 ## Open and edit
 
 1. Create a creative and set `kind: workflow` in its existing metadata editor.
 2. Open that workflow's tree and follow the workflow editor link.
 3. Add a titled rule, choose an event and handler, and save. Agent handlers can
-   select several responders. Set an optional execution topic name; blank uses Main.
+   select several responders, or Auto (the first option, the default when no agent
+   is selected). Set an optional execution topic name; blank uses Main.
    Human and none handlers both silence AI routing.
 4. Add optional conditions: source, whether the author is an agent, body phrases,
    and Liquid under Advanced. All configured conditions must match; source and
@@ -42,19 +43,27 @@ that scope. Agent permission hints in the editor refer to the workflow creative.
 Each actual target creative's permissions still decide whether an agent can
 respond; pinning a workflow grants no permissions.
 
-The matching policy defaults to `shadow`, which evaluates rules and logs a
-comparison while topic assignment and existing agent routing expressions determine dispatch. Review
-shadow differences before using the admin orchestration policy editor to enable
-`workflow_routing: "on"` at the intended creative or topic scope. Use quoted mode
-strings in YAML. `"off"` skips workflows; a workflow miss in `"on"` mode retains
-topic assignment, then agent defaults. Routing precedence is review author →
+Matched rules always route; there is no routing mode policy. A workflow miss
+retains topic assignment, then agent defaults. Routing precedence is review author →
 explicit mention → matching enabled workflow → topic primary agent → agent defaults.
 Session topics (with `session_id`) retain primary-agent routing before workflows:
-their immutable pin identifies the registered client. They skip workflow evaluation
-in every mode; explicit mentions and review routing retain their precedence.
+their immutable pin identifies the registered client. They skip workflow evaluation;
+explicit mentions and review routing retain their precedence.
 Matched human, none, or ineligible workflow handlers block ordinary topic assignment too.
 Durable workflow admissions retain this precedence when queued or resumed;
-current scope, routing mode, and permissions still gate execution.
+current scope and permissions still gate execution.
+
+### Auto responders
+
+An agent handler with empty `agent_ids` (shown as Auto) still owns the event: it
+posts the rule instruction, records the execution and counts toward the chain. The
+responders are chosen by ordinary routing for the triggering event — the topic
+primary agent, otherwise agents whose routing expressions match. This applies to
+`comment_created` and to `workflow_step_completed`, whose routing context is the
+reply that completed the previous step (its topic and creative). When ordinary
+routing finds nobody (for example an event without a topic and no agent with a
+matching routing expression), no instruction is posted and the execution is sealed
+with reason `no_eligible_agent`; the event does not fall through to another rule.
 
 ## Execution and recovery
 
@@ -88,7 +97,7 @@ the selected configuration; current reachability and permissions still gate admi
 The execution retains that instruction snapshot and stores its destination anchor
 in `context.invocation`. Admission, message, and outboxes commit atomically;
 redelivery reuses that message. Source and destination withdrawal stop pending
-work. Matching mode is checked at the source; scheduling uses destination policy.
+work. Scheduling uses destination policy.
 Cross-topic child events retain their persisted parent chain and its cumulative
 limits. Existing admissions without an invocation retain their original anchor.
 
@@ -102,7 +111,7 @@ Example rule data (the instruction itself is the rule creative's content):
 }
 ```
 
-In `on`, set `emits` in Advanced rule data to a registered event, such as
+Set `emits` in Advanced rule data to a registered event, such as
 `workflow_step_completed`. An agent rule publishes one child after every admitted
 responder completes with a usable public reply. The child preserves correlation,
 advances depth, and uses the reply from the lowest admitted agent ID as its anchor.
@@ -118,14 +127,14 @@ login replay or manual retry cannot reopen a sealed workflow; send a new message
 Each scope-local chain allows relative depth 8, absolute depth 64, 16 admitted
 agent tasks and 16 rule executions. A rule can run once per chain. Ordinary
 mentions, topic primary agents and expression fallback retain their existing
-routing and limits. Default `shadow`, `off`, and settings saves produce no workflow
-execution, child event or handoff notice.
+routing and limits. Settings saves produce no workflow execution, child event or
+handoff notice.
 
 Executions freeze their rule and admitted responders. Durable outboxes and a
 recurring workflow sweep recover scheduling/publication gaps with at most three
 attempts. Drop Trigger redelivery preserves its serialized job ID receipt; new
 jobs, cron invocations and deliberate restarts can create separate handoffs.
-Current scope, mode and permissions are rechecked. A topic move can stop pending
+Current scope and permissions are rechecked. A topic move can stop pending
 work without transferring its chain, and access restoration does not reopen it.
 
 Workflow push is best effort. The Inbox entry survives push failure. Only an

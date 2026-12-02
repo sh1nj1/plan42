@@ -18,7 +18,6 @@ module Collavre
         @worker = create_agent("worker")
         @fallback = create_agent("fallback", routing_expression: "true")
         @service = TopicMessageCreateService.new
-        OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         Current.user = @caller
       end
 

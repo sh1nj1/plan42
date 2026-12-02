@@ -68,7 +68,17 @@ export default class WorkflowRuleForm {
     const names = Object.fromEntries(this.data.agents.map(agent => [agent.id, agent.name]))
     ids.forEach(id => { if (!names[id]) names[id] = `${this.labels.agent_unavailable} (${id})` })
     this.options('agents', this.data.agents.map(agent => agent.id), ids, names)
+    const auto = document.createElement('option')
+    Object.assign(auto, { value: '', textContent: this.labels.auto, selected: ids.length === 0 })
+    this.field('agents').prepend(auto)
     this.field('agents').disabled = handler?.type !== 'agent'
+  }
+
+  // Empty agent_ids means Auto. Picking Auto alongside agents switches back to Auto.
+  agentIds(input) {
+    const selected = [...input.selectedOptions].map(option => option.value)
+    const switchedToAuto = selected.includes('') && array(this.draft?.handler?.agent_ids).length > 0
+    return switchedToAuto ? [] : selected.filter(value => value !== '').map(Number)
   }
 
   renderSources(rule, conditions) {
@@ -118,7 +128,7 @@ export default class WorkflowRuleForm {
     const path = input.dataset.field
     if (!path) return
     const values = {
-      'handler.agent_ids': () => [...input.selectedOptions].map(option => Number(option.value)),
+      'handler.agent_ids': () => this.agentIds(input),
       'when.source': () => [...this.element.querySelectorAll('[name="source"]:checked')].map(option => option.value),
       'when.author_agent': () => ({ yes: true, no: false })[input.value]
     }
@@ -128,7 +138,7 @@ export default class WorkflowRuleForm {
       this.set(`when.${key}`, input.checked ? undefined : empty)
     } else this.set(path, values[path] ? values[path]() : input.value)
     this.refreshConditions()
-    this.field('agents').disabled = this.draft.handler?.type !== 'agent'
+    this.renderAgents(this.draft.handler)
     this.warnings()
   }
 

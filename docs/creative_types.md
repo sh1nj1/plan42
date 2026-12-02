@@ -39,7 +39,7 @@ values (as of the base commit e00fe7a5f):
 | --- | --- | --- |
 | absent | Ordinary creative | General selection |
 | `inbox` | `Creative.inbox_for`, `inbox?`, inbox scope and system topics | No entry or exit through the selector |
-| `workflow` | Workflow resolver, editor and routing policies | Admin-only entry/exit; default shadow behavior unchanged |
+| `workflow` | Workflow resolver and editor | Admin-only entry/exit |
 | `workflow_rule` | `Workflow::Rule`, direct-child rule endpoints | No entry or exit through the selector; dedicated endpoint validates payload and parent |
 
 Topic `system_kind` and message/drag payload `kind` are separate discriminators.
@@ -53,7 +53,7 @@ rules, execution history or receipts are deleted. Moving/removing settings is a
 separate explicit action; there is no implicit cleanup or conversion operation.
 
 Changing types/settings does not publish workflow events. Existing comment/task
-publication, default shadow mode, unmatched `on` fallback to `routing_expression`,
+publication, unmatched-rule fallback to `routing_expression`,
 and terminal matched human/none/ineligible routing remain unchanged. The PR5
 removal/seed plan and the existing task 21056 duration-test failure are excluded.
 

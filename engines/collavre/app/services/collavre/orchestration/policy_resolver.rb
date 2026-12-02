@@ -23,13 +23,6 @@ module Collavre
     class PolicyResolver
       # Default configurations when no policy is set
       DEFAULTS = {
-        "matching" => {
-          # off | shadow | on
-          #
-          # Shadow mode compares workflow decisions with expression routing
-          # while expression routing continues to determine participation.
-          "workflow_routing" => "shadow"
-        },
         "arbitration" => {
           "strategy" => "all",
           "max_responders" => nil # nil means unlimited
@@ -73,8 +66,6 @@ module Collavre
         }
       }.freeze
 
-      MODES = %w[off shadow on].freeze
-
       # `records` is the dispatch's DispatchRecords, when it has one, so the
       # topic the Matcher read is not read again for its primary agent.
       # `policies` is shared by #ignoring_topic_primary; callers leave it out.
@@ -89,11 +80,6 @@ module Collavre
       # policies this resolver has already loaded.
       def ignoring_topic_primary
         self.class.new(@context, ignore_topic_primary: true, records: @records, policies: @policies)
-      end
-
-      def workflow_routing_mode
-        mode = merge_policies("matching")["workflow_routing"].to_s
-        MODES.include?(mode) ? mode : "shadow"
       end
 
       # Get merged arbitration config

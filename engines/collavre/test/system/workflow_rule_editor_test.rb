@@ -67,18 +67,17 @@ class WorkflowRuleEditorTest < ApplicationSystemTestCase
     assert_equal [ "review" ], @workflow.children.sole.data.dig("workflow_rule", "when", "body_contains")
   end
 
-  test "server rejects missing agents and retains input for repair" do
+  test "agent rule without selected agents saves as Auto" do
     visit collavre.edit_creative_path(@workflow)
     click_button label(:add_rule)
-    fill_in label(:rule_title), with: "Keep this title"
+    fill_in label(:rule_title), with: "Auto responder"
     choose label("handlers.agent")
-    click_button label(:save)
-    assert_text I18n.t("collavre.workflow.rule.errors.no_agent")
-    assert_field label(:rule_title), with: "Keep this title"
-    choose label("handlers.none")
+    assert_select label(:agents), selected: [ label(:auto) ]
     click_button label(:save)
     assert_text label(:saved)
-    assert_equal "Keep this title", @workflow.children.sole.description
+    assert Collavre::Workflow::Rule.from(@workflow.children.sole).auto?
+    visit current_url
+    assert_select label(:agents), selected: [ label(:auto) ]
   end
 
   test "malformed Liquid retains input until repaired and survives reload" do

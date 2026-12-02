@@ -50,6 +50,11 @@ module Collavre
         handler_type == "agent"
       end
 
+      # A responder rule with no agent_ids lets ordinary routing pick who answers.
+      def auto?
+        responder? && agent_ids.empty?
+      end
+
       class Parser
         def initialize(creative, diagnostics)
           @creative = creative
@@ -112,9 +117,7 @@ module Collavre
           return add_fatal(:unknown_handler) unless HANDLER_TYPES.include?(@handler_type)
 
           @agent_ids = handler.fetch("agent_ids", [])
-          return add_fatal(:invalid_structure) unless valid_agent_ids?
-
-          add_fatal(:no_agent) if @handler_type == "agent" && @agent_ids.empty?
+          add_fatal(:invalid_structure) unless valid_agent_ids?
         end
 
         def valid_agent_ids?

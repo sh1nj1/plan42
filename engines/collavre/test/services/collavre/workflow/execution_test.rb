@@ -22,7 +22,6 @@ module Collavre
         CreativeShare.create!(creative: @creative, user: @agent, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.find_or_create_by!(creative: @creative, user: @agent, permission: :feedback)
         @comment = Comment.create!(creative: @creative, topic: @topic, user: @owner, content: "Start", skip_dispatch: true)
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         @rule = create_workflow_rule(parent: @workflow, handler: { "type" => "agent", "agent_ids" => [ @agent.id ] })
         @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "topic_name" => @topic.name }))
         @context = @comment.dispatch_payload.deep_stringify_keys.merge("event_name" => "comment_created",
@@ -103,17 +102,6 @@ module Collavre
         assert_not Orchestration::Matcher.permits_assignment?(payload, users(:two))
       end
 
-      %w[off shadow].each do |mode|
-        test "workflow priority does not bypass #{mode} routing on resumption" do
-          execution = execute
-          task = materialize(execution, status: "pending")
-          pin_other_agent
-          @policy.update!(config: { "workflow_routing" => mode })
-          assert_not TaskAdmission.validate_start!(task)
-          assert_equal "cancelled", task.reload.status
-        end
-      end
-
       test "successful completion reserves one persisted child and reuses its envelope" do
         emits!
         execution = execute
@@ -162,18 +150,6 @@ module Collavre
         @context["event"] = SystemEvents::Envelope.root("comment_created", source: "comment_callback").to_h
         @rule.update!(data: { "kind" => "workflow_rule", "workflow_rule" => { "on" => "comment_created", "handler" => { "type" => "agent", "agent_ids" => [ @owner.id ] } } })
         assert_equal "no_eligible_agent", execute.reason
-      end
-
-      %w[off shadow].each do |mode|
-        test "#{mode} and rule save have no workflow effects" do
-          handler!("human")
-          @policy.update!(config: { "workflow_routing" => mode })
-          assert_no_difference [ "Execution.count", "Receipt.count", "Outbox.count", "CommentNotificationDelivery.count" ] do
-            @rule.update!(description: "Saved rule")
-            result = dispatch
-            assert_not result.workflow_handled?
-          end
-        end
       end
 
       %w[failed cancelled escalated].each do |status|
@@ -490,6 +466,55 @@ module Collavre
         end
       end
 
+      test "auto rule posts its instruction to the agent chosen by expression routing" do
+        auto!
+        execution = execute
+        assert_equal @rule.id, execution.rule_id
+        assert_equal [ @agent.id ], execution.selected_agent_ids
+        assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id)
+        instruction = Comment.find(execution.context.dig("invocation", "comment", "id"))
+        assert_equal "@#{@agent.name}: #{@rule.description}", instruction.content
+        assert_equal [], execution.rule_snapshot.dig("handler", "agent_ids")
+      end
+
+      test "auto rule follows the topic primary agent" do
+        auto!
+        pin_other_agent
+        execution = execute
+        assert_equal [ users(:channel_bot).id ], execution.selected_agent_ids
+        assert_equal [ users(:channel_bot).id ], execution.admissions.pluck(:agent_id)
+      end
+
+      test "auto rule without a routable agent seals no_eligible_agent and posts nothing" do
+        auto!(expression: nil)
+        assert_no_difference [ "Comment.count", "Outbox.count", "Task.count" ] do
+          execution = execute
+          assert_equal "no_eligible_agent", execution.reason
+          assert_equal @rule.id, execution.rule_id
+          assert_empty execution.selected_agent_ids
+          assert_nil execution.context["invocation"]
+        end
+      end
+
+      test "auto rule owns a workflow step completion and routes it by expression" do
+        emits!
+        execution = execute
+        succeed(materialize(execution))
+        Settlement.new(execution).call
+        next_rule = create_workflow_rule(parent: @workflow, event: "workflow_step_completed",
+          handler: { "type" => "agent", "agent_ids" => [] })
+        auto!(rule: next_rule)
+        child = execution.outboxes.find_by!(key: "child")
+        token = child.reload.claim_token || child.claim!
+        child.reload.update!(state: "delivering")
+        Publication.new(child, token: token).call
+        following = execution.chain.executions.find_by!(rule_id: next_rule.id)
+        assert_equal child.context["event"], following.context["event"]
+        assert_equal [ @agent.id ], following.selected_agent_ids
+        assert_equal [ @agent.id ], following.admissions.pluck(:agent_id)
+        assert_equal 2, execution.chain.reload.step_count
+      end
+
       [ nil, true, false ].each do |preference|
         test "workflow push preference #{preference.inspect} preserves inbox and bounds transport" do
           @owner.update!(notifications_enabled: preference)
@@ -646,7 +671,6 @@ module Collavre
           ActiveJob::Base.deserialize(serialized).perform_now
         end
         @comment.delete
-        @policy.update!(config: { "workflow_routing" => "off" })
         assert_no_difference "Execution.count" do
           ActiveJob::Base.deserialize(serialized).perform_now
         end
@@ -1347,22 +1371,6 @@ module Collavre
         assert execution.open?
       end
 
-      %w[off shadow].each do |mode|
-        test "persisted execution remains acknowledged in #{mode} without replay on reenable" do
-          execution = execute
-          @policy.update!(config: { "workflow_routing" => mode })
-          Orchestration::Selection.stub(:new, ->(*) { flunk "must not reselect disabled execution" }) do
-            assert_no_enqueued_jobs(only: AiAgentJob) { assert_equal execution.id, dispatch.workflow_execution_id }
-          end
-          assert_equal "routing_disabled", execution.reload.reason
-          @policy.update!(config: { "workflow_routing" => "on" })
-          assert_no_difference [ "Execution.count", "Outbox.count", "Task.count" ] do
-            assert_equal execution.id, dispatch.workflow_execution_id
-          end
-          assert_equal "routing_disabled", execution.reload.reason
-        end
-      end
-
       test "execution recovery requires the whole scope-local event identity" do
         execution = execute
         assert_nil Recovery.dispatch({})
@@ -1483,6 +1491,14 @@ module Collavre
         data = @rule.data.deep_dup
         data["workflow_rule"]["handler"] = { "type" => type }
         @rule.update!(data: data)
+      end
+
+      # Empty agent_ids: responders come from ordinary routing. Only @agent
+      # carries a routing expression unless `expression` is nil.
+      def auto!(rule: @rule, expression: "true")
+        User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
+        @agent.update!(routing_expression: expression)
+        rule.update!(data: rule.data.deep_merge("workflow_rule" => { "handler" => { "type" => "agent", "agent_ids" => [] } }))
       end
 
       def emits!
