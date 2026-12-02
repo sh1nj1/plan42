@@ -65,9 +65,6 @@ module Collavre
         yield
         raise ActiveRecord::Rollback if response.status >= 400
       end
-      # Comment insertion takes a topic FK lock; release the creative first to
-      # avoid reversing the topic -> creative order used by trigger/topic jobs.
-      notify_drop_trigger_missing_agent!(@newly_enabled_drop_trigger) if @newly_enabled_drop_trigger
     end
   end
 end

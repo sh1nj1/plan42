@@ -283,11 +283,11 @@ module Collavre
       assert_equal "@#{@ai_bot.name}: #{expected}", @child.comments.order(:id).last.content
     end
 
-    test "resume moves the loop to running without posting when the parent has no drop trigger" do
+    test "a legacy drop loop still resumes after its parent's drop flag is gone" do
       @parent.update!(data: {})
 
-      SystemEvents::Dispatcher.stub(:dispatch, ->(*_args) { [] }) do
-        assert_difference -> { @child.comments.count }, 1 do
+      SystemEvents::Dispatcher.stub(:dispatch, ->(*_args) { [ @ai_bot ] }) do
+        assert_difference -> { @child.comments.count }, 2 do
           @child.comments.create!(content: "Continue", topic_id: @topic.id, user: @human)
         end
       end

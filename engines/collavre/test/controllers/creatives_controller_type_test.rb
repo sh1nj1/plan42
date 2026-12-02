@@ -303,24 +303,13 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert_nil linked.reload.data&.dig("context_ids")
   end
 
-  test "metadata trigger notification runs after releasing the creative transaction" do
-    transactions = Creative.connection.open_transactions
-    notifier_class = Collavre::Creatives::DropTriggerMissingAgentNotifier
-    original_new = notifier_class.method(:new)
-    notified = false
-    build = lambda do |creative:|
-      notified = true
-      assert_equal transactions, Creative.connection.open_transactions
-      original_new.call(creative: creative)
-    end
-
-    notifier_class.stub(:new, build) do
+  test "metadata trigger flags are plain data and post no notice" do
+    assert_no_difference -> { Collavre::Comment.count } do
       patch update_metadata_creative_path(@creative), params: { data: { trigger: { on_child_enter: true } }.to_json }, as: :json
     end
 
     assert_response :success
-    assert notified
-    assert @creative.reload.drop_trigger_enabled?
+    assert_equal true, @creative.reload.data.dig("trigger", "on_child_enter")
   end
 
   private

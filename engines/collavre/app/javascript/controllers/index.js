@@ -26,7 +26,7 @@ import CommentsPresenceController from "./comments/presence_controller"
 import CommentsMentionMenuController from "./comments/mention_menu_controller"
 import CommentsTopicsController from "./comments/topics_controller"
 import CommentsContextsController from "./comments/contexts_controller"
-import CommentsDropTriggerController from "./comments/drop_trigger_controller"
+import CommentsLoopStatusController from "./comments/loop_status_controller"
 import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
 import CommentsPopupController from "./comments/popup_controller"
@@ -89,7 +89,7 @@ export {
   CommentsPresenceController,
   CommentsMentionMenuController,
   CommentsTopicsController,
-  CommentsDropTriggerController,
+  CommentsLoopStatusController,
   CommentsPopupController,
   ClickTargetController,
   TabsController,
@@ -176,7 +176,7 @@ export function registerControllers(application) {
   application.register("comments--mention-menu", CommentsMentionMenuController)
   application.register("comments--topics", CommentsTopicsController)
   application.register("comments--contexts", CommentsContextsController)
-  application.register("comments--drop-trigger", CommentsDropTriggerController)
+  application.register("comments--loop-status", CommentsLoopStatusController)
   application.register("comments--feature-cards", CommentsFeatureCardsController)
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)

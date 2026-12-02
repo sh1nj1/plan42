@@ -231,8 +231,8 @@ module Collavre
 
     test "trigger and sharing guides render their input and mention permission limits in both locales" do
       {
-        en: [ "first 24 visible characters", "not the full description", "comment permission or higher", "read-only collaborator" ],
-        ko: [ "처음 24자", "전체 설명이 아니라", "댓글 이상의 권한", "읽기 전용 참여자" ]
+        en: [ "runs on child_added with direct scope", "the full rule text", "comment permission or higher", "read-only collaborator" ],
+        ko: [ "child_added 이벤트와 direct 범위", "규칙 전체 내용", "댓글 이상의 권한", "읽기 전용 참여자" ]
       }.each do |locale, phrases|
         responses = %w[automation_trigger add_user].map do |key|
           get "/features/#{key}", params: { locale: locale }

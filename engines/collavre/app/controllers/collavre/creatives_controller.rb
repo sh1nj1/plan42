@@ -165,7 +165,6 @@ module Collavre
           ].compact.max
 
           trigger_loop_data = @creative.trigger_loop_status
-          parent_trigger_enabled = @creative.parent&.drop_trigger_enabled? || false
           can_edit = @creative.has_permission?(Current.user, :write)
 
           etag = [
@@ -178,9 +177,8 @@ module Collavre
             prompt_updated&.to_i,
             "children",
             children_key,
-            "trigger_v3",
+            "trigger_v4",
             trigger_loop_data&.to_json,
-            parent_trigger_enabled,
             "can_edit",
             can_edit
           ].join(":")
@@ -214,7 +212,6 @@ module Collavre
               markdown_editor: effective.data&.dig("editor"),
               markdown_source: can_edit ? effective.data&.dig("markdown_source") : nil,
               trigger_loop: trigger_loop_data,
-              is_trigger_task: parent_trigger_enabled,
               can_edit: can_edit
             }
           end
@@ -403,10 +400,7 @@ module Collavre
           new_data.delete(key)
         end
       end
-      previous_enabled = creative.drop_trigger_enabled?
-
       if creative.update(data: new_data)
-        @newly_enabled_drop_trigger = creative if !previous_enabled && creative.drop_trigger_enabled?
         head :ok
       else
         render json: { errors: creative.errors.full_messages }, status: :unprocessable_entity
@@ -415,12 +409,11 @@ module Collavre
 
     def trigger_action
       action = params[:action_name] || (request.content_type&.include?("json") ? request.request_parameters["action"] : params[:action])
-      enabled = request.content_type&.include?("json") ? request.request_parameters["enabled"] : params[:enabled]
       result = Creatives::TriggerActionCommand.new(
         creative: @creative,
         user: Current.user,
         action: action,
-        enabled: enabled, topic_id: params[:topic_id].presence&.to_i
+        topic_id: params[:topic_id].presence&.to_i
       ).call
 
       return head :ok if result.success?
@@ -599,10 +592,6 @@ module Collavre
 
       def reorderer
         @reorderer ||= ::Creatives::Reorderer.new(user: Current.user)
-      end
-
-      def notify_drop_trigger_missing_agent!(creative)
-        Creatives::DropTriggerMissingAgentNotifier.new(creative: creative).call
       end
 
       def enforce_creatives_login_policy

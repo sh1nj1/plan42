@@ -23,7 +23,7 @@ module Collavre
       )
       CreativeShare.create!(creative: @parent, user: @ai_bot, permission: :write)
 
-      # Create child without parent first, then move it (to avoid triggering DropTriggerJob)
+      # Create child without parent first, then move it under the parent
       @child = Creative.create!(
         description: "Child task",
         user: @human

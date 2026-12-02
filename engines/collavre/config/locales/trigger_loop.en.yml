@@ -1,12 +1,22 @@
 en:
   collavre:
-    drop_trigger:
-      child_entered: "🔔 Drop Trigger — Creative '%{child_description}' (ID: %{child_id}) was added to '%{parent_description}'. Please process this creative according to this stage's purpose."
-      no_agent: "⚠️ Drop Trigger failed — No chat-capable AI agent with write permission found on '%{parent_description}'. Please share a chat-capable AI agent with write permission to enable automatic processing."
-
-      not_a_container: "Parent is not a trigger container"
-      unknown_action: "Unknown action"
     trigger_loop:
+      # Restart text for loops started by the former Drop Trigger.
+      child_entered: "🔔 Drop Trigger — Creative '%{child_description}' (ID: %{child_id}) was added to '%{parent_description}'. Please process this creative according to this stage's purpose."
+      unknown_action: "Unknown action"
+      status:
+        states:
+          running: "Running"
+          pending_verification: "Verifying"
+          completed: "Completed"
+          awaiting_user: "Awaiting user"
+          stuck: "Stuck"
+          max_reached: "Max reached"
+          paused: "Paused"
+        actions:
+          pause: "click to pause"
+          resume: "click to resume"
+          restart: "click to restart"
       incomplete_reason: "Required actions remain incomplete."
       verification_error: "Completion verification failed. Please check the remaining work."
       instructions: |

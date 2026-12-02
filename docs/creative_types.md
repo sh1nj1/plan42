@@ -68,18 +68,14 @@ replacing a newly committed type or unrelated settings.
 | --- | --- |
 | Body/type, metadata, contexts | Effective origin row |
 | Rule update | Parent row first; rule row second |
-| Container toggle | Effective origin row; notification after release |
 | Pause / resume / restart | Placement row holding the loop; eligibility checked after reload |
 | Loop check / verify jobs | Placement row; merge only requested loop fields |
-| Drop-trigger initialization | Topic first, then child row; check existing loop after reload |
+| Rule `run: until_done` start | Topic first, then child row; an active loop in the topic is left alone |
 | MCP body update | Effective origin row before preparing Markdown |
 | Attachment embed / removal | Effective origin row before deriving body and Markdown demotion |
 
-Trigger loops remain placement-local; linked container settings remain
-origin-local. Metadata's missing-agent notification runs after the creative
-transaction releases its lock, avoiding a creative-to-topic foreign-key lock
-order opposite to the topic-to-creative order of trigger initialization and topic
-moves. The container action also posts its notification outside its row lock.
+Trigger loops remain placement-local. Loop starts take the topic lock before the
+creative row, the same order as topic moves.
 
 The writer audit additionally found existing serialization in human-comment loop
 resumption (`creative.with_lock`), Linear inbound updates/removal, the Linear

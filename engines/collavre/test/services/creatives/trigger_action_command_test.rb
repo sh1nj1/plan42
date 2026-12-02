@@ -8,11 +8,7 @@ module Collavre
       setup do
         @user = users(:one)
         @other_user = users(:two)
-        @container = Creative.create!(
-          user: @user,
-          description: "Trigger Container",
-          data: { "trigger" => { "on_child_enter" => true } }
-        )
+        @container = Creative.create!(user: @user, description: "Trigger Container")
         @child = Creative.create!(user: @user, parent: @container, description: "Trigger Task")
         clear_enqueued_jobs
       end
@@ -199,7 +195,7 @@ module Collavre
         assert_equal "running", loop_config(@child, topic: topic)["state"]
         assert_equal "keep", loop_config(@child, topic: topic)["source"]
         assert_equal topic.id, @child.comments.order(:id).last.topic_id
-        assert_equal @container, @child.trigger_loop_context(topic: topic)
+        assert_equal @child, @child.trigger_loop_context(topic: topic)
         end
       end
 
@@ -208,7 +204,7 @@ module Collavre
 
         refute result.success?
         assert_equal :unprocessable_entity, result.status
-        assert_equal I18n.t("collavre.drop_trigger.unknown_action"), result.error
+        assert_equal I18n.t("collavre.trigger_loop.unknown_action"), result.error
       end
 
       test "rejects actions without write permission" do
@@ -219,49 +215,31 @@ module Collavre
         assert_equal I18n.t("collavre.creatives.errors.no_permission"), result.error
       end
 
-      test "toggle_container updates the effective origin" do
-        shell = Creative.create!(user: @other_user, origin: @container)
-        command = command(creative: shell, action: "toggle_container", enabled: false)
+      test "removed container actions are unknown" do
+        %w[start toggle_container].each do |action|
+          result = command(action: action).call
 
-        assert command.call.success?
-        refute @container.reload.drop_trigger_enabled?
-        assert_nil shell.reload.data&.dig("trigger", "on_child_enter")
-      end
-
-      test "toggle_container notifies only when enabling" do
-        @container.update!(data: { "trigger" => { "on_child_enter" => false } })
-
-        assert_difference -> { @container.comments.count }, 1 do
-          assert command(action: "toggle_container", enabled: true, creative: @container).call.success?
-        end
-        assert_equal "Drop Trigger", @container.comments.order(:id).last.topic.name
-
-        assert_no_difference -> { @container.comments.count } do
-          assert command(action: "toggle_container", enabled: true, creative: @container).call.success?
+          refute result.success?
+          assert_equal I18n.t("collavre.trigger_loop.unknown_action"), result.error
         end
       end
 
-      test "start enqueues the trigger job" do
-        previous_adapter = ActiveJob::Base.queue_adapter
-        ActiveJob::Base.queue_adapter = :test
-        begin
-          assert_enqueued_with(job: DropTriggerJob, args: [ @container.id, @child.id ]) do
-            assert command(action: "start").call.success?
-          end
-        ensure
-          ActiveJob::Base.queue_adapter = previous_adapter
+      test "restart restates the added child for legacy drop loops and the goal for rule loops" do
+        agent = users(:ai_bot)
+        CreativeShare.create!(creative: @container, user: agent, permission: :write)
+        topic = @child.topics.find_or_create_by!(name: "Drop Trigger") { |record| record.user = @user }
+        SystemEvents::Dispatcher.stub(:dispatch, [ agent ]) do
+          seed_loop!(@child, TriggerLoopConfig.build(topic.id, state: "completed"))
+          assert command(action: "restart").call.success?
+          legacy = @child.comments.order(:id).last.content
+          assert_includes legacy, "(ID: #{@child.id})"
+          assert_includes legacy, I18n.t("collavre.trigger_loop.instructions").strip
+
+          seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "rule", state: "completed",
+            agent_id: agent.id, goal: "Triage the item"))
+          assert command(action: "restart").call.success?
         end
-      end
-
-      test "start rejects a child outside a trigger container" do
-        parent = Creative.create!(user: @user, description: "Normal Parent")
-        child = Creative.create!(user: @user, parent: parent, description: "Normal Child")
-
-        result = command(creative: child, action: "start").call
-
-        refute result.success?
-        assert_equal :unprocessable_entity, result.status
-        assert_equal I18n.t("collavre.drop_trigger.not_a_container"), result.error
+        assert_match(/\A@#{Regexp.escape(agent.name)}: Triage the item\n\n/, @child.comments.order(:id).last.content)
       end
 
       test "pause transitions running loop state" do
@@ -302,18 +280,6 @@ module Collavre
         assert_equal "running", loop_data["state"]
         assert_equal 0, loop_data["current_iteration"]
         assert_equal 0, loop_data["infra_retry_count"]
-      end
-
-      test "stale linked toggle preserves the newly committed type and metadata" do
-        shell = Creative.create!(user: @user, origin: @container)
-        stale = shell.effective_origin
-        latest = stale.data.merge("kind" => "project", "context_ids" => [ @child.id ])
-        Creative.where(id: stale.id).update_all(data: latest)
-
-        assert command(creative: shell, action: "toggle_container", enabled: false).call.success?
-        assert_equal "project", @container.reload.creative_type
-        assert_equal [ @child.id ], @container.data["context_ids"]
-        refute @container.drop_trigger_enabled?
       end
 
       test "stale loop commands preserve newly committed type and counters" do
@@ -423,8 +389,8 @@ module Collavre
 
       private
 
-      def command(creative: @child, user: @user, action:, enabled: nil, topic_id: nil)
-        TriggerActionCommand.new(creative: creative, user: user, action: action, enabled: enabled, topic_id: topic_id)
+      def command(creative: @child, user: @user, action:, topic_id: nil)
+        TriggerActionCommand.new(creative: creative, user: user, action: action, topic_id: topic_id)
       end
 
       def set_loop_state(state, attributes = {})

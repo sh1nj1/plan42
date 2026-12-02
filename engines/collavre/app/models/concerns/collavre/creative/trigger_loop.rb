@@ -68,13 +68,15 @@ module Collavre
         !start_id || task.trigger_event_payload&.dig("comment", "id").to_i >= start_id
       end
 
+      # Any live loop in +topic+ keeps going: keep, rule, and Drop Trigger
+      # loops started before Drop Trigger became a child_added rule.
       def trigger_loop_enabled?(topic:)
-        keep_loop?(topic: topic) || rule_loop?(topic: topic) || parent&.drop_trigger_enabled?
+        LoopState.read(self, topic: topic).present?
       end
 
+      # The creative whose purpose frames the loop: a keep loop's own creative,
+      # otherwise the parent the looping child was added to.
       def trigger_loop_context(topic:)
-        return parent if parent&.drop_trigger_enabled?
-
         keep_loop?(topic: topic) ? self : parent
       end
     end

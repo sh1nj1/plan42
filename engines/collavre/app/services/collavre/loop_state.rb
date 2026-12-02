@@ -2,7 +2,8 @@
 
 module Collavre
   # The single access point for repeat-loop state (`/keep`, the keep MCP tool,
-  # Drop Trigger and rule `run: until_done`). Nothing outside this module touches the storage.
+  # rule `run: until_done`, and Drop Trigger loops started before it became a
+  # child_added rule). Nothing outside this module touches the storage.
   #
   # == Storage
   #
@@ -162,24 +163,6 @@ module Collavre
       LoopRun.live.where(topic_id: id).find_each(&:archive!)
       config = build(id, source: "keep", generation: next_generation_value(id), **options)
       LoopRun.create!(topic_id: id, creative_id: creative.id, config: config).config
-    end
-
-    # Drop Trigger vs keep in the same topic. An active keep loop owns the
-    # topic and is preserved; an inactive keep loop is replaced by a fresh
-    # drop loop; an initialized drop loop is left alone. Loops in other topics
-    # of the creative are independent. Returns :preserved_keep, :kept,
-    # :replaced_keep or :started.
-    def start_drop_trigger!(creative, topic:)
-      id = required_topic_id(topic)
-      run = run_for(creative.id, id)
-      existing = run&.config.presence
-      keep = existing && existing["source"] == "keep"
-      return :preserved_keep if keep && ACTIVE_STATES.include?(existing["state"])
-      return :kept if existing && !keep
-
-      run&.archive!
-      LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id))
-      keep ? :replaced_keep : :started
     end
 
     # Starts a rule `run: until_done` loop. An active loop already owning the

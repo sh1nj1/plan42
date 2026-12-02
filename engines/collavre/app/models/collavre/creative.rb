@@ -63,8 +63,6 @@ module Collavre
     end
 
     after_update :register_subtree_touch_after_commit, if: :saved_change_to_parent_id?
-    after_save :fire_drop_trigger_on_move, if: :saved_change_to_parent_id?
-    after_create_commit :fire_drop_trigger_on_create, if: :parent_id?
     after_save :mark_child_added_pending, if: :saved_change_to_parent_id?
     after_commit :enqueue_child_added, if: :child_added_pending?
     after_create :create_main_topic
@@ -220,12 +218,8 @@ module Collavre
     after_save :mark_mcp_tools_sync_pending, if: :saved_change_to_description?
     after_commit :enqueue_mcp_tools_sync, if: :mcp_tools_sync_pending?
 
-    # --- Drop Trigger ---
+    # --- Repeat loops (/keep, rule run: until_done) ---
     include TriggerLoop
-
-    def drop_trigger_enabled?
-      data&.dig("trigger", "on_child_enter") == true
-    end
 
     # Compatibility helper: ancestry gem exposes `subtree_ids`, while
     # closure_tree typically uses `self_and_descendants`.
@@ -321,26 +315,6 @@ module Collavre
       self.class.with_connection do |connection|
         connection.add_transaction_record(SubtreeTouchTransactionRecord.new(id))
       end
-    end
-
-    def fire_drop_trigger_on_move
-      # Skip on create — after_create_commit handles that case
-      return if previously_new_record?
-
-      new_parent_id = parent_id
-      return unless new_parent_id
-
-      new_parent = Creative.find_by(id: new_parent_id)
-      return unless new_parent&.drop_trigger_enabled?
-
-      DropTriggerJob.perform_later(new_parent.id, id)
-    end
-
-    def fire_drop_trigger_on_create
-      return if workflow_rule?
-      return unless parent&.drop_trigger_enabled?
-
-      DropTriggerJob.perform_later(parent_id, id)
     end
 
     # child_added fires for a creative created under, or moved into, a parent.

@@ -641,41 +641,6 @@ module Collavre
         assert_equal task.workflow_execution_id, task.reload.trigger_event_payload["workflow_execution_id"]
       end
 
-      test "serialized Drop Trigger retry keeps job_id and post-commit redelivery acknowledges the receipt" do
-        handler!("human")
-        parent = create_workflow_creative(description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
-        CreativeShare.create!(creative: parent, user: @agent, permission: :write)
-        @topic.update!(name: DropTriggerJob::DROP_TRIGGER_TOPIC_NAME, primary_agent_id: nil)
-        job = DropTriggerJob.new(parent.id, @creative.id)
-        @comment.update!(content: job.send(:trigger_content_key, @creative, parent))
-        serialized = job.serialize
-        create = Receipt.method(:create!)
-        attempts = 0
-        fail_once = ->(*args, **kwargs) do
-          attempts += 1
-          raise DropTriggerJob::DispatchFailedError if attempts == 1
-          create.call(*args, **kwargs)
-        end
-        Receipt.stub(:create!, fail_once) { ActiveJob::Base.deserialize(serialized).perform_now }
-        assert_empty Receipt.all
-        retry_payload = enqueued_jobs.find { |entry| entry[:job] == DropTriggerJob }
-        assert_equal job.job_id, retry_payload["job_id"]
-        travel 6.seconds do
-          perform_enqueued_jobs(only: DropTriggerJob)
-        end
-        assert_equal 1, Receipt.count
-        receipt = Receipt.first
-        assert_equal job.job_id, receipt.job_id
-        assert_equal "human_handoff", receipt.execution.reason
-        assert_no_difference [ "Execution.count", "CommentNotificationDelivery.count" ] do
-          ActiveJob::Base.deserialize(serialized).perform_now
-        end
-        @comment.delete
-        assert_no_difference "Execution.count" do
-          ActiveJob::Base.deserialize(serialized).perform_now
-        end
-      end
-
       test "both replay and ordinary restored dispatches strip incoming markers and create ordinary tasks" do
         original = materialize(execute)
         reply = Comment.create!(creative: @creative, topic: @topic, user: @agent, task: original, content: "Login", skip_dispatch: true)
