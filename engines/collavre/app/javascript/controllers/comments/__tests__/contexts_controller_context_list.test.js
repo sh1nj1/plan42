@@ -463,4 +463,20 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         ])
         expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ disabled_context_ids: [1] })
     })
+
+    test('announces saved context changes but not failed ones', async () => {
+        const changed = jest.fn()
+        const popup = document.getElementById('comments-popup')
+        popup.addEventListener('comments--contexts:changed', (event) => changed(event.detail))
+        global.fetch
+            .mockResolvedValueOnce({ ok: true })
+            .mockResolvedValueOnce({ ok: false })
+        jest.spyOn(console, 'error').mockImplementation(() => {})
+
+        await controller._patchContexts({ disabled_context_ids: [1] })
+        await controller._patchContexts({ disabled_context_ids: [2] })
+
+        expect(changed).toHaveBeenCalledTimes(1)
+        expect(changed).toHaveBeenCalledWith({ creativeId: '42' })
+    })
 })

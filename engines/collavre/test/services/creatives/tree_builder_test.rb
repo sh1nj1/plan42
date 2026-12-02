@@ -44,6 +44,19 @@ module Creatives
       @view_context = FakeViewContext.new
     end
 
+    test "nodes carry the automation indicators of the rendered rows" do
+      rule_doc = Collavre::Creative.create!(user: @user, description: "Rules")
+      Collavre::Creative.create!(user: @user, parent: rule_doc, description: "Rule", data: { "kind" => "workflow_rule" })
+      linked = Collavre::Creative.create!(user: @user, description: "Tasks", data: { "context_ids" => [ rule_doc.id ] })
+      plain = Collavre::Creative.create!(user: @user, description: "Plain")
+
+      nodes = build_tree_builder.build([ linked, plain ])
+
+      assert_equal({ rule_count: 1, loop: nil }, nodes.first.dig(:inline_editor_payload, :automation))
+      assert nodes.last[:inline_editor_payload].key?(:automation)
+      assert_nil nodes.last.dig(:inline_editor_payload, :automation)
+    end
+
     test "skips creatives not in allowed_creative_ids" do
       parent = nil
       child = nil

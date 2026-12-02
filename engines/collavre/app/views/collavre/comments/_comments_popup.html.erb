@@ -3,7 +3,7 @@
 <% auto_fullscreen = local_assigns.fetch(:auto_fullscreen, false) %>
 <% docked = local_assigns.fetch(:docked, false) %>
 <% creative = local_assigns[:creative] %>
-<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--drop-trigger share-modal" class="popup-box"
+<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--drop-trigger comments--loop-run-chip share-modal" class="popup-box"
      data-fullscreen="<%= fullscreen %>"
      data-docked="<%= docked %>"
      data-docked-empty-text="<%= t('collavre.creatives.workspace.select_chat') %>"
@@ -201,6 +201,24 @@
 			aria-expanded="false">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
     </button>
+  </div>
+  <%# Run chip: the selected topic's live loop and its controls. %>
+  <div class="loop-run-chip" role="group" hidden
+       aria-label="<%= t('collavre.automation.run_chip.label') %>"
+       data-comments--loop-run-chip-target="chip"
+       data-automation-labels="<%= automation_labels %>">
+    <span class="loop-run-chip-status" data-comments--loop-run-chip-target="status"></span>
+    <span class="loop-run-chip-detail" data-comments--loop-run-chip-target="detail"></span>
+    <span class="loop-run-chip-actions">
+      <% [%w[pause ⏸], %w[resume ▶], %w[restart ↻], %w[stop ■]].each do |action, icon| %>
+        <button type="button" class="loop-run-chip-action" hidden
+                data-comments--loop-run-chip-target="action"
+                data-loop-action="<%= action %>"
+                data-action="click->comments--loop-run-chip#control"
+                title="<%= t("collavre.automation.run_chip.#{action}") %>"
+                aria-label="<%= t("collavre.automation.run_chip.#{action}") %>"><%= icon %></button>
+      <% end %>
+    </span>
   </div>
   <%= render Collavre::UserMentionMenuComponent.new(menu_id: 'mention-menu') %>
   <%= render Collavre::CommandMenuComponent.new(menu_id: 'command-menu') %>

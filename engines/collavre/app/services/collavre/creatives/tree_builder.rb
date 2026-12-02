@@ -49,6 +49,7 @@ module Creatives
       preload_permissions(creatives)
       preload_comment_badges(creatives)
       preload_cron_tasks(creatives)
+      preload_automation(creatives)
 
       return if children_suppressed?
 
@@ -102,6 +103,17 @@ module Creatives
       return if visible.empty?
 
       comment_badge_index.index(visible.map(&:effective_origin), include_visible_counts: false)
+    end
+
+    # ⚡ badges and loop indicators of the rows this level renders.
+    def preload_automation(creatives)
+      rendered = creatives.reject { |creative| skip_creative?(creative) }
+      index = AutomationIndex.new(rendered)
+      rendered.each { |creative| automation_payloads[creative.id] = index.payload_for(creative) }
+    end
+
+    def automation_payloads
+      @automation_payloads ||= {}
     end
 
     def cron_filter_active?
@@ -255,7 +267,8 @@ module Creatives
         markdown_source: origin_writable ? effective.data&.dig("markdown_source") : nil,
         markdown_editor: effective.data&.dig("editor"),
         creative_type: effective.creative_type,
-        **CreativeTypes.tree_icon_payload(effective.creative_type)
+        **CreativeTypes.tree_icon_payload(effective.creative_type),
+        automation: automation_payloads[creative.id]
       }
     end
 
