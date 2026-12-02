@@ -32,9 +32,14 @@ module Collavre
 
       test "a linked rule counts itself and linked shells resolve to their origin" do
         shell = create_creative("Shell", origin: @library)
+        create_rule("Below a linked rule", parent: @rule)
         link_contexts(@target, @rule, shell)
 
         assert_equal 3, AutomationIndex.new([ @target ]).payload_for(@target)[:rule_count]
+
+        link_contexts(@target, @rule)
+        assert_equal 1, AutomationIndex.new([ @target.reload ]).payload_for(@target)[:rule_count],
+                     "nothing below a linked rule counts"
       end
 
       test "disabled contexts, archived contexts and the row itself are left out" do

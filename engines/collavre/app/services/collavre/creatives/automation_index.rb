@@ -17,8 +17,8 @@ module Collavre
     class AutomationIndex
       RULE_KIND = "workflow_rule"
       # Rules below +start+, or +start+ itself when it is a rule, that the
-      # resolver reaches: no archived node or other rule sits strictly between
-      # +start+ and the rule.
+      # resolver reaches: no archived node or other rule sits between +start+
+      # (included, so nothing below a linked rule counts) and the rule.
       RULES_SQL = <<~SQL.squish
         SELECT h.ancestor_id, r.id FROM creative_hierarchies h
         INNER JOIN creatives r ON r.id = h.descendant_id
@@ -27,7 +27,7 @@ module Collavre
             SELECT 1 FROM creative_hierarchies up
             INNER JOIN creatives a ON a.id = up.ancestor_id
             INNER JOIN creative_hierarchies inside
-              ON inside.descendant_id = a.id AND inside.ancestor_id = h.ancestor_id AND inside.generations > 0
+              ON inside.descendant_id = a.id AND inside.ancestor_id = h.ancestor_id
             WHERE up.descendant_id = r.id AND up.generations > 0
               AND (a.archived_at IS NOT NULL OR a.data ->> 'kind' = :rule)
           )
