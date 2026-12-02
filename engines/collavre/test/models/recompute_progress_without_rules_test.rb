@@ -15,6 +15,12 @@ module Collavre
       Creative.create!(user: owner, description: "Done too", progress: 1.0, parent: holder)
       Creative.create!(user: owner, origin: rule, parent: holder)
       untouched = Creative.create!(user: owner, description: "Untouched", progress: 0.25)
+      archived_parent = Creative.create!(user: owner, description: "Archived rule parent", progress: 0)
+      Creative.create!(user: owner, description: "Archived rule", parent: archived_parent,
+                       data: { "kind" => "workflow_rule" }, archived_at: Time.current)
+      shell_parent = Creative.create!(user: owner, description: "Archived shell parent", progress: 0)
+      Creative.create!(user: owner, origin: rule, parent: shell_parent, archived_at: Time.current)
+      Creative.where(id: [ archived_parent.id, shell_parent.id ]).update_all(progress: 1.0)
       # Persisted rollups from before rules were excluded.
       Creative.where(id: [ workflow.id, holder.id ]).update_all(progress: 0.5)
 
@@ -23,6 +29,8 @@ module Collavre
       assert_in_delta 1.0, workflow.reload.progress
       assert_in_delta 1.0, holder.reload.progress
       assert_in_delta 0.25, untouched.reload.progress
+      assert_in_delta 1.0, archived_parent.reload.progress
+      assert_in_delta 1.0, shell_parent.reload.progress
     end
 
     test "does nothing without rules and keeps rollups on rollback" do
