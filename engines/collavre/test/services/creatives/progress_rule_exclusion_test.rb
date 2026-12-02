@@ -109,6 +109,10 @@ module Creatives
       rule = create(description: "Rule", progress: 0.0, parent: @parent, data: rule_data)
       assert_in_delta 1.0, @parent.reload.progress_for_plan(Set[@done.id, rule.id])
 
+      workflow = create(description: "Workflow", progress: 0.25)
+      only_rule = create(description: "Only rule", parent: workflow, data: rule_data)
+      assert_in_delta 0.25, workflow.reload.progress_for_plan(Set[workflow.id, only_rule.id])
+
       label = Label.create!(creative: create(description: "Tagged"), owner: @user)
       Tag.create!(creative_id: @done.id, label: label)
       Tag.create!(creative_id: rule.id, label: label)

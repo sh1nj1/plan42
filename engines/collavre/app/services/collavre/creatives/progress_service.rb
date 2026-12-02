@@ -69,7 +69,7 @@ module Collavre
         if child_values.any?
           child_values.sum.to_f / child_values.size
         elsif tagged_ids.include?(creative.id)
-          creative.children.any? ? 1.0 : creative.progress
+          creative.children.any?(&:counts_toward_progress?) ? 1.0 : creative.progress
         end
       end
 

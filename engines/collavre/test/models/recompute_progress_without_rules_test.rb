@@ -13,7 +13,10 @@ module Collavre
                               data: { "kind" => "workflow_rule" })
       holder = Creative.create!(user: owner, description: "Holder", progress: 0)
       Creative.create!(user: owner, description: "Done too", progress: 1.0, parent: holder)
-      Creative.create!(user: owner, origin: rule, parent: holder)
+      shell = Creative.create!(user: owner, origin: rule, parent: holder)
+      downstream = Creative.create!(user: owner, description: "Downstream", progress: 0)
+      Creative.create!(user: owner, description: "Done three", progress: 1.0, parent: downstream)
+      Creative.create!(user: owner, origin: shell, parent: downstream)
       untouched = Creative.create!(user: owner, description: "Untouched", progress: 0.25)
       archived_parent = Creative.create!(user: owner, description: "Archived rule parent", progress: 0)
       Creative.create!(user: owner, description: "Archived rule", parent: archived_parent,
@@ -22,12 +25,13 @@ module Collavre
       Creative.create!(user: owner, origin: rule, parent: shell_parent, archived_at: Time.current)
       Creative.where(id: [ archived_parent.id, shell_parent.id ]).update_all(progress: 1.0)
       # Persisted rollups from before rules were excluded.
-      Creative.where(id: [ workflow.id, holder.id ]).update_all(progress: 0.5)
+      Creative.where(id: [ workflow.id, holder.id, downstream.id ]).update_all(progress: 0.5)
 
       RecomputeProgressWithoutRules.new.up
 
       assert_in_delta 1.0, workflow.reload.progress
       assert_in_delta 1.0, holder.reload.progress
+      assert_in_delta 1.0, downstream.reload.progress
       assert_in_delta 0.25, untouched.reload.progress
       assert_in_delta 1.0, archived_parent.reload.progress
       assert_in_delta 1.0, shell_parent.reload.progress
