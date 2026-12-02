@@ -20,10 +20,12 @@ module Collavre
       RULE_KIND = "workflow_rule"
       MAX_DEPTH = 256
       # Fixed-width "sequence, id" segment; paths sort in DFS pre-order.
+      # Sequences are offset so negative values keep their order.
+      SEQUENCE_OFFSET = 100_000_000_000
       SORT_KEY = <<~SQL.squish
-        substr('000000000000' || CAST(CASE WHEN COALESCE(c.sequence, 0) < 0 THEN 0 ELSE COALESCE(c.sequence, 0) END AS TEXT),
-               length(CAST(CASE WHEN COALESCE(c.sequence, 0) < 0 THEN 0 ELSE COALESCE(c.sequence, 0) END AS TEXT)) + 1) ||
-        substr('000000000000' || CAST(c.id AS TEXT), length(CAST(c.id AS TEXT)) + 1)
+        substr('0000000000000' || CAST(COALESCE(c.sequence, 0) + #{SEQUENCE_OFFSET} AS TEXT),
+               length(CAST(COALESCE(c.sequence, 0) + #{SEQUENCE_OFFSET} AS TEXT)) + 1) ||
+        substr('0000000000000' || CAST(c.id AS TEXT), length(CAST(c.id AS TEXT)) + 1)
       SQL
       # Follows current parent pointers (not closure rows), skips archived
       # nodes with their subtrees and never descends below a rule.

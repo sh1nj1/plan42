@@ -236,13 +236,15 @@ module Collavre
         assert_equal [ rule.id ], Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
       end
 
-      test "orders multi-digit sequences and ids numerically" do
+      test "orders negative and multi-digit sequences numerically" do
         container = create_rule_container
         late = create_workflow_rule(parent: container, sequence: 10)
         early = create_workflow_rule(parent: container, sequence: 9)
+        zero = create_workflow_rule(parent: container, sequence: 0)
         negative = create_workflow_rule(parent: container, sequence: -1)
+        more_negative = create_workflow_rule(parent: container, sequence: -2)
 
-        assert_equal [ negative.id, early.id, late.id ],
+        assert_equal [ more_negative.id, negative.id, zero.id, early.id, late.id ],
                      Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
       end
 
