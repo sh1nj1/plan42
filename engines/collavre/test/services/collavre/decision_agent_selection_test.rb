@@ -164,7 +164,7 @@ module Collavre
       topic = @child.main_topic
       seed_loop!(@child, { "source" => "keep", "agent_id" => @judge.id }, topic: topic)
       assert_nil @child.trigger_loop_agent(topic: topic)
-      assert @child.keep_loop_agent_unavailable?(topic: topic)
+      assert @child.saved_loop_agent_unavailable?(topic: topic)
     end
 
     test "nearest native share wins across agents" do

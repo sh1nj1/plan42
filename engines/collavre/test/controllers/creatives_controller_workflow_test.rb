@@ -70,6 +70,19 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "until_done rules that emit a next step are rejected in both locales" do
+    original = @rule.attributes.slice("data")
+    payload = { "on" => "comment_created", "handler" => { "type" => "agent" },
+                "emits" => "workflow_step_completed", "run" => { "mode" => "until_done" } }
+    %w[en ko].each do |locale|
+      @user.update!(locale: locale)
+      patch rule_path(@rule), params: { workflow_rule: payload }, as: :json
+      assert_response :unprocessable_entity
+      assert_equal [ I18n.t("collavre.workflow.rule.errors.until_done_emits", locale: locale) ], response.parsed_body.fetch("errors")
+      assert_equal original, @rule.reload.attributes.slice("data")
+    end
+  end
+
   test "execution topic accepts the character limit after trimming" do
     [ "a" * 255, "한" * 255, "  " + "한" * 255 + "  " ].each do |name|
       patch rule_path(@rule), params: { workflow_rule: @payload.merge("topic_name" => name) }, as: :json

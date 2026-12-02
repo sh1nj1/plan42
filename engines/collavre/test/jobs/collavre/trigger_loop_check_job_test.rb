@@ -764,6 +764,21 @@ module Collavre
       end
     end
 
+    test "rule continuation and retry await user when the saved rule agent is unavailable" do
+      [ "[STATUS: CONTINUE]", "Connection timed out" ].each do |content|
+        seed_child_loop!(TriggerLoopConfig.build(
+          @topic.id, source: "rule", current_comment_id: 999, agent_id: @ai_bot.id
+        ))
+        CreativeShare.where(creative: @parent, user: @ai_bot).update_all(permission: :read)
+        @child.comments.create!(content: content, user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
+        TriggerLoopCheckJob.perform_now(@task.id)
+        assert_equal "awaiting_user", child_loop&.dig("state")
+        notice = @child.comments.order(:id).last
+        assert_nil notice.user_id
+        assert_equal I18n.t("collavre.comments.keep_command.agent_not_authorized"), notice.content
+      end
+    end
+
     test "check abandons a superseded loop during evaluation" do
       @child.comments.create!(content: "[STATUS: CONTINUE]", user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
       job = loop_job

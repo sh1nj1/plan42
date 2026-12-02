@@ -173,7 +173,7 @@ module Collavre
 
     def continuation_agent(creative, topic)
       agent = creative.trigger_loop_agent(topic: loop_topic_id)
-      if creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
+      if creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
         update_loop_data(creative, state: "awaiting_user")
         post_loop_notice(creative, topic, I18n.t("collavre.comments.keep_command.agent_not_authorized"))
         raise StaleLoopError

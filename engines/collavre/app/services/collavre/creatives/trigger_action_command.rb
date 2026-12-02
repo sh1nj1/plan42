@@ -31,7 +31,7 @@ module Collavre
         return failure(:unprocessable_entity, "collavre.trigger_loop.unknown_action") unless ACTIONS.include?(action)
         return failure(:forbidden, "collavre.creatives.errors.no_permission") unless creative.has_permission?(user, :write)
 
-        if %w[resume restart].include?(action) && creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
+        if %w[resume restart].include?(action) && creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
           return failure(:unprocessable_entity, "collavre.comments.keep_command.agent_not_authorized")
         end
 
@@ -123,7 +123,7 @@ module Collavre
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == @transitioned_loop_data
             next unless @transitioned_loop_data["state"] == "running"
-            if creative.keep_loop_agent_unavailable?(topic: topic_id)
+            if creative.saved_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
@@ -166,11 +166,12 @@ module Collavre
         Rails.logger.info("[TriggerAction] restart: posted trigger comment #{comment.id}, dispatched to #{scheduled&.size || 0} agents")
       end
 
-      # Keep and rule loops restart with their stored goal. Loops the former
-      # Drop Trigger started carry no source and restate the added child.
+      # Keep and rule loops restart from their saved goal (a rule's
+      # instruction). Loops the former Drop Trigger started restate the added
+      # child.
       def restart_message(parent)
-        goal = @transitioned_loop_data["source"] ? @transitioned_loop_data["goal"] : legacy_drop_goal(parent)
-        [ goal, I18n.t("collavre.trigger_loop.instructions") ].join("\n\n")
+        goal = %w[keep rule].include?(@transitioned_loop_data["source"]) ? @transitioned_loop_data["goal"] : legacy_drop_goal(parent)
+        [ goal, I18n.t("collavre.trigger_loop.instructions") ].compact.join("\n\n")
       end
 
       def legacy_drop_goal(parent)
@@ -185,7 +186,8 @@ module Collavre
       def trigger_context
         parent = creative.trigger_loop_context(topic: loop_topic_id)
         topic = creative.topics.find_by(id: loop_topic_id)
-        if creative.keep_loop?(topic: loop_topic_id)
+        # Keep and rule loops continue with the agent they started with.
+        if creative.keep_loop?(topic: loop_topic_id) || creative.rule_loop?(topic: loop_topic_id)
           [ parent, topic, creative.trigger_loop_agent(topic: loop_topic_id) ]
         else
           [ parent, topic, parent&.find_ai_agent(:write, capability: :chat) ]

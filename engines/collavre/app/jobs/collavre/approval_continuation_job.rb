@@ -81,7 +81,7 @@ module Collavre
         context[KeepLoop::CONTINUATION_KEY] = { "comment_id" => comment_id, "generation" => config["generation"] }.compact
         origin.update_columns(trigger_event_payload: (origin.trigger_event_payload || {}).merge(KeepLoop::CONTINUED_KEY => true))
         # Bump even while running so an in-flight check of the asking turn goes stale.
-        resume = config["state"] == "awaiting_user" && !creative.keep_loop_agent_unavailable?(topic: origin.topic_id)
+        resume = config["state"] == "awaiting_user" && !creative.saved_loop_agent_unavailable?(topic: origin.topic_id)
         LoopState.update!(creative, topic: origin.topic_id) do |current|
           current["state"] = "running" if resume
           LoopState.bump_control_version(current)
