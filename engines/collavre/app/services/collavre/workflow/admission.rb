@@ -48,7 +48,8 @@ module Collavre
       def prepare_invocation(row)
         return unless row.handler == "agent" && @selection.agents.any?
         @invocation = Invocation.new(row)
-        "scope_changed" unless Invocation.usable_topic?(@invocation.topic, row.chain.creative_id)
+        return "scope_changed" unless Invocation.usable_topic?(@invocation.topic, row.chain.creative_id)
+        "loop_busy" if @invocation.loop_busy?
       end
 
       def new_execution(chain)
@@ -81,7 +82,7 @@ module Collavre
         when "agent"
           return row.seal!(@selection.agents.empty? ? "no_eligible_agent" : "scheduler_rejected") if admitted.empty?
           invocation = @invocation.persist!(agents: admitted.pluck(:agent))
-          return row.seal!("scope_changed") unless invocation
+          return row.seal!(@invocation.loop_busy? ? "loop_busy" : "scope_changed") unless invocation
           admitted.each { |decision| create_obligation(row, decision) }
         end
       end

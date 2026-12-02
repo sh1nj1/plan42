@@ -78,12 +78,14 @@ module Collavre
         raise
       end
 
+      # A keep or rule loop turn that reached no agent (offline, unroutable)
+      # hands the loop back to the user instead of running without work.
       def reconcile_loop_dispatch(agents, notify: true)
-        return unless creative.keep_loop?(topic: topic_id)
+        return unless creative.keep_loop?(topic: topic_id) || creative.rule_loop?(topic: topic_id)
 
         LoopState.with_lock(creative, topic: topic_id) do
           loop_data = LoopState.read(creative, topic: topic_id)
-          return unless loop_data && loop_data["source"] == "keep" && loop_data["state"] == "running"
+          return unless loop_data && %w[keep rule].include?(loop_data["source"]) && loop_data["state"] == "running"
           return unless loop_data["current_comment_id"] == id && agents.blank?
 
           LoopState.await_user!(creative, topic: topic_id, bump_control: false)

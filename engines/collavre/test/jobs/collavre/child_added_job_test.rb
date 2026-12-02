@@ -129,6 +129,27 @@ module Collavre
       assert_nil @child.reload.trigger_loop_agent(topic: topic)
     end
 
+    test "until_done is refused while another loop owns the topic" do
+      child_added_rule("run" => { "mode" => "until_done" })
+      seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: "running"),
+        topic: @child.main_topic)
+
+      assert_no_difference [ "Comment.count", "Task.count" ] do
+        assert_equal "loop_busy", perform.reason
+      end
+      assert_equal "keep", LoopState.read(@child, topic: @child.main_topic)["source"]
+    end
+
+    test "until_done is refused when another loop takes the topic during admission" do
+      child_added_rule("run" => { "mode" => "until_done" })
+      answers = [ false, true, true ]
+      LoopState.stub(:active_in?, ->(_topic) { answers.shift }) do
+        assert_no_difference "Comment.count" do
+          assert_equal "loop_busy", perform.reason
+        end
+      end
+    end
+
     test "topic_seed branch_main opens the named topic from the Main conversation" do
       child_added_rule("topic_name" => "Triage", "topic_seed" => "branch_main")
       @child.comments.create!(topic: @child.main_topic, user: @owner, content: "Earlier note", skip_dispatch: true)
