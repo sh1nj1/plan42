@@ -1,3 +1,6 @@
+/**
+ * @jest-environment jsdom
+ */
 import { jest } from '@jest/globals'
 import LoopStatusController, { actionFor } from '../loop_status_controller'
 
@@ -19,6 +22,7 @@ function buildController() {
     </div>`
   const controller = Object.create(LoopStatusController.prototype)
   const button = document.querySelector('button')
+  Object.defineProperty(controller, 'element', { value: document.getElementById('comments-popup') })
   Object.defineProperty(controller, 'hasButtonTarget', { get: () => true })
   Object.defineProperty(controller, 'buttonTarget', { get: () => button })
   Object.defineProperty(controller, 'labelsValue', { get: () => LABELS })
@@ -108,8 +112,10 @@ describe('loop status controller', () => {
     errorSpy.mockRestore()
   })
 
-  test('click sends the action for the current state and reloads', async () => {
+  test('click sends the action for the current state, announces it and reloads', async () => {
     const { controller, button } = buildController()
+    const announced = []
+    controller.element.addEventListener('collavre:loop-changed', (event) => announced.push(event.detail))
     controller._creativeId = '42'
     controller.canWrite = true
     controller.loop = { state: 'completed', current_iteration: 5, max_iterations: 5 }
@@ -123,11 +129,14 @@ describe('loop status controller', () => {
     expect(url).toBe('/creatives/42/trigger_action')
     expect(options.method).toBe('PATCH')
     expect(JSON.parse(options.body)).toEqual({ action_name: 'restart' })
+    expect(announced).toEqual([{ source: 'status-button' }])
     expect(button.title).toBe('Running (0/10) — click to pause')
   })
 
   test('click does nothing without permission or action, and logs failures', async () => {
     const { controller } = buildController()
+    const announced = []
+    controller.element.addEventListener('collavre:loop-changed', (event) => announced.push(event.detail))
     global.fetch = jest.fn()
     controller._creativeId = '42'
     controller.loop = { state: 'running' }
@@ -146,7 +155,23 @@ describe('loop status controller', () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('offline'))
     await controller.click()
     expect(errorSpy).toHaveBeenCalledWith('Failed to resume loop', expect.any(Error))
+    expect(announced).toEqual([])
     errorSpy.mockRestore()
+  })
+
+  test('reloads on loop actions announced by other controls only', () => {
+    const { controller } = buildController()
+    controller._load = jest.fn()
+    controller.connect()
+    controller._creativeId = '42'
+
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'run-chip' } }))
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'status-button' } }))
+    expect(controller._load).toHaveBeenCalledTimes(1)
+
+    controller.disconnect()
+    controller.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'run-chip' } }))
+    expect(controller._load).toHaveBeenCalledTimes(1)
   })
 
   test('reloads on creative:updated for this creative or its origin only', async () => {

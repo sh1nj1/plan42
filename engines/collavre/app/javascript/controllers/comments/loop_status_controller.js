@@ -1,6 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 import csrfFetch from "../../lib/api/csrf_fetch"
 
+// Source tag of this button's own `collavre:loop-changed` announcements.
+export const LOOP_CHANGED_SOURCE = "status-button"
+
 const STATE_COLORS = {
   running: "var(--color-active)",
   pending_verification: "var(--color-warning)",
@@ -13,6 +16,9 @@ const STATE_COLORS = {
 
 // Shows the creative's repeat loop (/keep or a rule's run: until_done) and
 // pauses, resumes or restarts it. Hidden when the creative has no loop.
+// The requester gets no broadcast of their own loop actions, so a successful
+// action is announced on the popup as `collavre:loop-changed` (the run chip
+// refreshes on it) and the button refreshes on the run chip's announcements.
 export default class extends Controller {
   static targets = ["button"]
   static values = { labels: Object }
@@ -21,10 +27,13 @@ export default class extends Controller {
     this._reset()
     this._onCreativeUpdated = this._handleCreativeUpdated.bind(this)
     document.addEventListener('creative:updated', this._onCreativeUpdated)
+    this._onLoopChanged = (event) => { if (event.detail?.source !== LOOP_CHANGED_SOURCE) this._load() }
+    this.element.addEventListener('collavre:loop-changed', this._onLoopChanged)
   }
 
   disconnect() {
     document.removeEventListener('creative:updated', this._onCreativeUpdated)
+    this.element.removeEventListener('collavre:loop-changed', this._onLoopChanged)
   }
 
   async onPopupOpened({ creativeId }) {
@@ -48,7 +57,10 @@ export default class extends Controller {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action_name: action })
       })
-      if (response.ok) await this._load()
+      if (response.ok) {
+        this.element.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: LOOP_CHANGED_SOURCE } }))
+        await this._load()
+      }
     } catch (e) {
       console.error(`Failed to ${action} loop`, e)
     }
