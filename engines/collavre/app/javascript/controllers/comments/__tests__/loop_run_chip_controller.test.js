@@ -284,6 +284,23 @@ describe('comments--loop-run-chip', () => {
     expect(JSON.parse(document.querySelector('creative-tree-row').dataset.automation).rule_count).toBe(2)
   })
 
+  test('a loop action from the header control refreshes the chip; its own actions announce themselves', async () => {
+    await switchTopic('11')
+    const announced = []
+    popup.addEventListener('collavre:loop-changed', (event) => announced.push(event.detail))
+    global.fetch.mockClear()
+
+    popup.dispatchEvent(new CustomEvent('collavre:loop-changed', { detail: { source: 'drop-trigger' } }))
+    await tick()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    button('pause').click()
+    await tick()
+    expect(announced).toContainEqual({ source: 'run-chip' })
+    // The chip's own announcement does not trigger a second refresh of itself.
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+
   test('closing the popup hides the chip', async () => {
     await switchTopic('11')
     popup.dispatchEvent(new CustomEvent('comments-popup:closed'))

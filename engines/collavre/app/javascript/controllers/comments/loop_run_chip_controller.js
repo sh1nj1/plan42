@@ -21,6 +21,9 @@ export default class extends Controller {
         // automation badge refreshes from the loop_run response instead.
         this.onContextsChanged = () => this.refresh()
         this.element.addEventListener("comments--contexts:changed", this.onContextsChanged)
+        // Loop actions from the header ⚡ control are not broadcast back either.
+        this.onLoopChanged = (event) => { if (event.detail?.source !== "run-chip") this.refresh() }
+        this.element.addEventListener("collavre:loop-changed", this.onLoopChanged)
         this.element.addEventListener("comments--topics:change", this.onTopicChange)
         this.element.addEventListener("comments-popup:closed", this.onClosed)
         document.addEventListener("creative:updated", this.onCreativeUpdated)
@@ -34,6 +37,7 @@ export default class extends Controller {
         this.element.removeEventListener("comments--topics:change", this.onTopicChange)
         this.element.removeEventListener("comments-popup:closed", this.onClosed)
         this.element.removeEventListener("comments--contexts:changed", this.onContextsChanged)
+        this.element.removeEventListener("collavre:loop-changed", this.onLoopChanged)
         document.removeEventListener("creative:updated", this.onCreativeUpdated)
         this.creativeObserver.disconnect()
     }
@@ -125,6 +129,8 @@ export default class extends Controller {
             if (!response.ok) {
                 const json = await response.json().catch(() => ({}))
                 window.alert(json.error || this.labels.control_failed || "Could not update the loop.")
+            } else {
+                this.element.dispatchEvent(new CustomEvent("collavre:loop-changed", { detail: { source: "run-chip" } }))
             }
         } catch (error) {
             console.error(`Failed to ${action} loop`, error)
