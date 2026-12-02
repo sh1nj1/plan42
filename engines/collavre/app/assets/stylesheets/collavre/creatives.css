@@ -2062,3 +2062,15 @@ creative-tree-row.is-being-edited .creative-tree {
 @media (prefers-reduced-motion: reduce) {
   .media-loading::after { animation: none; }
 }
+
+/* Registry type icon (e.g. a rule's ⚡) sits before the row title. */
+.creative-type-icon {
+    flex: none;
+    margin-right: 4px;
+    padding-top: 2px;
+}
+
+.creative-row-start :is(h1, h2, h3, h4, h5, h6, .creative-childless):has(> .creative-type-icon) {
+    display: flex;
+    align-items: flex-start;
+}

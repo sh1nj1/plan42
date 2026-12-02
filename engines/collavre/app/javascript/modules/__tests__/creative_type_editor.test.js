@@ -12,6 +12,7 @@ beforeEach(() => {
   </div></form>`
   form = document.querySelector('form')
   form.firstChild.dataset.options = JSON.stringify([{ value: '', name: 'General' }, { value: 'workflow', name: 'Workflow' }])
+  form.firstChild.dataset.typeProtection = JSON.stringify({ inbox: 'both', workflow_rule: 'one_way' })
   onChange = jest.fn()
   editor = new CreativeTypeEditor(form, onChange)
   editor.load({ id: 7, creative_type: '' })
@@ -89,6 +90,26 @@ test('protected and too-long names cannot be added; existing system type is read
   editor.load({ id: 7, creative_type: 'inbox' })
   expect(editor.input.disabled).toBe(true)
   expect(editor.input.value).toBe('Inbox')
+})
+
+test('protected types come from the server-rendered registry, not a hardcoded list', () => {
+  form.firstChild.dataset.typeProtection = JSON.stringify({ ledger: 'one_way' })
+  editor = new CreativeTypeEditor(form, onChange)
+  editor.load({ id: 7, creative_type: '' })
+  search('ledger')
+  expect(editor.popup.isOpen()).toBe(false)
+  search('inbox')
+  expect(editor.popup.items).toEqual([{ name: 'Add type "inbox"', value: 'inbox', custom: true }])
+  editor.load({ id: 7, creative_type: 'ledger' })
+  expect(editor.input.disabled).toBe(true)
+  expect(editor.cancelButton.disabled).toBe(true)
+})
+
+test('missing protection data protects nothing', () => {
+  delete form.firstChild.dataset.typeProtection
+  editor = new CreativeTypeEditor(form, onChange)
+  editor.load({ id: 7, creative_type: 'workflow_rule' })
+  expect(editor.input.disabled).toBe(false)
 })
 
 test('cancel restores the saved type, while a newer selection survives an older response', () => {

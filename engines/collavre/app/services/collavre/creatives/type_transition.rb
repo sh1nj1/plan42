@@ -4,7 +4,6 @@ module Collavre
   module Creatives
     class TypeTransition
       MAX_LENGTH = 64
-      PROTECTED = %w[inbox workflow_rule].freeze
 
       def initialize(creative, input, user, placement: nil)
         @creative, @input, @user = creative, input, user
@@ -17,16 +16,36 @@ module Collavre
         target = @input.unicode_normalize(:nfkc).strip.gsub(/[[:space:]]+/, " ").downcase
         return error(:invalid) if target.length > MAX_LENGTH
         return if target == @creative.creative_type
-        return error(:protected) if PROTECTED.include?(target) || PROTECTED.include?(@creative.creative_type)
+        return error(:protected) unless convertible?(target)
         return error(:data_present) if workflow_data?
-        return error(:admin_required) if workflow_boundary?(target) && !admin?
+        return error(:admin_required) if admin_boundary?(target) && !admin?
         return error(:read_only) if read_only?
+        return error(:incompatible) if one_way?(target) && !one_way_compatible?
 
         @creative.data = (@creative.data || {}).except("kind")
         @creative.data["kind"] = target unless target.empty?
       end
 
       private
+
+      # A protected type is never left; :both types are never entered either.
+      def convertible?(target)
+        CreativeTypes.protection(@creative.creative_type) == :none && CreativeTypes.protection(target) != :both
+      end
+
+      def one_way?(target)
+        CreativeTypes.protection(target) == :one_way
+      end
+
+      # A one-way type (a workflow rule) is a leaf configured through its own
+      # editor: it needs a non-inbox parent and nothing it would orphan.
+      def one_way_compatible?
+        parents = [ @creative.parent, @placement.parent ].compact.map { |parent| parent.effective_origin(Set.new) }
+        return false if parents.empty? || parents.any?(&:inbox?)
+        return false if @creative.origin_id.present? || (@creative.data || {}).key?("trigger")
+
+        !@creative.children.exists?
+      end
 
       def read_only?
         @creative.read_only_source? || @creative.archived_at.present? || @placement.archived_at.present?
@@ -41,8 +60,8 @@ module Collavre
           @creative.children.where("data->>'kind' = ?", "workflow_rule").exists?
       end
 
-      def workflow_boundary?(target)
-        target == "workflow" || @creative.workflow?
+      def admin_boundary?(target)
+        target == "workflow" || @creative.workflow? || one_way?(target)
       end
 
       def admin?

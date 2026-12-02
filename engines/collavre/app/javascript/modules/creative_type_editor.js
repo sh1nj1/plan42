@@ -9,6 +9,9 @@ export class CreativeTypeEditor {
     this.link = this.root.querySelector('a')
     this.error = this.root.querySelector('[role=alert]')
     this.protectedLabels = JSON.parse(this.root.dataset.protectedLabels || '{}')
+    // Server-rendered registry protection ("both" / "one_way") by type key.
+    // Neither kind can be typed in as a custom type or left once set here.
+    this.typeProtection = JSON.parse(this.root.dataset.typeProtection || '{}')
     this.cancelButton = this.root.querySelector('button')
     this.options = JSON.parse(this.root.dataset.options)
     this.popup = new SearchCombobox(this.root.querySelector('.common-popup'), {
@@ -44,8 +47,12 @@ export class CreativeTypeEditor {
 
   show(query) {
     this.popup.showOptions(this.options, query, {
-      canAdd: value => value.length <= 64 && !['inbox', 'workflow_rule'].includes(value)
+      canAdd: value => value.length <= 64 && !this.isProtected(value)
     })
+  }
+
+  isProtected(value) {
+    return Object.prototype.hasOwnProperty.call(this.typeProtection, value)
   }
 
   keydown(event) {
@@ -75,7 +82,7 @@ export class CreativeTypeEditor {
   }
 
   syncSelection() {
-    this.input.disabled = ['inbox', 'workflow_rule'].includes(this.field.value)
+    this.input.disabled = this.isProtected(this.field.value)
     this.cancelButton.disabled = this.input.disabled
     if (this.field.value && !this.input.disabled && !this.options.some(item => item.value === this.field.value)) {
       this.options.push({ value: this.field.value, name: this.field.value })

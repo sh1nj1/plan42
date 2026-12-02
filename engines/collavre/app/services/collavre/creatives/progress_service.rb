@@ -8,15 +8,7 @@ module Collavre
       end
 
       def update_progress_from_children!
-        active_children = creative.children.active
-        if active_children.any?
-          # Use Ruby calculation to get effective progress (handling delegation for linked creatives)
-          # instead of SQL average which reads potentially stale DB columns.
-          new_progress = active_children.map(&:progress).sum.to_f / active_children.size
-          creative.update(progress: new_progress)
-        else
-          creative.update(progress: 0)
-        end
+        creative.update(progress: rollup(creative.children.active))
       end
 
       def update_parent_progress!(visited_ids = Set.new)
@@ -38,12 +30,7 @@ module Collavre
         rescue ActiveRecord::RecordNotFound
           return
         end
-        active_children = parent.children.active
-        new_progress = if active_children.any?
-                         active_children.map(&:progress).sum.to_f / active_children.size
-        else
-                         0
-        end
+        new_progress = rollup(parent.children.active)
 
         # Avoid infinite recursion
         if (parent.progress - new_progress).abs > 0.0001
@@ -56,7 +43,7 @@ module Collavre
         return nil if creative.archived?
 
         tag_ids = Array(tag_ids).map(&:to_s)
-        visible_children = creative.children_with_permission(user).select { |c| !c.archived? }
+        visible_children = creative.children_with_permission(user).select { |c| !c.archived? && c.counts_toward_progress? }
         child_values = visible_children.map do |child|
           self.class.new(child).progress_for_tags(tag_ids, user)
         end.compact
@@ -75,7 +62,7 @@ module Collavre
       def progress_for_plan(tagged_ids)
         return nil if creative.archived?
 
-        child_values = creative.children.active.map do |child|
+        child_values = creative.children.active.select(&:counts_toward_progress?).map do |child|
           self.class.new(child).progress_for_plan(tagged_ids)
         end.compact
 
@@ -89,6 +76,13 @@ module Collavre
       private
 
       attr_reader :creative
+
+      # Average of the children that count toward progress (rules do not).
+      # Ruby, not SQL AVG: linked creatives delegate progress to their origin.
+      def rollup(children)
+        counted = children.select(&:counts_toward_progress?)
+        counted.any? ? counted.map(&:progress).sum.to_f / counted.size : 0
+      end
     end
   end
 end

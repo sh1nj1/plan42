@@ -53,7 +53,7 @@ module Collavre
         affected_ids = []
         self.class.transaction do
           affected_ids = targets.pluck(:id)
-          parent_ids = targets.where.not(parent_id: nil).distinct.pluck(:parent_id)
+          parent_ids = targets.counting_toward_progress.where.not(parent_id: nil).distinct.pluck(:parent_id)
           Creatives::History.record_bulk(targets, operation: operation) do
             targets.update_all(archived_at: archived_at)
           end

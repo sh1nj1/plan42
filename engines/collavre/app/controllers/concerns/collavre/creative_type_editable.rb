@@ -27,7 +27,8 @@ module Collavre
         id: base.id, creative_type: base.creative_type,
         progress: base.progress, progress_html: view_context.render_creative_progress(base),
         has_children: base.children.exists?, content_type: base.data&.dig("content_type"),
-        markdown_editor: base.data&.dig("editor")
+        markdown_editor: base.data&.dig("editor"),
+        **CreativeTypes.tree_icon_payload(base.creative_type)
       }
       # A read-only link recipient can move the placement without editing its origin.
       if @creative.has_permission?(Current.user, :write)

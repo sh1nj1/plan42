@@ -124,6 +124,8 @@ module Creatives
     def calculate_progress(allowed_ids, matched_ids)
       return [ {}, 0.0 ] if allowed_ids.empty?
 
+      matched_ids = progress_counted_ids(matched_ids)
+
       # Find "leaf-most" nodes: nodes that are NOT ancestors of other nodes in matched_ids
       # These are the relevant nodes for overall progress calculation
       superfluous_ancestors = CreativeHierarchy
@@ -168,6 +170,12 @@ module Creatives
       end
 
       [ progress_map, overall ]
+    end
+
+    # Rules match filters like any creative but never count toward progress.
+    def progress_counted_ids(ids)
+      excluded = Creative.where(id: ids.to_a).includes(:origin).reject(&:counts_toward_progress?).map(&:id)
+      ids.to_a - excluded
     end
 
     def empty_result

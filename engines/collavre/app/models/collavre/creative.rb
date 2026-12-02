@@ -93,6 +93,11 @@ module Collavre
 
     # --- Inbox ---
     scope :inboxes, -> { where("data->>'kind' = 'inbox'") }
+    # Own kind only; a linked creative's origin type is checked in Ruby.
+    scope :counting_toward_progress, -> {
+      kinds = CreativeTypes.all.reject(&:counts_toward_progress).map(&:key)
+      kinds.empty? ? all : where("COALESCE(data->>'kind', '') NOT IN (?)", kinds)
+    }
 
     SYSTEM_TOPIC_NAME = "System"
     MAIN_TOPIC_NAME = "Main"
@@ -250,6 +255,8 @@ module Collavre
     end
 
     def update_parent_progress
+      return unless affects_parent_progress?
+
       progress_service.update_parent_progress!
 
       if saved_change_to_parent_id?

@@ -106,7 +106,9 @@ module Collavre
           inline_editor_payload: {
             description_raw_html: desc_raw,
             progress: progress,
-            origin_id: origin_id
+            origin_id: origin_id,
+            creative_type: origin.creative_type,
+            **CreativeTypes.tree_icon_payload(origin.creative_type)
           },
           # Ancestors progress (for parent row updates)
           ancestors: fresh_ancestors.map { |a| { id: a.id, progress: a.progress } }

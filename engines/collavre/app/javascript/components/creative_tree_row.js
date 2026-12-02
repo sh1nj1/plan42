@@ -35,6 +35,8 @@ class CreativeTreeRow extends LitElement {
     isTitle: { type: Boolean, attribute: "is-title", reflect: true },
     archived: { type: Boolean, attribute: "archived", reflect: true },
     githubSource: { type: Boolean, attribute: "github-source", reflect: true },
+    typeIcon: { attribute: "data-type-icon" },
+    typeIconLabel: { attribute: "data-type-icon-label" },
     loadingChildren: { type: Boolean, attribute: "loading-children", reflect: true },
     _loadingDotsState: { state: true },
     editingUsers: { state: true }
@@ -336,11 +338,19 @@ class CreativeTreeRow extends LitElement {
     </span>`;
   }
 
+  // Server-provided registry icon for the row's type (e.g. ⚡ for a rule).
+  _renderTypeIcon() {
+    if (!this.typeIcon) return nothing;
+    const label = this.typeIconLabel || nothing;
+    return html`<span class="creative-type-icon" role="img" aria-label=${label} title=${label}>${this.typeIcon}</span>`;
+  }
+
   _renderContent() {
     const level = Number(this.level) || 1;
     // Toggle is now rendered outside
     const githubBadge = this._renderGithubBadge();
-    const content = html`
+    const typeIcon = this._renderTypeIcon();
+    const content = html`${typeIcon}
       <div class="creative-content" @click=${this._handleContentClick}>
         ${githubBadge}${unsafeHTML(this.descriptionHtml || "")}
       </div>

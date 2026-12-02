@@ -254,7 +254,8 @@ module Creatives
         content_type: effective.data&.dig("content_type"),
         markdown_source: origin_writable ? effective.data&.dig("markdown_source") : nil,
         markdown_editor: effective.data&.dig("editor"),
-        creative_type: effective.creative_type
+        creative_type: effective.creative_type,
+        **CreativeTypes.tree_icon_payload(effective.creative_type)
       }
     end
 
