@@ -7,17 +7,27 @@ Saved rules route immediately; there is no shadow or opt-in mode.
 
 ## Create and edit
 
-1. Under any ordinary document (not the root, an inbox or another rule), create a
-   childless creative and set its type to Workflow rule in the inline type
-   selector. This needs admin permission on the creative and on its parent.
-2. Configure the rule with `PATCH /creatives/:rule_id/workflow_rule` (see API):
-   choose an event and handler. Agent handlers can select several responders, or
-   Auto (empty `agent_ids`). Set an optional execution topic name; blank uses Main.
-   Human and none handlers both silence AI routing.
-3. Add optional conditions: source, whether the author is an agent, body phrases,
-   and Liquid. All configured conditions must match; source and body phrase lists
-   each match any item. Liquid has no `agent` binding.
-4. Use the existing tree to rename or reorder rules. The first matching rule wins;
+1. Under any ordinary document (not the root, an inbox or another rule), add a
+   childless creative and set its type to "⚡ Workflow rule" in the inline type
+   selector. This needs admin permission on the creative and on its parent. The
+   conversion is one-way: a rule cannot be turned back into another type.
+2. The rule's rich text is its instruction. Below it, the inline editor shows the
+   rule settings panel. A rule without settings first offers starting templates
+   (child item added, matching comment, blank) that fill in and save the panel.
+3. Basic settings are **When** (the event) and **Who**: Auto (empty `agent_ids`,
+   ordinary routing picks the responder) or one or more agents. **Advanced**
+   holds the handler type (agents, a person through the Inbox, or nobody), the
+   scope for `child_added` (directly under the linked item or anywhere in its
+   subtree), conditions (sources, whether the author is an agent, body phrases,
+   Liquid), the execution topic name (blank uses Main) with the option to branch
+   the new topic from Main (`topic_seed`), and run settings: repeat until done
+   with max runs and interval. All configured conditions must match; source and
+   body phrase lists each match any item. Liquid has no `agent` binding.
+4. Each change saves immediately through `PATCH /creatives/:rule_id/workflow_rule`.
+   Parser errors are shown inline and nothing is saved; warnings are shown
+   without blocking. Users without admin on the rule and its document see the
+   settings read-only.
+5. Use the existing tree to rename or reorder rules. The first matching rule wins;
    a matched silent or ineligible handler never falls through to another rule or
    the agent defaults.
 
@@ -162,6 +172,10 @@ codes without copying message bodies.
 
 ## API
 
+- `GET /creatives/:rule_id/workflow_rule`: the rule payload, diagnostics, warnings
+  and `can_manage`, plus `events` (name and sources) and the `agents` the user may
+  select. Needs read permission; a link row returns the rule it points to, whose
+  `id` is where settings are saved.
 - `PATCH /creatives/:rule_id/workflow_rule`: `{ workflow_rule }` replaces the
   rule payload while retaining its title and unrelated metadata, returning 200
   with the payload, parser diagnostics, warnings and `can_manage`.

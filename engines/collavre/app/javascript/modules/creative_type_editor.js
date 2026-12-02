@@ -1,8 +1,11 @@
 import SearchCombobox, { escapeOption } from '../lib/search_combobox'
+import { WorkflowRulePanel } from './workflow_rule/rule_panel'
 
 export class CreativeTypeEditor {
   constructor(form, onChange, isSaving = () => false) {
     this.root = form.querySelector('[data-creative-type-editor]')
+    // Rule settings follow the saved type, so they live alongside the selector.
+    this.rulePanel = new WorkflowRulePanel(form)
     if (!this.root) return
     this.input = this.root.querySelector('[role="combobox"]')
     this.field = this.root.querySelector('[name="creative[creative_type]"]')
@@ -76,6 +79,7 @@ export class CreativeTypeEditor {
     this.field.value = this.baseline
     this.field.disabled = true
     this.syncSelection()
+    this.rulePanel.sync(data.id, this.baseline)
   }
 
   syncSelection() {
@@ -99,6 +103,7 @@ export class CreativeTypeEditor {
     this.field.value = data.creative_type ?? value ?? this.field.value
     this.field.disabled = true
     this.syncSelection()
+    this.rulePanel.sync(data.id, this.field.value)
   }
 
   async failed(response) {
@@ -111,6 +116,7 @@ export class CreativeTypeEditor {
 
   dispose() {
     this.popup?.hide()
+    this.rulePanel?.dispose()
   }
 
   needsFlush(pending, saving) {

@@ -217,3 +217,16 @@ test('body-only acknowledgment preserves a new pending selection', () => {
   form.querySelector('button').click()
   expect(editor.input.value).toBe('Milestone')
 })
+
+test('the rule settings panel follows the loaded and saved type', () => {
+  const sync = jest.spyOn(editor.rulePanel, 'sync')
+  const dispose = jest.spyOn(editor.rulePanel, 'dispose')
+  editor.load({ id: 8, creative_type: 'workflow_rule' })
+  expect(sync).toHaveBeenLastCalledWith(8, 'workflow_rule')
+  editor.load()
+  expect(sync).toHaveBeenLastCalledWith(undefined, '')
+  editor.saved({ id: 8, creative_type: 'workflow_rule' }, 'workflow_rule')
+  expect(sync).toHaveBeenLastCalledWith(8, 'workflow_rule')
+  editor.dispose()
+  expect(dispose).toHaveBeenCalled()
+})
