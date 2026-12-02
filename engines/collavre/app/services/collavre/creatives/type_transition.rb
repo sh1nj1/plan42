@@ -16,18 +16,30 @@ module Collavre
         target = @input.unicode_normalize(:nfkc).strip.gsub(/[[:space:]]+/, " ").downcase
         return error(:invalid) if target.length > MAX_LENGTH
         return if target == @creative.creative_type
-        return error(:protected) unless convertible?(target)
-        return error(:data_present) if workflow_data?
-        return error(:admin_required) if admin_boundary?(target) && !admin?
-        return error(:admin_required) if one_way?(target) && !parent_admin?
-        return error(:read_only) if read_only?
-        return error(:incompatible) if one_way?(target) && !one_way_compatible?
+
+        rejection = rejection_for(target)
+        return error(rejection) if rejection
 
         @creative.data = (@creative.data || {}).except("kind")
         @creative.data["kind"] = target unless target.empty?
       end
 
       private
+
+      def rejection_for(target)
+        return :protected unless convertible?(target)
+        return :data_present if workflow_data?
+        return :admin_required unless admin_allowed?(target)
+        return :read_only if read_only?
+
+        :incompatible if one_way?(target) && !one_way_compatible?
+      end
+
+      def admin_allowed?(target)
+        return true unless admin_boundary?(target)
+
+        admin? && (!one_way?(target) || parent_admin?)
+      end
 
       # A protected type is never left; :both types are never entered either.
       def convertible?(target)
