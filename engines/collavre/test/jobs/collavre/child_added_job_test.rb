@@ -105,6 +105,7 @@ module Collavre
       assert_equal [ "rule", "running", rule.id, @agent.id, 3, 0, message.id ],
         config.values_at("source", "state", "rule_id", "agent_id", "max_iterations", "cooldown_seconds", "start_comment_id")
       assert_equal "Triage it", config["goal"]
+      assert_equal message.id, config["current_comment_id"]
       assert @child.rule_loop?(topic: topic)
       assert @child.trigger_loop_enabled?(topic: topic)
       assert_equal @agent, @child.trigger_loop_agent(topic: topic)
@@ -153,6 +154,30 @@ module Collavre
       child_added_rule("handler" => { "type" => "agent" })
 
       assert_equal "no_eligible_agent", perform.reason
+    end
+
+    test "a step the rule emits keeps the child owner's workspace principal" do
+      child_added_rule("emits" => "workflow_step_completed")
+
+      execution = perform
+      row = execution.admissions.first!
+      task = Task.create!(name: "Triage", agent: @agent, creative: @child, topic_id: instruction(execution).topic_id,
+        status: "running", trigger_event_name: "child_added", trigger_event_payload: row.context,
+        workflow_execution_id: execution.id)
+      reply = Comment.create!(creative: @child, topic_id: task.topic_id, user: @agent, task: task,
+        content: "Triaged", skip_dispatch: true)
+      task.task_actions.create!(action_type: "reply_created", status: "done", payload: { "comment_id" => reply.id })
+      task.update!(status: "done")
+      Workflow::Settlement.new(execution).call
+
+      assert_equal @owner.id, execution.outboxes.find_by!(key: "child").context["workspace_user_id"]
+    end
+
+    test "an AI-owned child carries no workspace principal" do
+      child_added_rule
+      @child.update_column(:user_id, @agent.id)
+
+      assert_not perform.context.key?("workspace_user_id")
     end
 
     test "a human rule hands off to the child's owner" do

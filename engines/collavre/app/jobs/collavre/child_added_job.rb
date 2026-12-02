@@ -26,11 +26,17 @@ module Collavre
 
     private
 
+    # The instruction speaks for the child's owner, so the owner's human
+    # principal travels with the event and every step it emits keeps the
+    # owner's workspace.
     def event_context(creative, parent)
-      {
+      context = {
         "creative" => { "id" => creative.id, "description" => creative.description },
         "parent" => { "id" => parent.id, "description" => parent.description }
       }
+      owner = creative.user
+      context["workspace_user_id"] = owner.id if owner && !owner.ai_user?
+      context
     end
   end
 end
