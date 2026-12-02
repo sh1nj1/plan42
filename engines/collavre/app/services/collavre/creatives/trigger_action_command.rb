@@ -5,7 +5,7 @@ module Collavre
     # Executes one trigger UI command after authorizing its target creative.
     class TriggerActionCommand
       ACTIONS = %w[toggle_container start pause resume restart].freeze
-      PAUSABLE_STATES = %w[running pending_verification].freeze
+      PAUSABLE_STATES = LoopState::ACTIVE_STATES
       RESUMABLE_STATES = %w[paused idle stuck awaiting_user].freeze
       RESTARTABLE_STATES = %w[completed max_reached stuck].freeze
 
@@ -77,19 +77,18 @@ module Collavre
       end
 
       def transition_loop(allowed_states)
-        snapshot = creative.data&.dig("trigger", "loop")&.deep_dup
-        topic_id = control_topic_id(creative.data&.dig("trigger", "loop"))
+        snapshot = LoopState.snapshot(creative)
+        topic_id = control_topic_id(snapshot)
         Comments::TopicMutation.call(topic_id, creative.id) do
-          creative.with_lock do
-            data = (creative.data || {}).deep_dup
-            loop_data = data.dig("trigger", "loop")
+          LoopState.with_lock(creative, topic: topic_id) do
+            loop_data = LoopState.read(creative, topic: topic_id)
             return unless loop_data && allowed_states.include?(loop_data["state"])
             next unless control_admitted?(loop_data, snapshot)
 
-            yield loop_data
-            advance_control!(data, loop_data)
-            creative.update!(data: data)
-            @transitioned_loop_data = loop_data
+            @transitioned_loop_data = LoopState.update!(creative, topic: topic_id) do |config, data|
+              yield config
+              advance_control!(data, config)
+            end
             post_continue_to_agent if action == "resume"
             post_restart_trigger if action == "restart"
           end
@@ -97,8 +96,8 @@ module Collavre
       end
 
       def advance_control!(data, loop_data)
-        loop_data["generation"] = KeepLoop.next_generation!(data) if loop_data["source"] == "keep"
-        loop_data["control_version"] = loop_data.fetch("control_version", 0) + 1
+        loop_data["generation"] = LoopState.next_generation!(data) if loop_data["source"] == "keep"
+        LoopState.bump_control_version(loop_data)
       end
 
       def control_admitted?(current, snapshot)
@@ -126,11 +125,11 @@ module Collavre
       def with_transitioned_loop
         topic_id = control_topic_id(@transitioned_loop_data)
         Comments::TopicMutation.call(topic_id, creative.id) do
-          creative.with_lock do
-            next unless creative.data&.dig("trigger", "loop") == @transitioned_loop_data
+          LoopState.with_lock(creative, topic: topic_id) do
+            next unless LoopState.read(creative, topic: topic_id) == @transitioned_loop_data
             next unless @transitioned_loop_data["state"] == "running"
             if creative.keep_loop_agent_unavailable?
-              creative.update!(data: creative.data.deep_merge("trigger" => { "loop" => { "state" => "awaiting_user" } }))
+              LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
 
@@ -145,8 +144,8 @@ module Collavre
 
         content = "#{"@#{agent.name}: " if agent}#{I18n.t(
           'collavre.trigger_loop.continue',
-          iteration: @transitioned_loop_data["current_iteration"] || 0,
-          max: @transitioned_loop_data["max_iterations"] || 10
+          iteration: LoopState.iteration(@transitioned_loop_data),
+          max: LoopState.max_iterations(@transitioned_loop_data)
         )}"
         comment = create_trigger_comment(topic, content, skip_dispatch: true)
         scheduled = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
@@ -187,7 +186,7 @@ module Collavre
 
       def trigger_context
         parent = creative.trigger_loop_context
-        loop_data = creative.data&.dig("trigger", "loop") || {}
+        loop_data = LoopState.read(creative) || {}
         if loop_data["source"] == "keep"
           agent = creative.trigger_loop_agent
           [ parent, creative.topics.find_by(id: loop_data["trigger_topic_id"]), agent ]

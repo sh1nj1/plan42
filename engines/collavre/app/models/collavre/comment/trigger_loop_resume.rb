@@ -41,7 +41,7 @@ module Collavre
       # True when the loop is awaiting user input and this comment is in its
       # trigger topic (or the loop has no trigger topic recorded).
       def trigger_loop_resumable?(data)
-        loop_data = data&.dig("trigger", "loop")
+        loop_data = LoopState.from_data(data, topic: topic_id)
         return false unless loop_data.is_a?(Hash) && loop_data["state"] == "awaiting_user"
         return false if id.present? && loop_data["current_comment_id"] == id
 
@@ -55,21 +55,20 @@ module Collavre
       # resumable (e.g. a concurrent comment resumed it after the precheck, or
       # the selected keep agent became unavailable).
       def claim_awaiting_trigger_loop
-        creative.with_lock do
-          data = creative.data
-          next unless trigger_loop_resumable?(data)
+        LoopState.with_lock(creative, topic: topic_id) do
+          next unless trigger_loop_resumable?(creative.data)
           next if creative.keep_loop_agent_unavailable?
           # A public reply already sent through ordinary routing must not also
           # resume a newly blocked keep turn.
           if @keep_reply_dispatch_checked && creative.keep_loop?
-            next unless data.dig("trigger", "loop") == @blocked_keep_reply_snapshot
+            next unless LoopState.read(creative, topic: topic_id) == @blocked_keep_reply_snapshot
           end
 
-          loop_cfg = data["trigger"]["loop"]
-          loop_cfg["generation"] = Collavre::KeepLoop.next_generation!(data) if loop_cfg["source"] == "keep"
-          loop_cfg["state"] = "running"
-          creative.update!(data: data)
-          [ loop_cfg["current_iteration"] || 0, loop_cfg["max_iterations"] || 10, loop_cfg.deep_dup ]
+          loop_cfg = LoopState.update!(creative, topic: topic_id) do |config, data|
+            config["generation"] = LoopState.next_generation!(data) if config["source"] == "keep"
+            config["state"] = "running"
+          end
+          [ LoopState.iteration(loop_cfg), LoopState.max_iterations(loop_cfg), loop_cfg.deep_dup ]
         end
       end
     end

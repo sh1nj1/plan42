@@ -13,13 +13,13 @@ module Collavre
     TURN_EVENTS = %w[comment_created async_approval claude_channel_approval].freeze
 
     def admit!(creative, generation:, comment_id:)
-      config = creative.data&.dig("trigger", "loop") || {}
+      config = LoopState.read(creative) || {}
       config["source"] == "keep" && generation.is_a?(Integer) && generation.positive? &&
         config["generation"] == generation && config["current_comment_id"] == comment_id
     end
 
     def task?(creative, task)
-      comment_id = creative.data.dig("trigger", "loop", "current_comment_id")
+      comment_id = LoopState.current_comment_id(creative)
       payload = task.trigger_event_payload || {}
       return false unless comment_id && loop_comment_ids(payload).include?(comment_id)
 
@@ -53,8 +53,8 @@ module Collavre
         creative = Creative.find_by(id: context.dig("creative", "id"))
         next unless creative
 
-        creative.with_lock do
-          next unless creative.data&.dig("trigger", "loop", "state") == "running"
+        LoopState.with_lock(creative) do
+          next unless LoopState.running?(creative)
           next unless admit!(creative, generation: generation, comment_id: context.dig("comment", "id"))
 
           result = yield
@@ -66,19 +66,8 @@ module Collavre
     def dispatch?(context)
       return true if context&.fetch("comment", {})&.key?("keep_loop_generation")
 
-      config = Creative.where(id: context&.dig("creative", "id")).pick(:data)&.dig("trigger", "loop")
+      config = LoopState.fetch(context&.dig("creative", "id"), topic: context&.dig("topic", "id"))
       config && config["source"] == "keep" && config["current_comment_id"] == context&.dig("comment", "id")
-    end
-
-    # The counter outlives loop deletion, preventing identity reuse. Invoke
-    # inside the same creative transaction that starts or controls the loop.
-    def next_generation!(data)
-      trigger = data["trigger"] ||= {}
-      value = [ trigger.fetch("keep_generation", 0).to_i, trigger.dig("loop", "generation").to_i ].max + 1
-      trigger["keep_generation"] = value
-      trigger.delete("keep_queued_dispatches")
-      trigger.delete("keep_loop_recovery")
-      value
     end
   end
 end

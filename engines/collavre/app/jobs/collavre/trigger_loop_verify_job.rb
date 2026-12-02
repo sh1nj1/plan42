@@ -22,7 +22,7 @@ module Collavre
       parent_creative = child_creative.trigger_loop_context
       return unless child_creative.trigger_loop_enabled?
 
-      loop_config = child_creative.data&.dig("trigger", "loop")
+      loop_config = LoopState.read(child_creative, topic: task.topic_id)
       return unless loop_config && loop_config["state"] == "pending_verification"
 
       topic = trigger_completion_topic(task, loop_config)
@@ -53,8 +53,8 @@ module Collavre
         ))
       else
         # Verification failed — continue the loop
-        iteration = (loop_config["current_iteration"] || 0) + 1
-        max = loop_config["max_iterations"] || 10
+        iteration = LoopState.iteration(loop_config) + 1
+        max = LoopState.max_iterations(loop_config)
 
         if iteration >= max
           update_loop_data(child_creative, state: "max_reached")

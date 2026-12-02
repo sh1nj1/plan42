@@ -17,14 +17,11 @@ module Collavre
       end
 
       def current_keep_generation(task, comment_id)
-        config = Creative.where(id: task.creative_id).pick(:data)&.dig("trigger", "loop")
-        return unless config && config["source"] == "keep" && config["current_comment_id"] == comment_id
-
-        config["generation"] || 0
+        LoopState.keep_turn_generation(LoopState.fetch(task.creative_id, topic: task.topic_id), comment_id)
       end
 
       def admit_keep_restore?(creative, generation, context)
-        creative.data&.dig("trigger", "loop", "state") == "running" &&
+        LoopState.running?(creative, topic: context.dig("topic", "id")) &&
           KeepLoop.admit!(creative, generation: generation, comment_id: context.dig("comment", "id"))
       end
 
@@ -37,7 +34,7 @@ module Collavre
 
         result = nil
         Comments::TopicMutation.call(context.dig("topic", "id"), creative.id) do
-          result = creative.with_lock do
+          result = LoopState.with_lock(creative, topic: context.dig("topic", "id")) do
             unless admit_keep_restore?(creative, generation, context)
               reject_restore!(task, context.dig("comment", "id"))
               next

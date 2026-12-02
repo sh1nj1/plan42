@@ -16,27 +16,22 @@ module Collavre
 
       def clear_deleted_keep_turn
         Comments::TopicMutation.call(topic_id, creative_id) do
-          creative.with_lock do
-            data = (creative.data || {}).deep_dup
-            config = data.dig("trigger", "loop")
+          LoopState.with_lock(creative, topic: topic_id) do
+            config = LoopState.read(creative, topic: topic_id)
             next unless config && config["source"] == "keep" && config["current_comment_id"] == id
 
-            data["trigger"].delete("loop")
-            creative.update!(data: data)
+            LoopState.clear!(creative, topic: topic_id)
           end
         end
       end
 
       def dispatch_loop_generation
-        config = creative&.data&.dig("trigger", "loop")
-        return unless config && config["source"] == "keep" && config["current_comment_id"] == id
-
-        config["generation"] || 0
+        LoopState.keep_turn_generation(LoopState.read(creative, topic: topic_id), id)
       end
 
       def loop_dispatch_chat
         chat = { content: content }
-        config = creative&.data&.dig("trigger", "loop")
+        config = LoopState.read(creative, topic: topic_id)
         if config && config["source"] == "keep" && config["agent_id"].present? &&
            [ config["start_comment_id"], config["current_comment_id"] ].include?(id)
           chat[:mentioned_users] = [ { id: config["agent_id"] } ]
@@ -55,20 +50,18 @@ module Collavre
       def blocked_keep_reply?
         @keep_reply_dispatch_checked = true
         @blocked_keep_reply_snapshot = nil
-        config = Creative.where(id: creative_id).pick(:data)&.dig("trigger", "loop")
+        config = LoopState.fetch(creative_id, topic: topic_id)
         @blocked_keep_reply_snapshot = config.deep_dup if config && config["state"] == "awaiting_user"
         config && config["state"] == "awaiting_user" && config["trigger_topic_id"] == topic_id &&
           config["source"] == "keep"
       end
 
       def track_loop_turn
-        creative.with_lock do
-          data = (creative.data || {}).deep_dup
-          loop_data = data.dig("trigger", "loop")
+        LoopState.with_lock(creative, topic: topic_id) do
+          loop_data = LoopState.read(creative, topic: topic_id)
           return unless loop_data && loop_data["source"] == "keep" && loop_data["state"] == "running"
 
-          loop_data["current_comment_id"] = id
-          creative.update!(data: data)
+          LoopState.update!(creative, topic: topic_id) { |config| config["current_comment_id"] = id }
         end
       end
 
@@ -84,14 +77,12 @@ module Collavre
       def reconcile_loop_dispatch(agents, notify: true)
         return unless creative.keep_loop?
 
-        creative.with_lock do
-          data = (creative.data || {}).deep_dup
-          loop_data = data.dig("trigger", "loop")
+        LoopState.with_lock(creative, topic: topic_id) do
+          loop_data = LoopState.read(creative, topic: topic_id)
           return unless loop_data && loop_data["source"] == "keep" && loop_data["state"] == "running"
           return unless loop_data["current_comment_id"] == id && agents.blank?
 
-          loop_data["state"] = "awaiting_user"
-          creative.update!(data: data)
+          LoopState.await_user!(creative, topic: topic_id, bump_control: false)
         end
         return unless notify
 
@@ -101,11 +92,11 @@ module Collavre
 
       def post_loop_resume(iteration, max, snapshot)
         Comments::TopicMutation.call(topic_id, creative.id) do
-          creative.with_lock do
-            next unless creative.data&.dig("trigger", "loop") == snapshot
+          LoopState.with_lock(creative, topic: topic_id) do
+            next unless LoopState.read(creative, topic: topic_id) == snapshot
             next unless snapshot["state"] == "running"
             if creative.keep_loop_agent_unavailable?
-              creative.update!(data: creative.data.deep_merge("trigger" => { "loop" => { "state" => "awaiting_user" } }))
+              LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
 
@@ -148,17 +139,13 @@ module Collavre
       end
 
       def persist_keep_loop
-        creative.with_lock do
-          if %w[running pending_verification].include?(creative.data&.dig("trigger", "loop", "state"))
+        LoopState.with_lock(creative, topic: topic_id) do
+          if LoopState.active?(creative, topic: topic_id)
             errors.add(:base, I18n.t("collavre.comments.keep_command.already_running"))
             raise ActiveRecord::RecordInvalid, self
           end
 
-          data = (creative.data || {}).deep_dup
-          data["trigger"] ||= {}
-          generation = Collavre::KeepLoop.next_generation!(data)
-          data["trigger"]["loop"] = TriggerLoopConfig.build(topic_id, source: "keep", generation: generation, start_comment_id: id, current_comment_id: id, **keep_loop_options)
-          creative.update!(data: data)
+          LoopState.start_keep!(creative, topic: topic_id, start_comment_id: id, current_comment_id: id, **keep_loop_options)
         end
       end
     end

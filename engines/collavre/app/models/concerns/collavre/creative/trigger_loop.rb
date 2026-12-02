@@ -9,16 +9,16 @@ module Collavre
       end
 
       def trigger_loop_status
-        trigger_loop_control_target.data&.dig("trigger", "loop")
+        LoopState.read(trigger_loop_control_target)
       end
 
       def keep_loop?
-        data&.dig("trigger", "loop", "source") == "keep"
+        LoopState.keep?(self)
       end
 
       def trigger_loop_agent
         if keep_loop?
-          agent = Collavre.user_class.find_by(id: data.dig("trigger", "loop", "agent_id"))
+          agent = Collavre.user_class.find_by(id: LoopState.agent_id(self))
           return agent if agent&.supports?(:chat) && Creatives::PermissionChecker.current_allowed?(id, agent, :feedback)
           return nil
         end
@@ -27,11 +27,11 @@ module Collavre
       end
 
       def keep_loop_agent_unavailable?
-        keep_loop? && data.dig("trigger", "loop", "agent_id").present? && trigger_loop_agent.nil?
+        keep_loop? && LoopState.agent_id(self).present? && trigger_loop_agent.nil?
       end
 
       def trigger_loop_task?(task)
-        loop_data = data&.dig("trigger", "loop") || {}
+        loop_data = LoopState.read(self) || {}
         return Collavre::KeepLoop.task?(self, task) if loop_data["source"] == "keep"
 
         if loop_data.key?("current_comment_id")

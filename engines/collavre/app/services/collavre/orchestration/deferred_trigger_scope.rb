@@ -41,7 +41,7 @@ module Collavre
       def other_keep_comment_id
         return @other_keep_comment_id if defined?(@other_keep_comment_id)
 
-        config = Creative.where(id: @context.dig("creative", "id")).pick(:data)&.dig("trigger", "loop")
+        config = LoopState.fetch(@context.dig("creative", "id"), topic: @context.dig("topic", "id"))
         id = config&.dig("current_comment_id") if config&.dig("source") == "keep"
         @other_keep_comment_id = id unless id == @context.dig("comment", "id")
       end

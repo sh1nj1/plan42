@@ -60,16 +60,14 @@ module Collavre
         # The loop reference and its trigger comment must be created under the
         # topic lock. A concurrent topic move either sees the reference and is
         # rejected, or wins first and makes this stale job a no-op.
-        child.with_lock do
-          replaced = initialize_trigger_loop(child, topic)
-          next if replaced == :preserve_active_keep
+        LoopState.with_lock(child, topic: topic) do
+          outcome = initialize_trigger_loop(child, topic)
+          next if outcome == :preserved_keep
+
+          replaced = outcome == :replaced_keep
           comment = (find_trigger_comment(child, parent, topic) unless replaced) ||
                     create_trigger_comment(child, parent, agent, topic)
-          if replaced
-            data = child.data.deep_dup
-            data["trigger"]["loop"]["start_comment_id"] = comment.id
-            child.update!(data: data)
-          end
+          LoopState.update!(child, topic: topic) { |config| config["start_comment_id"] = comment.id } if replaced
         end
       end
       comment if applied
@@ -155,7 +153,7 @@ module Collavre
     def find_trigger_comment(child, parent, topic)
       key = trigger_content_key(child, parent)
       comments = child.comments.where(topic_id: topic.id)
-      start_id = child.data&.dig("trigger", "loop", "start_comment_id")
+      start_id = LoopState.read(child, topic: topic)&.dig("start_comment_id")
       comments = comments.where("id >= ?", start_id) if start_id
       comments.where("content LIKE ?", "%#{key.first(80)}%")
            .first
@@ -177,20 +175,10 @@ module Collavre
       )
     end
 
+    # Keep/drop coexistence lives in LoopState.start_drop_trigger!.
     def initialize_trigger_loop(child, topic)
-      child.with_lock do
-        data = child.data || {}
-        trigger = data["trigger"] || {}
-
-        existing = trigger["loop"]
-        inactive_keep = existing && existing["source"] == "keep" && !%w[running pending_verification].include?(existing["state"])
-        return :preserve_active_keep if existing && existing["source"] == "keep" && !inactive_keep
-        return if existing.present? && !inactive_keep
-
-        trigger["loop"] = TriggerLoopConfig.build(topic&.id)
-        data["trigger"] = trigger
-        child.update!(data: data)
-        inactive_keep
+      LoopState.with_lock(child, topic: topic) do
+        LoopState.start_drop_trigger!(child, topic: topic)
       end
     end
 

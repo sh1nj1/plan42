@@ -9,7 +9,7 @@ module Collavre
 
       def initialize(creative, grace:)
         @creative = creative
-        @config = creative.data.dig("trigger", "loop")
+        @config = LoopState.read(creative)
         @comment_id = @config["current_comment_id"]
         @grace = grace
       end
@@ -45,7 +45,7 @@ module Collavre
       end
 
       def reservation
-        entry = @creative.data.dig("trigger", KeepQueuedDispatches::KEY)
+        entry = LoopState.sidecar(@creative, KeepQueuedDispatches::KEY)
         entry if entry&.dig("comment_id") == @comment_id &&
           KeepLoop.admit!(@creative, generation: entry["generation"], comment_id: @comment_id)
       end
@@ -76,7 +76,7 @@ module Collavre
       def prune_reservations
         return if fresh_reservation?
 
-        @creative.data["trigger"].delete(KeepQueuedDispatches::KEY)
+        LoopState.stage_sidecar(@creative, KeepQueuedDispatches::KEY, nil)
       end
 
       def pending_task_owner?
