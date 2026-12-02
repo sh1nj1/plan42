@@ -242,6 +242,39 @@ module Collavre
         assert_match(/\A@#{Regexp.escape(agent.name)}: Triage the item\n\n/, @child.comments.order(:id).last.content)
       end
 
+      test "stop ends the topic's loop in any state and leaves other topics alone" do
+        qa = @child.topics.create!(name: "QA", user: @user)
+        seed_loop!(@child, TriggerLoopConfig.build(qa.id, state: "running"))
+        %w[running paused completed].each do |state|
+          seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state))
+
+          assert command(action: "stop", topic_id: @child.main_topic.id).call.success?
+          assert_nil loop_config(@child, topic: @child.main_topic)
+        end
+        assert_equal "running", loop_config(@child, topic: qa)["state"]
+      end
+
+      test "stop without a loop is a no-op and a stale stop preserves a replacement" do
+        assert command(action: "stop", topic_id: @child.main_topic.id).call.success?
+
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: "running"))
+        operation = command(action: "stop", topic_id: @child.main_topic.id)
+        replacement = loop_config(@child, topic: @child.main_topic).merge("generation" => 2, "current_comment_id" => 7)
+        seed_loop!(@child, replacement)
+
+        assert operation.call.success?
+        assert_equal replacement, loop_config(@child, topic: @child.main_topic)
+      end
+
+      test "stop requires write permission" do
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, state: "running"))
+
+        result = command(action: "stop", user: @other_user).call
+
+        assert_equal :forbidden, result.status
+        assert_equal "running", loop_config(@child, topic: @child.main_topic)["state"]
+      end
+
       test "pause transitions running loop state" do
         set_loop_state("running", "current_iteration" => 2)
 

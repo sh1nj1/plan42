@@ -4,7 +4,7 @@ module Collavre
   module Creatives
     # Executes one trigger UI command after authorizing its target creative.
     class TriggerActionCommand
-      ACTIONS = %w[pause resume restart].freeze
+      ACTIONS = %w[pause resume restart stop].freeze
       PAUSABLE_STATES = LoopState::ACTIVE_STATES
       RESUMABLE_STATES = %w[paused idle stuck awaiting_user].freeze
       RESTARTABLE_STATES = %w[completed max_reached stuck].freeze
@@ -61,6 +61,18 @@ module Collavre
       def restart
         transition_loop(RESTARTABLE_STATES) do |loop_data|
           loop_data.merge!("state" => "running", "current_iteration" => 0, "infra_retry_count" => 0)
+        end
+      end
+
+      # Ends the topic's loop in any state: the run is archived, so later turns
+      # and evaluations of it find no loop and stop.
+      def stop
+        topic_id = loop_topic_id
+        Comments::TopicMutation.call(topic_id, creative.id) do
+          LoopState.with_lock(creative, topic: topic_id) do
+            loop_data = LoopState.read(creative, topic: topic_id)
+            LoopState.clear!(creative, topic: topic_id) if loop_data && control_admitted?(loop_data, @snapshot)
+          end
         end
       end
 

@@ -27,6 +27,7 @@ import CommentsMentionMenuController from "./comments/mention_menu_controller"
 import CommentsTopicsController from "./comments/topics_controller"
 import CommentsContextsController from "./comments/contexts_controller"
 import CommentsLoopStatusController from "./comments/loop_status_controller"
+import CommentsLoopRunChipController from "./comments/loop_run_chip_controller"
 import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
 import CommentsPopupController from "./comments/popup_controller"
@@ -152,6 +153,12 @@ function registerCreativeControllers(application) {
   application.register("creatives--write-access-request", CreativesWriteAccessRequestController)
 }
 
+// Chat header loop controls: the loop status button and the topic run chip.
+function registerLoopControlControllers(application) {
+  application.register("comments--loop-status", CommentsLoopStatusController)
+  application.register("comments--loop-run-chip", CommentsLoopRunChipController)
+}
+
 // Agent new/edit forms and gateway settings.
 function registerAgentSettingsControllers(application) {
   application.register("gateway-check", GatewayCheckController)
@@ -176,7 +183,7 @@ export function registerControllers(application) {
   application.register("comments--mention-menu", CommentsMentionMenuController)
   application.register("comments--topics", CommentsTopicsController)
   application.register("comments--contexts", CommentsContextsController)
-  application.register("comments--loop-status", CommentsLoopStatusController)
+  registerLoopControlControllers(application)
   application.register("comments--feature-cards", CommentsFeatureCardsController)
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)

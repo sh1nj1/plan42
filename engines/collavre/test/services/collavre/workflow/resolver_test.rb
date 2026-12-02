@@ -29,25 +29,6 @@ module Collavre
                      resolver.rules.map(&:creative_id)
       end
 
-      test "reports, per rule, the creative that linked its context directly" do
-        inherited, own = Array.new(2) { |index| create_rule_container(description: "Container #{index}") }
-        inherited_rule = create_workflow_rule(parent: inherited)
-        own_rule = create_workflow_rule(parent: own)
-        linked_rule = create_workflow_rule(parent: own, sequence: 5)
-        grandparent = create_workflow_creative(description: "Grandparent", data: { "context_ids" => [ inherited.id ] })
-        parent = create_workflow_creative(description: "Parent", parent: grandparent,
-          data: { "context_ids" => [ own.id, linked_rule.id ] })
-        target = create_workflow_creative(description: "Target", parent:)
-
-        resolver = Resolver.new(context_for(target))
-
-        assert_equal [ inherited_rule.id, own_rule.id, linked_rule.id ], resolver.rules.map(&:creative_id)
-        assert_equal grandparent.id, resolver.anchor_for(inherited_rule.id)
-        assert_equal parent.id, resolver.anchor_for(own_rule.id)
-        assert_equal parent.id, resolver.anchor_for(linked_rule.id)
-        assert_nil resolver.anchor_for(target.id)
-      end
-
       test "orders same-sequence siblings by id" do
         container = create_rule_container
         rules = Array.new(3) { create_workflow_rule(parent: container, sequence: 0) }

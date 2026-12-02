@@ -6,4 +6,3 @@ ko:
         action_needed: "워크플로에서 확인이 필요합니다. 대화를 열어 주세요."
         source_message: "워크플로 원본 메시지 (%{link}):\n%{content}"
         non_emitting: "이 처리자는 이벤트를 발행하지 않으므로 설정한 emits 값은 실행되지 않습니다."
-        child_added: "추가된 항목: %{link}"
