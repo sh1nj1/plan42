@@ -7,7 +7,7 @@ module Creatives
     setup do
       @user = users(:one)
       Current.session = @user.sessions.create!
-      @parent = Creative.create!(user: @user, description: "Parent", progress: 0, data: { "kind" => "workflow" })
+      @parent = Creative.create!(user: @user, description: "Parent", progress: 0)
       @creative = Creative.create!(user: @user, description: "Rule candidate", progress: 0, parent: @parent)
     end
 
@@ -21,7 +21,7 @@ module Creatives
 
     test "workflow rules are never converted back" do
       @creative.update!(data: { "kind" => "workflow_rule" })
-      %w[project workflow inbox].push("").each do |target|
+      %w[project inbox].push("").each do |target|
         assert_error "protected", target
       end
     end
@@ -38,7 +38,9 @@ module Creatives
       assert_error "admin_required", "workflow_rule"
     end
 
-    test "admins of the child alone cannot convert it without admin on the workflow" do
+    # A rule applies wherever its document is connected as context, so a writer
+    # who owns a child must not plant a rule in a document others rely on.
+    test "admins of the child alone cannot convert it without admin on the parent document" do
       perform_enqueued_jobs do
         CreativeShare.create!(creative: @parent, user: users(:two), permission: :write)
         CreativeShare.create!(creative: @creative, user: users(:two), permission: :admin)
@@ -48,20 +50,55 @@ module Creatives
       assert_error "admin_required", "workflow_rule"
     end
 
-    test "rules need an active workflow parent" do
+    test "rules may live under any active ordinary document, including typed and nested ones" do
+      project = Creative.create!(user: @user, description: "Project", progress: 0, data: { "kind" => "project" })
+      folder = Creative.create!(user: @user, description: "Folder", progress: 0, parent: project)
+      [ project, folder ].each do |parent|
+        candidate = Creative.create!(user: @user, description: "Candidate", progress: 0, parent:)
+        apply("workflow_rule", creative: candidate)
+        assert_empty candidate.errors
+        assert_equal "workflow_rule", candidate.creative_type
+      end
+    end
+
+    test "rules need a parent that is active and neither an inbox nor another rule" do
       root = Creative.create!(user: @user, description: "Root", progress: 0)
       assert_error "incompatible", "workflow_rule", creative: root
-
-      document = Creative.create!(user: @user, description: "Document", progress: 0)
-      plain_child = Creative.create!(user: @user, description: "Plain child", progress: 0, parent: document)
-      assert_error "incompatible", "workflow_rule", creative: plain_child
 
       inbox = Creative.inbox_for(@user)
       inboxed = Creative.create!(user: @user, description: "Inboxed", progress: 0, parent: inbox)
       assert_error "incompatible", "workflow_rule", creative: inboxed
 
+      rule = Creative.create!(user: @user, description: "Rule", progress: 0, parent: @parent,
+                              data: { "kind" => "workflow_rule" })
+      under_rule = Creative.create!(user: @user, description: "Under rule", progress: 0, parent: rule)
+      assert_error "incompatible", "workflow_rule", creative: under_rule
+
       @parent.update!(archived_at: Time.current)
       assert_error "incompatible", "workflow_rule"
+    end
+
+    test "a linked parent resolves to its origin document" do
+      origin = Creative.create!(user: @user, description: "Origin", progress: 0)
+      linked_parent = Creative.create!(user: @user, description: "Link", origin: origin)
+      child = Creative.new(user: @user, description: "Child", progress: 0)
+      child.parent = linked_parent
+      child.valid?
+      apply("workflow_rule", creative: child)
+      assert_empty child.errors
+    end
+
+    test "documents holding rules can change type freely" do
+      Creative.create!(user: @user, description: "Rule", progress: 0, parent: @parent,
+                       data: { "kind" => "workflow_rule" })
+      apply("project", creative: @parent)
+      assert_empty @parent.errors
+      assert_equal "project", @parent.creative_type
+    end
+
+    test "rule settings on a non-rule block type changes" do
+      @creative.update!(data: { "workflow_rule" => { "on" => "comment_created" } })
+      assert_error "data_present", "project"
     end
 
     test "a linked placement under an inbox cannot turn its origin into a rule" do

@@ -14,7 +14,7 @@ module Collavre
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
         @agent.reload.update!(routing_expression: "true", endpoint_health_status: :online,
                               endpoint_health_checked_at: Time.current)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Routing", data: { "context_ids" => [ @workflow.id ] })
         grant_feedback(@agent)
         @other = User.create!(email: "workflow-agent@example.com", name: "Workflow agent", password: "password",
@@ -236,13 +236,14 @@ module Collavre
         assert_exclusive_empty
       end
 
-      test "own pins precede inherited workflow pins" do
-        inherited = create_workflow
+      # Context bar order: contexts inherited from ancestors come first.
+      test "inherited context rules precede own context rules" do
+        inherited = create_rule_container
         parent = create_workflow_creative(description: "Parent", data: { "context_ids" => [ inherited.id ] })
         @creative.update!(parent: parent)
         create_workflow_rule(parent: inherited, handler: { "type" => "none" })
         agent_rule
-        assert_equal [ @other ], match
+        assert_equal [], match
       end
 
       test "disabled workflow pins fall back" do

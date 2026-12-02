@@ -14,7 +14,7 @@ module Collavre
         @owner = users(:one)
         @agent = users(:ai_bot)
         @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Selection", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, name: "Selection", user: @owner)
         CreativeShare.create!(creative: @creative, user: @agent, shared_by: @owner, permission: :feedback)

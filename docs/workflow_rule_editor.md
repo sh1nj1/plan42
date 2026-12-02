@@ -1,57 +1,66 @@
-# Workflow rule editor
+# Workflow rules
 
-Workflow creatives own ordered routing rules. Their immediate children are rules;
-descendants of a rule are notes. The editor uses the same schema as the routing
-resolver. Saved rules route immediately; there is no shadow or opt-in mode.
+There is no workflow creative type. A workflow is a set of rules
+(`data.kind = workflow_rule`) placed under an ordinary document. Rules are leaves:
+the resolver never descends below a rule, and descendants of a rule are notes.
+Saved rules route immediately; there is no shadow or opt-in mode.
 
-## Open and edit
+## Create and edit
 
-1. Create a creative and set `kind: workflow` in its existing metadata editor.
-2. Open that workflow's tree and follow the workflow editor link.
-3. Add a titled rule, choose an event and handler, and save. Agent handlers can
-   select several responders, or Auto (the first option, the default when no agent
-   is selected). Set an optional execution topic name; blank uses Main.
+1. Under any ordinary document (not the root, an inbox or another rule), create a
+   childless creative and set its type to Workflow rule in the inline type
+   selector. This needs admin permission on the creative and on its parent.
+2. Configure the rule with `PATCH /creatives/:rule_id/workflow_rule` (see API):
+   choose an event and handler. Agent handlers can select several responders, or
+   Auto (empty `agent_ids`). Set an optional execution topic name; blank uses Main.
    Human and none handlers both silence AI routing.
-4. Add optional conditions: source, whether the author is an agent, body phrases,
-   and Liquid under Advanced. All configured conditions must match; source and
-   body phrase lists each match any item. Liquid has no `agent` binding.
-5. Reload to verify the saved rule. Use the existing tree to rename or reorder
-   rules. The first matching rule wins; a matched silent or ineligible handler
-   never falls through to another rule or the agent defaults.
+3. Add optional conditions: source, whether the author is an agent, body phrases,
+   and Liquid. All configured conditions must match; source and body phrase lists
+   each match any item. Liquid has no `agent` binding.
+4. Use the existing tree to rename or reorder rules. The first matching rule wins;
+   a matched silent or ineligible handler never falls through to another rule or
+   the agent defaults.
 
-Reading requires creative access; creating and updating rules require admin
-permission. A collaborator with write permission can inspect the panel but cannot save.
-New rules retain the workflow owner's ownership; creation history records the
-administrator who created them. Each rule's controls reflect its own permissions.
-Creation initializes inherited permissions before returning, so collaborators can
-continue editing while background permission jobs are queued. It then enqueues the
-standard creation broadcast for subscribed creative trees.
-Invalid rules show parser errors and cannot be saved until repaired. The editor
-checks Liquid syntax without rendering it; malformed conditions return 422 and
-leave the stored rule unchanged. Both shorthand conditions and full Liquid
-templates are supported. Advisory
-warnings, including unknown condition keys and unknown `emits`, do not block
-saving. The editor preserves fields outside its controls. Advanced rule data can repair
-malformed values that the structured fields cannot express; changes are applied
-explicitly before saving. Saving or previewing rules never executes them.
+Updating a rule requires admin permission on the rule and on the document that
+holds it: a rule applies wherever that document is connected as context, so admin
+on just the rule (for example a writer who owns a child) cannot repurpose a
+document others rely on. Invalid rules return parser errors and are not saved.
+Liquid syntax is checked without rendering it; malformed conditions return 422 and
+leave the stored rule unchanged. Advisory warnings, including unknown condition
+keys and unknown `emits`, do not block saving. Unrelated metadata is preserved.
+Saving rules never executes them.
 
-## Scope and rollout
+## Scope and order
 
-Pin the workflow as a creative context to apply it in that creative's subtree.
-Own pins precede inherited pins; disabled context pins remove the workflow from
-that scope. Agent permission hints in the editor refer to the workflow creative.
+Rules apply through the chat context bar. Connect a document holding rules (or a
+single rule) as a context of a creative; the connection is inherited by its
+subtree, and disabling an inherited context turns it off for that item.
+
+The resolver takes the context bar entries in display order (inherited entries in
+the ancestors' order, then this creative's own), skipping disabled entries and the
+creative itself, and resolves each to its effective origin. Each entry's subtree is
+walked depth-first in pre-order: a node, then its children by `sequence, id`, fully
+descending before the next sibling. Entries are walked one after another, so
+evaluation order is the top-to-bottom visual order. An entry that is itself a rule
+contributes just that rule. Links inside a subtree are not followed. A rule reached
+from several entries counts once, at its first position. The walk stops after 2,000
+nodes and keeps at most 200 valid rules; both limits log a warning.
+
+Rules and documents holding nothing but rules are configuration: they are never
+put into an AI prompt. A connected document whose active subtree consists only of
+rules is dropped entirely; a document that mixes rules with content keeps its
+content and omits the rules.
+
 Each actual target creative's permissions still decide whether an agent can
-respond; pinning a workflow grants no permissions.
-
-Matched rules always route; there is no routing mode policy. A workflow miss
-retains topic assignment, then agent defaults. Routing precedence is review author →
-explicit mention → matching enabled workflow → topic primary agent → agent defaults.
-Session topics (with `session_id`) retain primary-agent routing before workflows:
-their immutable pin identifies the registered client. They skip workflow evaluation;
-explicit mentions and review routing retain their precedence.
-Matched human, none, or ineligible workflow handlers block ordinary topic assignment too.
-Durable workflow admissions retain this precedence when queued or resumed;
-current scope and permissions still gate execution.
+respond; connecting rules grants no permissions. A workflow miss retains topic
+assignment, then agent defaults. Routing precedence is review author → explicit
+mention → matching rule → topic primary agent → agent defaults. Session topics
+(with `session_id`) retain primary-agent routing before workflows: their immutable
+pin identifies the registered client. They skip workflow evaluation; explicit
+mentions and review routing retain their precedence. Matched human, none, or
+ineligible workflow handlers block ordinary topic assignment too. Durable workflow
+admissions retain this precedence when queued or resumed; current scope and
+permissions still gate execution.
 
 ### Auto responders
 
@@ -153,13 +162,11 @@ codes without copying message bodies.
 
 ## API
 
-- `GET /creatives/:workflow_id/workflow`: ordered visible active direct rules,
-  parser diagnostics, vocabulary options, agent options, and management state.
-- `POST /creatives/:workflow_id/workflow_rule`: `{ description, workflow_rule }`
-  creates one rule and returns 201.
 - `PATCH /creatives/:rule_id/workflow_rule`: `{ workflow_rule }` replaces the
-  rule payload while retaining its title and unrelated metadata, returning 200.
+  rule payload while retaining its title and unrelated metadata, returning 200
+  with the payload, parser diagnostics, warnings and `can_manage`.
 
-Fatal validation returns 422; insufficient permissions return 403. Workflow
-links resolve to their origin. A direct linked child with its own rule metadata
-is interpreted and updated on that direct row, matching the routing resolver.
+Fatal validation returns 422; insufficient permissions return 403. A rule must be
+active and placed under an active document that is not an inbox or another rule.
+A direct linked child with its own rule metadata is interpreted and updated on that
+direct row, matching the routing resolver.

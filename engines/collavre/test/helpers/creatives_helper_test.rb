@@ -352,9 +352,9 @@ class CreativesHelperTest < ActionView::TestCase
     end
   end
 
-  test "workflow trees remain available to ordinary markdown exports" do
+  test "rule trees remain available to ordinary markdown exports" do
     user = users(:one)
-    workflow = Creative.create!(description: "Exported workflow", user: user, data: { "kind" => "workflow" })
+    workflow = Creative.create!(description: "Exported workflow", user: user)
     Creative.create!(description: "Exported rule", user: user, parent: workflow, data: { "kind" => "workflow_rule" })
 
     Current.set(user: user) do

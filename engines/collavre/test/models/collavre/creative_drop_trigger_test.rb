@@ -47,7 +47,7 @@ module Collavre
     end
 
     test "creating workflow rules under trigger parents does not enqueue DropTriggerJob" do
-      [ nil, "workflow" ].each do |kind|
+      [ nil, "project" ].each do |kind|
         @trigger_parent.update!(data: @trigger_parent.data.merge("kind" => kind))
         assert_no_enqueued_jobs(only: DropTriggerJob) do
           Creative.create!(user: @owner, parent: @trigger_parent, description: "Rule configuration",
@@ -56,8 +56,8 @@ module Collavre
       end
     end
 
-    test "ordinary children under trigger workflows still enqueue exactly one DropTriggerJob" do
-      @trigger_parent.update!(data: @trigger_parent.data.merge("kind" => "workflow"))
+    test "ordinary children under typed trigger parents still enqueue exactly one DropTriggerJob" do
+      @trigger_parent.update!(data: @trigger_parent.data.merge("kind" => "project"))
 
       assert_enqueued_jobs(1, only: DropTriggerJob) do
         Creative.create!(user: @owner, parent: @trigger_parent, description: "Ordinary child")

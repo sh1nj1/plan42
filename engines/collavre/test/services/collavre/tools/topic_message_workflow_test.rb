@@ -11,7 +11,7 @@ module Collavre
       setup do
         @owner = users(:one)
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Tool workflow", data: { "context_ids" => [ @workflow.id ] })
         @topic = @creative.topics.create!(name: "Destination", user: @owner)
         @caller = create_agent("caller")

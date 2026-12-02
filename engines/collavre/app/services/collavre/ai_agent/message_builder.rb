@@ -128,22 +128,23 @@ module Collavre
         (@agent.parsed_agent_conf.dig("context", key) || default).to_i
       end
 
-      # Workflow creatives are machine-readable routing configuration. Only
+      # Workflow rules are machine-readable routing configuration. Only
       # Workflow::Resolver should consume them; prompt injection would expose
-      # rule titles as noise and as a prompt-injection surface.
+      # rule titles as noise and as a prompt-injection surface. A document that
+      # holds nothing but rules is dropped entirely for the same reason.
       def load_prompt_context_creatives(active_ids)
         ids = active_ids.reject { |id| @injected_creative_ids.include?(id) }
         creatives = Creative.where(id: Kollavy::AccessScope.filter(ids, @agent)).to_a
         Creatives::OriginChainPreloader.preload(creatives)
+        containers = Workflow::RuleContainers.ids(creatives.map { |creative| creative.effective_origin(Set.new).id })
         creatives.reject do |creative|
-          workflow_context?(creative) ||
+          workflow_context?(creative) || containers.include?(creative.effective_origin(Set.new).id) ||
             (Kollavy::AccessScope.restricted?(@agent) && !creative.has_permission?(@agent, :read))
         end.index_by(&:id)
       end
 
       def workflow_context?(creative)
-        origin = creative.effective_origin(Set.new)
-        origin.workflow? || origin.workflow_rule?
+        creative.effective_origin(Set.new).workflow_rule?
       end
 
       def append_referenced_creative_contexts(messages)

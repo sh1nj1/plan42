@@ -36,9 +36,9 @@ module Collavre
       end
 
       def admin_allowed?(target)
-        return true unless admin_boundary?(target)
+        return true unless one_way?(target)
 
-        admin? && (!one_way?(target) || parent_admin?)
+        admin? && parent_admin?
       end
 
       # A protected type is never left; :both types are never entered either.
@@ -51,12 +51,11 @@ module Collavre
       end
 
       # A one-way type (a workflow rule) is a leaf configured through its own
-      # editor: it needs a parent the rule editor and resolver accept (still a
-      # workflow until rules may live under any document), no inbox placement,
-      # and nothing it would orphan.
+      # editor: it lives under an active ordinary document (not the root, an
+      # inbox or another rule), outside inboxes, and has nothing it would orphan.
       def one_way_compatible?
         parent = @creative.parent&.effective_origin(Set.new)
-        return false unless parent&.workflow? && parent.archived_at.nil?
+        return false unless parent && parent.archived_at.nil? && !parent.inbox? && !parent.workflow_rule?
 
         placement_parent = @placement.parent&.effective_origin(Set.new)
         return false if placement_parent&.inbox?
@@ -73,13 +72,9 @@ module Collavre
         @input.is_a?(String) && @input.valid_encoding? && !@input.match?(/[[:cntrl:]]/)
       end
 
+      # Rule settings on a non-rule would silently become live on conversion.
       def workflow_data?
-        (@creative.data || {}).key?("workflow") || (@creative.data || {}).key?("workflow_rule") ||
-          @creative.children.where("data->>'kind' = ?", "workflow_rule").exists?
-      end
-
-      def admin_boundary?(target)
-        target == "workflow" || @creative.workflow? || one_way?(target)
+        (@creative.data || {}).key?("workflow_rule")
       end
 
       def admin?
@@ -87,8 +82,10 @@ module Collavre
         scope ? scope.has_permission?(@user, :admin) : @creative.user == @user
       end
 
-      # Rules are configured and resolved through their workflow parent, so an
-      # irreversible conversion also needs admin there, as the rule editor does.
+      # A rule takes effect wherever its parent document is connected as
+      # context, so an irreversible conversion also needs admin on that
+      # document, as the rule editor does. Otherwise a writer could plant a
+      # rule in a document others rely on.
       def parent_admin?
         parent = @creative.parent
         parent.nil? || parent.has_permission?(@user, :admin)

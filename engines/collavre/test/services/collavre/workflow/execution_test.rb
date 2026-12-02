@@ -16,7 +16,7 @@ module Collavre
         @owner = users(:one)
         @agent = users(:ai_bot)
         @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Execution", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, name: "Workflow execution", user: @owner)
         CreativeShare.create!(creative: @creative, user: @agent, shared_by: @owner, permission: :feedback)
@@ -1416,7 +1416,7 @@ module Collavre
 
       def interrupted_workflow_child(handler: "agent")
         child = fallback_child
-        workflow = create_workflow(description: "Child workflow")
+        workflow = create_rule_container(description: "Child workflow")
         @creative.update!(data: { "context_ids" => [ @workflow.id, workflow.id ] })
         rule = create_workflow_rule(parent: workflow, event: "workflow_step_completed",
           handler: { "type" => handler, "agent_ids" => [ @agent.id ] })

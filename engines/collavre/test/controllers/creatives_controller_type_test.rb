@@ -12,19 +12,27 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     @creative = create_workflow_creative(description: "Original")
   end
 
-  test "saves body and workflow together without publishing an event and opens rule editor" do
+  test "saves body and type together without publishing an event" do
     assert_no_difference "Collavre::Workflow::Execution.count" do
-      change_type("workflow")
+      change_type("milestone")
     end
     assert_response :success
-    assert_equal "workflow", response.parsed_body["creative_type"]
-    assert @creative.reload.workflow?
+    assert_equal "milestone", response.parsed_body["creative_type"]
+    assert_equal "milestone", @creative.reload.creative_type
     assert_equal "Edited", @creative.description
+    get creative_path(@creative), as: :json
+    assert_equal "milestone", response.parsed_body["creative_type"]
+  end
+
+  test "workflow is an ordinary free-form classification without a rule editor" do
+    change_type("workflow")
+    assert_response :success
+    assert_equal "workflow", @creative.reload.creative_type
+    change_type("")
+    assert_response :success
     get edit_creative_path(@creative)
     assert_response :success
-    assert_select "[data-controller='creatives--workflow-rule']"
-    get creative_path(@creative), as: :json
-    assert_equal "workflow", response.parsed_body["creative_type"]
+    assert_select "[data-controller='creatives--workflow-rule']", count: 0
   end
 
   test "normalizes custom classifications and removes kind for general" do
@@ -61,7 +69,7 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
   end
 
   test "admins convert a childless child into a rule, which then leaves the parent's progress" do
-    parent = create_workflow(description: "Parent")
+    parent = create_rule_container(description: "Parent")
     done = create_workflow_creative(description: "Done", parent: parent, progress: 1.0)
     child = create_workflow_creative(description: "Child", parent: parent)
     assert_in_delta 0.5, parent.reload.progress
@@ -78,14 +86,13 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert child.reload.workflow_rule?
   end
 
-  test "rule conversion is refused for writers, roots, non-workflow and inbox children, and creatives with children" do
-    parent = create_workflow(description: "Parent")
+  test "rule conversion is refused for writers, roots, inbox children, and creatives with children" do
+    parent = create_rule_container(description: "Parent")
     child = create_workflow_creative(description: "Child", parent: parent)
     grandchild = create_workflow_creative(description: "Grandchild", parent: parent)
     create_workflow_creative(description: "Nested", parent: child)
-    plain = create_workflow_creative(description: "Plain", parent: @creative)
     inboxed = create_workflow_creative(description: "Inboxed", parent: Creative.inbox_for(@user))
-    [ @creative, plain, inboxed, child ].each do |creative|
+    [ @creative, inboxed, child ].each do |creative|
       patch creative_path(creative), params: { creative: { creative_type: "workflow_rule" } }, as: :json
       assert_response :unprocessable_entity
       assert_equal [ I18n.t("collavre.creatives.types.errors.incompatible") ], response.parsed_body["errors"]
@@ -98,8 +105,7 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert_equal [ I18n.t("collavre.creatives.types.errors.admin_required") ], response.parsed_body["errors"]
   end
 
-  test "admins create rules directly under a workflow" do
-    @creative.update!(data: { "kind" => "workflow" })
+  test "admins create rules directly under an ordinary document" do
     post creatives_path, params: { creative: { parent_id: @creative.id, description: "Rule", creative_type: "workflow_rule" } }, as: :json
     assert_response :success
     assert Creative.find(response.parsed_body["id"]).workflow_rule?
@@ -133,47 +139,37 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "workflow settings including empty values prevent activation or deactivation" do
-    [ "workflow", "workflow_rule" ].each do |key|
-      [ nil, {}, { "mode" => "on" } ].each do |config|
-        [ "", "workflow" ].each do |current|
-          @creative.update!(data: { "kind" => current, key => config })
-          before = @creative.data.deep_dup
-          change_type(current.empty? ? "workflow" : "")
-          assert_response :unprocessable_entity
-          assert_equal before, @creative.reload.data
-        end
+  test "rule settings including empty values block type changes" do
+    [ nil, {}, { "on" => "comment_created" } ].each do |config|
+      [ "", "project" ].each do |current|
+        @creative.update!(data: { "kind" => current, "workflow_rule" => config })
+        before = @creative.data.deep_dup
+        change_type(current.empty? ? "project" : "")
+        assert_response :unprocessable_entity
+        assert_equal before, @creative.reload.data
       end
     end
   end
 
-  test "direct rules including archived ones block reverse conversion without deleting data" do
-    @creative.update!(data: { "kind" => "workflow" })
+  test "documents holding rules change type freely and keep their rules" do
     rule = create_workflow_rule(parent: @creative, archived_at: Time.current)
+    active_rule = create_workflow_rule(parent: @creative)
+    @creative.update!(data: { "workflow" => { "mode" => "on" } })
     change_type("project")
-    assert_response :unprocessable_entity
-    assert @creative.reload.workflow?
-    assert rule.reload.workflow_rule?
-  end
-
-  test "empty workflows may convert back and ordinary children are retained" do
-    @creative.update!(data: { "kind" => "workflow" })
-    child = create_workflow_creative(description: "Child", parent: @creative)
-    change_type("")
     assert_response :success
-    assert_equal @creative.id, child.reload.parent_id
+    assert_equal "project", @creative.reload.creative_type
+    assert [ rule, active_rule ].all? { |creative| creative.reload.workflow_rule? && creative.parent_id == @creative.id }
   end
 
-  test "writer can classify but cannot activate or deactivate workflow" do
+  test "writer can classify but cannot turn a child into a rule" do
     share(@creative, users(:two), :write)
+    child = create_workflow_creative(description: "Child", parent: @creative)
     sign_in_as users(:two), password: "password"
     change_type("project")
     assert_response :success
-    change_type("workflow")
+    patch creative_path(child), params: { creative: { creative_type: "workflow_rule" } }, as: :json
     assert_response :unprocessable_entity
-    @creative.reload.update!(data: { "kind" => "workflow" })
-    change_type("")
-    assert_response :unprocessable_entity
+    assert_equal [ I18n.t("collavre.creatives.types.errors.admin_required") ], response.parsed_body["errors"]
   end
 
   test "reader and anonymous cannot change body or type" do
@@ -189,9 +185,9 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
 
   test "linked writes update origin and rejected requests roll back placement too" do
     linked = create_workflow_creative(description: "Link", origin: @creative)
-    patch creative_path(linked), params: { creative: { creative_type: "workflow", description: "Linked edit" } }, as: :json
+    patch creative_path(linked), params: { creative: { creative_type: "project", description: "Linked edit" } }, as: :json
     assert_response :success
-    assert @creative.reload.workflow?
+    assert_equal "project", @creative.reload.creative_type
     assert_equal "Linked edit", @creative.description
     parent = create_workflow_creative(description: "Parent")
     patch creative_path(linked), params: { creative: { parent_id: parent.id, creative_type: "inbox", description: "Rejected" } }, as: :json
@@ -203,9 +199,9 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
 
   test "private linked placement cannot edit a readable origin" do
     linked = create_workflow_creative(description: "Link", origin: @creative, user: users(:two))
-    patch creative_path(linked), params: { creative: { creative_type: "workflow" } }, as: :json
+    patch creative_path(linked), params: { creative: { creative_type: "project" } }, as: :json
     assert_response :forbidden
-    assert_not @creative.reload.workflow?
+    assert_equal "", @creative.reload.creative_type
   end
 
   test "archived and externally managed types cannot change" do
@@ -250,7 +246,7 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert_equal "", @creative.creative_type
   end
 
-  test "creates general custom and workflow types while refusing system types" do
+  test "creates general and custom types, including workflow, while refusing system types" do
     [ "", "project", "workflow" ].each do |value|
       post creatives_path, params: { creative: { description: "New", creative_type: value } }, as: :json
       assert_response :success
@@ -260,27 +256,27 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
-  test "new child workflow requires parent admin and cannot bypass direct rule contract" do
+  test "new child rule requires parent admin" do
     share(@creative, users(:two), :write)
     sign_in_as users(:two), password: "password"
-    %w[workflow workflow_rule].each do |value|
-      post creatives_path, params: { creative: { parent_id: @creative.id, description: "New", creative_type: value } }, as: :json
-      assert_response :unprocessable_entity
-    end
+    post creatives_path, params: { creative: { parent_id: @creative.id, description: "New", creative_type: "workflow_rule" } }, as: :json
+    assert_response :unprocessable_entity
+    post creatives_path, params: { creative: { parent_id: @creative.id, description: "New", creative_type: "workflow" } }, as: :json
+    assert_response :success
   end
 
   test "metadata still cannot overwrite kind" do
-    @creative.update!(data: { "kind" => "workflow" })
+    @creative.update!(data: { "kind" => "project" })
     patch update_metadata_creative_path(@creative), params: { data: { kind: "inbox" }.to_json }, as: :json
     assert_response :success
-    assert @creative.reload.workflow?
+    assert_equal "project", @creative.reload.creative_type
   end
 
   test "stale body and metadata requests preserve a newly committed type" do
     [ :body, :metadata ].each do |request|
       @creative.update!(data: {})
       stale = Creative.find(@creative.id)
-      Creative.where(id: @creative.id).update_all(data: { "kind" => "workflow" })
+      Creative.where(id: @creative.id).update_all(data: { "kind" => "project" })
       Creative.stub(:find, stale) do
         if request == :body
           patch creative_path(@creative), params: { creative: { description: "New body", content_type_input: "markdown", markdown_source: "New body" } }, as: :json
@@ -289,14 +285,14 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
         end
       end
       assert_response :success
-      assert @creative.reload.workflow?, "#{request} must preserve the committed type"
+      assert_equal "project", @creative.reload.creative_type, "#{request} must preserve the committed type"
     end
   end
 
-  test "stale linked context updates preserve the committed workflow type and settings" do
+  test "stale linked context updates preserve the committed type and settings" do
     linked = create_workflow_creative(description: "Link", origin: @creative)
     stale_origin = linked.effective_origin
-    latest = { "kind" => "workflow", "workflow" => { "mode" => "shadow" }, "disabled_context_ids" => [ 123 ] }
+    latest = { "kind" => "project", "custom" => { "keep" => true }, "disabled_context_ids" => [ 123 ] }
     Creative.where(id: stale_origin.id).update_all(data: latest)
 
     Creative.stub(:find, linked) do
