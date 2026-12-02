@@ -11,12 +11,33 @@ module Collavre
     # another, so evaluation order equals the top-to-bottom visual order. A
     # start point that is itself a rule contributes just that rule, and the walk
     # never descends below a rule. Links inside a subtree are not followed.
+    # At most MAX_NODES nodes are walked and MAX_RULES valid rules kept.
     #
     # The first matching rule wins, so the returned order is priority.
     class Resolver
       MAX_RULES = 200
       MAX_NODES = 2_000
       RULE_KIND = "workflow_rule"
+      MAX_DEPTH = 256
+      # Fixed-width "sequence, id" segment; paths sort in DFS pre-order.
+      SORT_KEY = <<~SQL.squish
+        substr('000000000000' || CAST(CASE WHEN COALESCE(c.sequence, 0) < 0 THEN 0 ELSE COALESCE(c.sequence, 0) END AS TEXT),
+               length(CAST(CASE WHEN COALESCE(c.sequence, 0) < 0 THEN 0 ELSE COALESCE(c.sequence, 0) END AS TEXT)) + 1) ||
+        substr('000000000000' || CAST(c.id AS TEXT), length(CAST(c.id AS TEXT)) + 1)
+      SQL
+      # Follows current parent pointers (not closure rows), skips archived
+      # nodes with their subtrees and never descends below a rule.
+      SUBTREE_SQL = <<~SQL.squish
+        WITH RECURSIVE walk (id, kind, depth, path) AS (
+          SELECT c.id, c.data ->> 'kind', 1, #{SORT_KEY}
+          FROM creatives c WHERE c.parent_id = :start AND c.archived_at IS NULL
+          UNION ALL
+          SELECT c.id, c.data ->> 'kind', walk.depth + 1, walk.path || #{SORT_KEY}
+          FROM creatives c INNER JOIN walk ON c.parent_id = walk.id
+          WHERE c.archived_at IS NULL AND COALESCE(walk.kind, '') <> :rule AND walk.depth < :max_depth
+        )
+        SELECT id, depth, kind FROM walk ORDER BY path LIMIT :limit
+      SQL
 
       def initialize(context)
         @context = context
@@ -104,34 +125,34 @@ module Collavre
         @rule_ids << start.id
       end
 
-      # One closure-table query per start point; ordering happens in memory by
-      # parent and sequence, so stale closure rows cannot reorder the walk.
-      # Rows are taken shallowest first, so every loaded node's parent is loaded.
+      # One query per start point returns the subtree already in DFS pre-order,
+      # so the node cap truncates the end of the priority order, never the
+      # middle. Rows come in DFS order with their depth, so a node reached
+      # earlier is skipped together with the following deeper rows (its subtree).
       def walk_subtree(start)
-        children = subtree_rows(start.id).group_by { |row| row[1] }
-        children.each_value { |rows| rows.sort_by! { |row| [ row[2] || 0, row[0] ] } }
-        stack = [ [ start.id, false ] ]
-        until stack.empty?
-          id, rule = stack.pop
-          next if @visited.include?(id)
+        @visited << start.id
+        @budget -= 1
+        skip_below = nil
+        subtree_rows(start.id).each do |id, depth, kind|
+          next if skip_below && depth > skip_below
+
+          skip_below = nil
+          next skip_below = depth if @visited.include?(id)
           return warn_truncated if @budget.zero?
 
           @visited << id
           @budget -= 1
-          next @rule_ids << id if rule
-
-          stack.concat(children.fetch(id, []).reverse.map { |row| [ row[0], row[3] == RULE_KIND ] })
+          @rule_ids << id if kind == RULE_KIND
         end
       end
 
+      # Skipped rows lie under already visited nodes, so the visited count
+      # bounds how many extra rows are needed beyond the budget.
       def subtree_rows(start_id)
-        Creative.active
-          .joins("INNER JOIN creative_hierarchies ON creative_hierarchies.descendant_id = creatives.id")
-          .where(creative_hierarchies: { ancestor_id: start_id })
-          .where("creative_hierarchies.generations > 0")
-          .order("creative_hierarchies.generations", :id)
-          .limit(@budget)
-          .pluck(:id, :parent_id, :sequence, Arel.sql("creatives.data ->> 'kind'"))
+        Creative.connection.select_rows(
+          Creative.sanitize_sql([ SUBTREE_SQL, { start: start_id, rule: RULE_KIND, max_depth: MAX_DEPTH,
+                                                 limit: @budget + @visited.size } ])
+        ).map { |id, depth, kind| [ id.to_i, depth.to_i, kind ] }
       end
 
       def warn_truncated

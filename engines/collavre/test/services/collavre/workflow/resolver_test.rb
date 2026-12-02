@@ -209,6 +209,43 @@ module Collavre
         assert_equal 1, warnings.count { |message| message.include?("node limit") }
       end
 
+      # The cap must cut the end of the DFS order: a newer rule moved to the
+      # first position and rules under the first group keep their priority.
+      test "applies the node limit in DFS priority order" do
+        container = create_rule_container
+        group = create_workflow_creative(description: "Group", parent: container, sequence: 1)
+        grouped = create_workflow_rule(parent: group, sequence: 0)
+        create_workflow_rule(parent: container, sequence: 2)
+        create_workflow_rule(parent: container, sequence: 3)
+        moved_first = create_workflow_rule(parent: container, sequence: 0)
+
+        with_node_limit(4) do
+          Rails.logger.stub(:warn, ->(_) { }) do
+            assert_equal [ moved_first.id, grouped.id ],
+                         Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
+          end
+        end
+      end
+
+      test "terminates on cyclic parent pointers" do
+        container = create_rule_container
+        child = create_workflow_creative(description: "Child", parent: container)
+        rule = create_workflow_rule(parent: child)
+        container.update_column(:parent_id, child.id)
+
+        assert_equal [ rule.id ], Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
+      end
+
+      test "orders multi-digit sequences and ids numerically" do
+        container = create_rule_container
+        late = create_workflow_rule(parent: container, sequence: 10)
+        early = create_workflow_rule(parent: container, sequence: 9)
+        negative = create_workflow_rule(parent: container, sequence: -1)
+
+        assert_equal [ negative.id, early.id, late.id ],
+                     Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
+      end
+
       test "stops at the node limit between start points" do
         first, second = Array.new(2) { create_rule_container }
         rule = create_workflow_rule(parent: first)
@@ -274,7 +311,7 @@ module Collavre
 
         sql = capture_selects { assert_equal 6, Resolver.new(context_for(target)).rules.length }
 
-        assert_equal 3, sql.count { |statement| statement.include?("creative_hierarchies") }
+        assert_equal 3, sql.count { |statement| statement.include?("WITH RECURSIVE walk") }
       end
 
       test "does not query subtrees of start points already walked" do
@@ -284,7 +321,7 @@ module Collavre
 
         sql = capture_selects { Resolver.new(context_for(target_with_context(outer, inner))).rules }
 
-        assert_equal 1, sql.count { |statement| statement.include?("creative_hierarchies") }
+        assert_equal 1, sql.count { |statement| statement.include?("WITH RECURSIVE walk") }
       end
 
       test "memoizes start points and rules without user lookups" do
