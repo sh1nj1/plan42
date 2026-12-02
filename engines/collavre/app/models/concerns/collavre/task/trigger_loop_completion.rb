@@ -13,6 +13,7 @@ module Collavre
       private
 
       # A terminal turn without usable output cannot produce a completion callback.
+      # Keep and rule loops then wait for the user instead of staying running.
       def release_terminated_keep_turn
         return unless recheck_abandonment_candidate?
         return unless creative
@@ -20,7 +21,7 @@ module Collavre
         target = creative
         LoopState.with_lock(target, topic: topic_id) do
           config = LoopState.read(target, topic: topic_id)
-          next unless target.keep_loop?(topic: topic_id) && config["state"] == "running"
+          next unless %w[keep rule].include?(config&.dig("source")) && config["state"] == "running"
           next unless config["trigger_topic_id"] == topic_id && terminated_keep_turn?(target)
           next if surviving_keep_turn?(target)
           # Restored dispatches have no sibling Task until their queued job starts.
@@ -38,7 +39,7 @@ module Collavre
 
       # Coalescing and ambient fan-out may leave another task owning this turn.
       def surviving_keep_turn?(target)
-        self.class.where(creative_id: creative_id, topic_id: topic_id, trigger_event_name: KeepLoop::TURN_EVENTS)
+        self.class.where(creative_id: creative_id, topic_id: topic_id, trigger_event_name: KeepLoop::TURN_EVENTS | KeepLoop::LOOP_START_EVENTS)
             .where(status: ACTIVE_STATUSES + Orchestration::DeliveryRecord::RESTORABLE_STATUSES).where.not(id: id).any? do |task|
           task.creative = target
           KeepLoop.turn?(task) && target.trigger_loop_task?(task) && (task.active? || task.send(:owned_loop_check?) ||

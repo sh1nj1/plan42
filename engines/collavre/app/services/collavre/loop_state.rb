@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 module Collavre
-  # The single access point for repeat-loop state (`/keep`, the keep MCP tool
-  # and Drop Trigger). Nothing outside this module touches the storage.
+  # The single access point for repeat-loop state (`/keep`, the keep MCP tool,
+  # Drop Trigger and rule `run: until_done`). Nothing outside this module touches the storage.
   #
   # == Storage
   #
@@ -69,6 +69,10 @@ module Collavre
       read(creative, topic: topic)&.dig("source") == "keep"
     end
 
+    def rule?(creative, topic:)
+      read(creative, topic: topic)&.dig("source") == "rule"
+    end
+
     def current_comment_id(creative, topic:)
       read(creative, topic: topic)&.dig("current_comment_id")
     end
@@ -128,8 +132,9 @@ module Collavre
     end
 
     # Yields (creative, topic_id) for every live keep loop (any state).
+    # Keep and rule loops, the loops that continue with a saved agent.
     def each_keep_loop
-      LoopRun.live.where(source: "keep").includes(:creative).find_each do |run|
+      LoopRun.live.where(source: %w[keep rule]).includes(:creative).find_each do |run|
         yield run.creative, run.topic_id
       end
     end
@@ -176,6 +181,22 @@ module Collavre
       run&.archive!
       LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id))
       keep ? :replaced_keep : :started
+    end
+
+    # Whether an active loop (running or awaiting verification) owns the topic.
+    def active_in?(topic)
+      id = topic_id(topic)
+      id.present? && LoopRun.live.where(topic_id: id, state: ACTIVE_STATES).exists?
+    end
+
+    # Starts a rule `run: until_done` loop. An active loop already owning the
+    # topic is left alone (returns nil); an inactive one is superseded.
+    def start_rule!(creative, topic:, **options)
+      id = required_topic_id(topic)
+      return if active_in?(id)
+
+      LoopRun.live.where(topic_id: id).find_each(&:archive!)
+      LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id, source: "rule", **options)).config
     end
 
     # Yields (config, run) on a copy of the topic's loop config and persists

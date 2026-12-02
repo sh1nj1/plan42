@@ -201,6 +201,46 @@ module Collavre
         end
       end
 
+      test "run, topic_seed and scope settings are validated" do
+        valid = [
+          { "run" => { "mode" => "until_done", "max" => 1000, "cooldown" => 0 } },
+          { "run" => { "mode" => "once" } },
+          { "run" => {} },
+          { "topic_seed" => "branch_main" },
+          { "when" => { "scope" => "direct" } },
+          { "when" => { "scope" => "subtree" } }
+        ]
+        invalid = [
+          { "run" => "until_done" },
+          { "run" => { "mode" => "forever" } },
+          { "run" => { "mode" => "until_done", "max" => 0 } },
+          { "run" => { "max" => 1001 } },
+          { "run" => { "max" => "10" } },
+          { "run" => { "cooldown" => -1 } },
+          { "run" => { "cooldown" => 3601 } },
+          { "topic_seed" => "copy_all" },
+          { "topic_seed" => nil },
+          { "when" => { "scope" => "children" } }
+        ]
+
+        valid.each { |extra| assert Rule.parse(raw_creative(rule_payload(extra))).first, extra.inspect }
+        invalid.each do |extra|
+          rule, errors = Rule.parse(raw_creative(rule_payload(extra)))
+          assert_nil rule, extra.inspect
+          assert_equal [ I18n.t("collavre.workflow.rule.errors.invalid_structure") ], errors
+        end
+      end
+
+      test "until_done rules cannot emit a next step" do
+        payload = rule_payload("handler" => { "type" => "agent" }, "emits" => "workflow_step_completed",
+          "run" => { "mode" => "until_done" })
+        rule, errors = Rule.parse(raw_creative(payload))
+
+        assert_nil rule
+        assert_equal [ I18n.t("collavre.workflow.rule.errors.until_done_emits") ], errors
+        assert Rule.parse(raw_creative(payload.merge("run" => { "mode" => "once" }))).first
+      end
+
       %i[en ko].each do |locale|
         test "from logs stable fatal diagnostics without workflow values in #{locale}" do
           I18n.with_locale(locale) do

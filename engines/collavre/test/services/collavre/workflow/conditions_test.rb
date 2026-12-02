@@ -12,6 +12,18 @@ module Collavre
         assert Conditions.match?({ "future_predicate" => false }, {})
       end
 
+      test "scope subtree always matches and direct needs the anchor to be the parent or the creative" do
+        child_added = { "creative" => { "id" => 3 }, "parent" => { "id" => 2 } }
+        comment = { "creative" => { "id" => 3 } }
+
+        assert Conditions.new({}, child_added).match?({ "scope" => "subtree" }, anchor_id: nil)
+        assert Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: 2)
+        refute Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: 1)
+        refute Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: nil)
+        assert Conditions.new({}, comment).match?({ "scope" => "direct" }, anchor_id: 3)
+        refute Conditions.new({}, comment).match?({ "scope" => "direct" }, anchor_id: 2)
+      end
+
       test "matches an envelope source from the allowed list" do
         context = { Envelope::KEY => Envelope.root("comment_created", source: "comment_callback").to_h }
 

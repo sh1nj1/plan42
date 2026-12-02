@@ -65,6 +65,8 @@ module Collavre
     after_update :register_subtree_touch_after_commit, if: :saved_change_to_parent_id?
     after_save :fire_drop_trigger_on_move, if: :saved_change_to_parent_id?
     after_create_commit :fire_drop_trigger_on_create, if: :parent_id?
+    after_save :mark_child_added_pending, if: :saved_change_to_parent_id?
+    after_commit :enqueue_child_added, if: :child_added_pending?
     after_create :create_main_topic
     before_create :capture_creation_event_actor
 
@@ -110,6 +112,10 @@ module Collavre
     def workflow_rule?
       data.is_a?(Hash) && data["kind"] == "workflow_rule"
     end
+
+    # Set by bulk importers so their many new creatives do not each raise a
+    # child_added event.
+    attr_accessor :bulk_imported
 
     # Bypass the read-only-source guard for a single save (used by the vendor
     # sync services that legitimately write the synced content into core).
@@ -335,6 +341,24 @@ module Collavre
       return unless parent&.drop_trigger_enabled?
 
       DropTriggerJob.perform_later(parent_id, id)
+    end
+
+    # child_added fires for a creative created under, or moved into, a parent.
+    # Rules, inboxes and bulk imports never fire it; a tree without any linked
+    # context has no rule to run, so the job is not even enqueued.
+    def mark_child_added_pending
+      @child_added_pending = parent_id.present? && !bulk_imported && !workflow_rule? && !inbox?
+    end
+
+    def child_added_pending?
+      @child_added_pending == true
+    end
+
+    def enqueue_child_added
+      @child_added_pending = false
+      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data["context_ids"].present? }
+
+      ChildAddedJob.perform_later(id, parent_id)
     end
 
     def create_main_topic
