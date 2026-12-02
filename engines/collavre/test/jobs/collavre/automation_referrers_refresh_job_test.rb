@@ -27,6 +27,19 @@ module Collavre
       assert_equal [ [ linking.id, "updated" ] ], broadcast.map { |job| job["arguments"].first(2) }
     end
 
+    test "within limits the refresh to the creative's descendants" do
+      library = create_workflow(description: "Library")
+      parent = create_workflow_creative(description: "Parent", data: { "context_ids" => [ library.id ] })
+      child = create_workflow_creative(description: "Child", parent: parent, data: { "context_ids" => [ library.id ] })
+      create_workflow_creative(description: "Outside", data: { "context_ids" => [ library.id ] })
+      clear_enqueued_jobs
+
+      AutomationReferrersRefreshJob.perform_now([ library.id ], within: parent.id)
+
+      broadcast = enqueued_jobs.select { |job| job["job_class"] == CreativeBroadcastJob.name }
+      assert_equal [ [ child.id, "updated" ] ], broadcast.map { |job| job["arguments"].first(2) }
+    end
+
     test "does nothing without ids" do
       assert_nothing_raised { AutomationReferrersRefreshJob.perform_now([]) }
     end

@@ -79,7 +79,30 @@ module Collavre
       assert_no_enqueued_jobs(only: AutomationReferrersRefreshJob)
     end
 
+    test "toggling a disabled context refreshes descendants linking it" do
+      parent = create_workflow_creative(description: "Parent", data: { "context_ids" => [ @library.id ] })
+      clear_enqueued_jobs
+      parent.update!(data: parent.data.merge("disabled_context_ids" => [ @library.id ]))
+
+      assert_equal [ [ [ @library.id ], { "within" => parent.id } ] ], disabled_refresh_args
+
+      clear_enqueued_jobs
+      parent.update!(data: parent.data.except("disabled_context_ids"))
+      assert_equal [ [ [ @library.id ], { "within" => parent.id } ] ], disabled_refresh_args
+
+      clear_enqueued_jobs
+      parent.update!(data: parent.data.merge("note" => "unrelated"))
+      assert_empty disabled_refresh_args
+    end
+
     private
+
+    def disabled_refresh_args
+      enqueued_jobs.select { |job| job["job_class"] == AutomationReferrersRefreshJob.name }
+        .map { |job| job["arguments"] }
+        .select { |args| args.size > 1 }
+        .map { |ids, options| [ ids, options.except("_aj_ruby2_keywords", "_aj_symbol_keys") ] }
+    end
 
     def enqueued_ids
       enqueued_jobs.select { |job| job["job_class"] == AutomationReferrersRefreshJob.name }
