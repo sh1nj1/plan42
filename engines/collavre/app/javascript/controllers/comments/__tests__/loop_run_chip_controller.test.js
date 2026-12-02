@@ -271,6 +271,19 @@ describe('comments--loop-run-chip', () => {
     expect(controller().topicId).toBe('11')
   })
 
+  test('a saved context change refreshes the requester badge', async () => {
+    await switchTopic('11')
+    global.fetch.mockClear()
+    const automation = { rule_count: 2, loop: null }
+    global.fetch.mockResolvedValueOnce(jsonResponse({ loop: null, automation }))
+    popup.dispatchEvent(new CustomEvent('comments--contexts:changed', { detail: { creativeId: '7' } }))
+    await tick()
+
+    expect(global.fetch).toHaveBeenCalledWith('/creatives/7/loop_run?topic_id=11', expect.anything())
+    expect(chip().hidden).toBe(true)
+    expect(JSON.parse(document.querySelector('creative-tree-row').dataset.automation).rule_count).toBe(2)
+  })
+
   test('closing the popup hides the chip', async () => {
     await switchTopic('11')
     popup.dispatchEvent(new CustomEvent('comments-popup:closed'))

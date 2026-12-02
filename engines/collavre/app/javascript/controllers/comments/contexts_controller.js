@@ -474,8 +474,7 @@ export default class extends Controller {
         if (!creativeId) return Promise.resolve()
 
         const lifetime = this._contextMutationLifetime
-        const save = () => lifetime && lifetime === this._contextMutationLifetime
-            ? this._sendContextPatch(creativeId, params) : undefined
+        const save = () => (lifetime && lifetime === this._contextMutationLifetime ? this._sendContextPatch(creativeId, params) : undefined)
         this._contextSaveChain = this._contextSaveChain.then(save, save)
         return this._contextSaveChain
     }
@@ -496,6 +495,7 @@ export default class extends Controller {
                 console.error('Failed to update contexts', params)
                 return false
             }
+            this.dispatch('changed', { detail: { creativeId } })
             return true
         } catch (e) {
             console.error('Error updating contexts', e)

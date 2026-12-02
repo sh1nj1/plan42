@@ -17,6 +17,10 @@ export default class extends Controller {
         this.onTopicChange = (event) => this.topicChanged(event.detail || {})
         this.onClosed = () => this.reset()
         this.onCreativeUpdated = (event) => this.creativeUpdated(event.detail || {})
+        // Context changes are not re-broadcast to the requester, so their own
+        // automation badge refreshes from the loop_run response instead.
+        this.onContextsChanged = () => this.refresh()
+        this.element.addEventListener("comments--contexts:changed", this.onContextsChanged)
         this.element.addEventListener("comments--topics:change", this.onTopicChange)
         this.element.addEventListener("comments-popup:closed", this.onClosed)
         document.addEventListener("creative:updated", this.onCreativeUpdated)
@@ -29,6 +33,7 @@ export default class extends Controller {
     disconnect() {
         this.element.removeEventListener("comments--topics:change", this.onTopicChange)
         this.element.removeEventListener("comments-popup:closed", this.onClosed)
+        this.element.removeEventListener("comments--contexts:changed", this.onContextsChanged)
         document.removeEventListener("creative:updated", this.onCreativeUpdated)
         this.creativeObserver.disconnect()
     }
