@@ -557,9 +557,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
 
   test "should reject moving a topic referenced by a trigger loop" do
     target_creative = creatives(:root_parent)
-    @creative.update!(data: {
-      "trigger" => { "loop" => { "state" => "running", "trigger_topic_id" => @topic.id } }
-    })
+    seed_loop!(@creative, { "state" => "running", "trigger_topic_id" => @topic.id })
 
     patch move_creative_topic_url(@creative, @topic),
       params: { target_creative_id: target_creative.id }, as: :json

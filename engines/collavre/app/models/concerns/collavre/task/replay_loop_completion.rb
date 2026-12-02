@@ -61,7 +61,7 @@ module Collavre
         return settle_inline_replay(completed: !ended_undelivered? && finalized_response?) if finished_inline_replay?
         return unless recheck_abandonment_candidate?
         return if !done? && settle_inline_replay
-        return unless creative&.trigger_loop_enabled?
+        return unless creative&.trigger_loop_enabled?(topic: topic_id)
         return unless LoopState.running?(creative, topic: topic_id)
 
         Task.where(creative_id: creative_id, topic_id: topic_id, trigger_event_name: "comment_created", status: "done")

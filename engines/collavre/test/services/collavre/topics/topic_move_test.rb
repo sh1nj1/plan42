@@ -456,9 +456,7 @@ module Collavre
 
         %w[idle running pending_verification paused awaiting_user stuck completed max_reached].each do |state|
           topic = source.topics.create!(name: "Trigger #{state}", user: user)
-          source.update!(data: {
-            "trigger" => { "loop" => { "state" => state, "trigger_topic_id" => topic.id } }
-          })
+          seed_loop!(source, { "state" => state, "trigger_topic_id" => topic.id })
 
           error = assert_raises(TopicMove::TriggerLoopError) do
             TopicMove.new(topic: topic, target_creative: destination).call
@@ -475,9 +473,7 @@ module Collavre
         destination = Creative.create!(description: "Destination", user: user)
         trigger_topic = source.topics.create!(name: "Trigger", user: user)
         moving_topic = source.topics.create!(name: "Moving", user: user)
-        source.update!(data: {
-          "trigger" => { "loop" => { "state" => "running", "trigger_topic_id" => trigger_topic.id } }
-        })
+        seed_loop!(source, { "state" => "running", "trigger_topic_id" => trigger_topic.id })
 
         TopicMove.new(topic: moving_topic, target_creative: destination).call
 
@@ -490,9 +486,7 @@ module Collavre
         destination = Creative.create!(description: "Destination", user: user)
         topic = source.topics.create!(name: "Trigger", user: user)
         topic.creative
-        Creative.find(source.id).update!(data: {
-          "trigger" => { "loop" => { "state" => "running", "trigger_topic_id" => topic.id } }
-        })
+        seed_loop!(Creative.find(source.id), { "state" => "running", "trigger_topic_id" => topic.id })
 
         assert_raises(TopicMove::TriggerLoopError) do
           TopicMove.new(topic: topic, target_creative: destination).call

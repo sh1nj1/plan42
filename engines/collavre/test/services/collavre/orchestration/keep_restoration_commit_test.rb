@@ -20,7 +20,7 @@ module Collavre
         anchor = @creative.comments.create!(content: "Covering", user: users(:one), topic: @topic, skip_dispatch: true)
         @turn = @creative.comments.create!(content: "@#{@agent.name}: Continue", user: users(:one), topic: @topic, skip_dispatch: true)
         config = TriggerLoopConfig.build(@topic.id, source: "keep", current_comment_id: @turn.id, start_comment_id: @turn.id)
-        @creative.update!(data: { "trigger" => { "loop" => config } })
+        seed_loop!(@creative, config)
         @task = Task.create!(name: "Covering task", agent: @agent, creative: @creative, topic_id: @topic.id,
           status: "running", trigger_event_name: "comment_created", trigger_event_payload: anchor.dispatch_payload.deep_stringify_keys)
         assert DeliveryRecord.claim_drop!(@task, @turn.id, context: @turn.reload.dispatch_payload.deep_stringify_keys)
@@ -79,10 +79,10 @@ module Collavre
         callbacks = []
         ActiveRecord.stub(:after_all_transactions_commit, ->(&callback) { callbacks << callback }) { DeliveryRecord.restore!(@task) }
         assert callbacks.any?
-        @creative.update!(data: @creative.reload.data.deep_merge("trigger" => { "loop" => { "state" => "paused", "generation" => 2 } }))
-        before = @creative.reload.data.deep_dup
+        LoopState.update!(@creative, topic: @topic) { |config| config.merge!("state" => "paused", "generation" => 2) }
+        before = loop_config(@creative, topic: @topic).deep_dup
         AiAgentJob.stub(:perform_later, ->(*) { flunk "Paused restore became a job" }) { callbacks.each(&:call) }
-        assert_equal before, @creative.reload.data
+        assert_equal before, loop_config(@creative, topic: @topic)
         assert_empty DeliveryRecord.restored_ids_in(@task.reload.trigger_event_payload)
         assert_includes DeliveryRecord.rejected_restore_ids_in(@task.trigger_event_payload), @turn.id
       end
@@ -91,7 +91,7 @@ module Collavre
         AiAgentJob.stub(:perform_later, false) { DeliveryRecord.restore!(@task) }
         assert_empty DeliveryRecord.restored_ids_in(@task.reload.trigger_event_payload)
         assert_includes DeliveryRecord.rejected_restore_ids_in(@task.trigger_event_payload), @turn.id
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)&.dig("state")
       end
 
       test "post-commit provider queue exceptions remain retryable without stranding a claim" do

@@ -179,8 +179,7 @@ module Collavre
             "children",
             children_key,
             "trigger_v3",
-            trigger_loop_data&.dig("state"),
-            trigger_loop_data&.dig("current_iteration"),
+            trigger_loop_data&.values_at("trigger_topic_id", "state", "current_iteration"),
             parent_trigger_enabled,
             "can_edit",
             can_edit
@@ -421,7 +420,7 @@ module Collavre
         creative: @creative,
         user: Current.user,
         action: action,
-        enabled: enabled
+        enabled: enabled, topic_id: params[:topic_id].presence&.to_i
       ).call
 
       return head :ok if result.success?

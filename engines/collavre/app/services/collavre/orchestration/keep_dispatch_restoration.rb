@@ -21,8 +21,9 @@ module Collavre
       end
 
       def admit_keep_restore?(creative, generation, context)
-        LoopState.running?(creative, topic: context.dig("topic", "id")) &&
-          KeepLoop.admit!(creative, generation: generation, comment_id: context.dig("comment", "id"))
+        topic_id = context.dig("topic", "id")
+        LoopState.running?(creative, topic: topic_id) &&
+          KeepLoop.admit!(creative, topic: topic_id, generation: generation, comment_id: context.dig("comment", "id"))
       end
 
       def with_current_keep_restore(task, context)

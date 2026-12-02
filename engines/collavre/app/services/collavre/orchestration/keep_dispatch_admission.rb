@@ -30,7 +30,7 @@ module Collavre
             # This job no longer needs its queued reservation to hold the turn.
             KeepQueuedDispatches.release!(context, agent)
             creative.reload
-            next unless current?(creative, generation, context.dig("comment", "id"))
+            next unless current?(creative, context, generation)
 
             result = Creatives::PermissionChecker.current_allowed?(creative.id, agent, :feedback) ? yield : :rejected
             release_rejected(creative, context) if result == :rejected || !result
@@ -39,9 +39,10 @@ module Collavre
         result
       end
 
-      def current?(creative, generation, comment_id)
-        LoopState.running?(creative) &&
-          KeepLoop.admit!(creative, generation: generation, comment_id: comment_id)
+      def current?(creative, context, generation)
+        topic_id = context.dig("topic", "id")
+        LoopState.running?(creative, topic: topic_id) &&
+          KeepLoop.admit!(creative, topic: topic_id, generation: generation, comment_id: context.dig("comment", "id"))
       end
 
       def release_rejected(creative, context)
@@ -52,21 +53,20 @@ module Collavre
           DeliveryRecord.reject_restore!(covering, comment_id)
           creative.reload
         end
-        return unless current?(creative, context.dig("comment", "keep_loop_generation"), comment_id)
-        return if owned?(creative, comment_id)
+        return unless current?(creative, context, context.dig("comment", "keep_loop_generation"))
+        return if owned?(creative, context.dig("topic", "id"), comment_id)
 
         LoopState.await_user!(creative, topic: context.dig("topic", "id"))
       end
 
-      def owned?(creative, comment_id)
-        config = LoopState.read(creative)
-        Task.where(creative_id: creative.id, topic_id: config["trigger_topic_id"], trigger_event_name: KeepLoop::TURN_EVENTS).any? do |task|
+      def owned?(creative, topic_id, comment_id)
+        Task.where(creative_id: creative.id, topic_id: topic_id, trigger_event_name: KeepLoop::TURN_EVENTS).any? do |task|
           task.creative = creative
           next false unless KeepLoop.turn?(task)
 
           (creative.trigger_loop_task?(task) && (task.active? || task.send(:owned_loop_check?))) ||
             DeliveryRecord.pending_restoration?(task, comment_id: comment_id)
-        end || KeepQueuedDispatches.pending?(creative, comment_id)
+        end || KeepQueuedDispatches.pending?(creative, comment_id, topic: topic_id)
       end
     end
   end

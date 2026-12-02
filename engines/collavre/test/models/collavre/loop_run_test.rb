@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Collavre
+  class LoopRunTest < ActiveSupport::TestCase
+    setup do
+      @creative = creatives(:tshirt)
+      @topic = @creative.main_topic
+    end
+
+    test "mirrors the config into typed columns" do
+      config = TriggerLoopConfig.build(@topic.id, source: "keep", state: "paused", current_iteration: 2,
+                                       max_iterations: 5, cooldown_seconds: 0, generation: 3,
+                                       current_comment_id: 9, goal: "Ship", agent_id: 7, rule_id: 8)
+      run = LoopRun.create!(topic: @topic, creative: @creative, config: config)
+
+      assert_equal config, run.reload.config
+      assert_equal [ "keep", "paused", 2, 5, 0, 3, 9, "Ship", 7, 8 ],
+                   [ run.source, run.state, run.iteration, run.max, run.cooldown, run.generation,
+                     run.current_comment_id, run.goal, run.agent_id, run.rule_id ]
+      assert_equal @topic, run.topic
+      assert_equal @creative, run.creative
+    end
+
+    test "defaults like the loop config" do
+      run = LoopRun.create!(topic: @topic, creative: @creative, config: nil)
+      assert_equal({}, run.config)
+      assert_equal [ "drop_trigger", "running", 0, 10, 10, nil ],
+                   [ run.source, run.state, run.iteration, run.max, run.cooldown, run.generation ]
+
+      run.update!(config: { "source" => "rule", "state" => "completed" })
+      assert_equal [ "rule", "completed" ], [ run.source, run.state ]
+      run.update!(config: { "source" => "legacy" })
+      assert_equal "drop_trigger", run.source
+    end
+
+    test "a topic holds at most one live run" do
+      LoopRun.create!(topic: @topic, creative: @creative, config: {})
+      assert_raises(ActiveRecord::RecordNotUnique) { LoopRun.create!(topic: @topic, creative: @creative, config: {}) }
+
+      LoopRun.live.find_by!(topic: @topic).archive!
+      assert LoopRun.create!(topic: @topic, creative: @creative, config: {})
+    end
+
+    test "archive retires the run" do
+      run = LoopRun.create!(topic: @topic, creative: @creative, config: {})
+      assert_includes LoopRun.live, run
+      run.archive!
+      assert run.archived_at
+      assert_not_includes LoopRun.live, run
+      assert_includes @creative.loop_runs, run
+      assert_includes @topic.loop_runs, run
+    end
+  end
+end
