@@ -33,7 +33,7 @@ module Collavre
         return failure(:unprocessable_entity, "collavre.drop_trigger.unknown_action") unless ACTIONS.include?(action)
         return failure(:forbidden, "collavre.creatives.errors.no_permission") unless target.has_permission?(user, :write)
 
-        if %w[resume restart].include?(action) && creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
+        if %w[resume restart].include?(action) && creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
           return failure(:unprocessable_entity, "collavre.comments.keep_command.agent_not_authorized")
         end
 
@@ -137,7 +137,7 @@ module Collavre
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == @transitioned_loop_data
             next unless @transitioned_loop_data["state"] == "running"
-            if creative.keep_loop_agent_unavailable?(topic: topic_id)
+            if creative.saved_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end

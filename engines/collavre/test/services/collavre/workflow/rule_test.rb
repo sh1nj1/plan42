@@ -231,6 +231,16 @@ module Collavre
         end
       end
 
+      test "until_done rules cannot emit a next step" do
+        payload = rule_payload("handler" => { "type" => "agent" }, "emits" => "workflow_step_completed",
+          "run" => { "mode" => "until_done" })
+        rule, errors = Rule.parse(raw_creative(payload))
+
+        assert_nil rule
+        assert_equal [ I18n.t("collavre.workflow.rule.errors.until_done_emits") ], errors
+        assert Rule.parse(raw_creative(payload.merge("run" => { "mode" => "once" }))).first
+      end
+
       %i[en ko].each do |locale|
         test "from logs stable fatal diagnostics without workflow values in #{locale}" do
           I18n.with_locale(locale) do

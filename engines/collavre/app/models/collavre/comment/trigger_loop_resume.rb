@@ -54,7 +54,7 @@ module Collavre
       def claim_awaiting_trigger_loop
         LoopState.with_lock(creative, topic: topic_id) do
           next unless trigger_loop_resumable?(LoopState.read(creative, topic: topic_id))
-          next if creative.keep_loop_agent_unavailable?(topic: topic_id)
+          next if creative.saved_loop_agent_unavailable?(topic: topic_id)
           # A public reply already sent through ordinary routing must not also
           # resume a newly blocked keep turn.
           if @keep_reply_dispatch_checked && creative.keep_loop?(topic: topic_id)

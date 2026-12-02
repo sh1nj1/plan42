@@ -50,8 +50,11 @@ module Collavre
         parent&.find_ai_agent(:write, capability: :chat)
       end
 
-      def keep_loop_agent_unavailable?(topic:)
-        keep_loop?(topic: topic) && LoopState.agent_id(self, topic: topic).present? && trigger_loop_agent(topic: topic).nil?
+      # A keep or rule loop whose saved agent was deleted or lost access waits
+      # for the user instead of continuing without an agent.
+      def saved_loop_agent_unavailable?(topic:)
+        (keep_loop?(topic: topic) || rule_loop?(topic: topic)) &&
+          LoopState.agent_id(self, topic: topic).present? && trigger_loop_agent(topic: topic).nil?
       end
 
       # Whether +task+ is a turn of the loop in the task's topic.

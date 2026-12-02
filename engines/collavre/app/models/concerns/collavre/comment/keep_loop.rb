@@ -97,7 +97,7 @@ module Collavre
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == snapshot
             next unless snapshot["state"] == "running"
-            if creative.keep_loop_agent_unavailable?(topic: topic_id)
+            if creative.saved_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end

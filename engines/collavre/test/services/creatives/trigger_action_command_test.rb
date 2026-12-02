@@ -404,6 +404,27 @@ module Collavre
         assert_equal "rule", loop_config(child, topic: topic)["source"]
       end
 
+      test "rule resume and restart are refused while the saved rule agent is unavailable" do
+        agent = users(:ai_bot)
+        child = Creative.create!(user: @user, parent: Creative.create!(user: @user, description: "Plain stage"),
+          description: "Rule task")
+        topic = child.main_topic
+        seed_loop!(child, TriggerLoopConfig.build(topic.id, source: "rule", state: "awaiting_user", agent_id: agent.id, goal: "Triage it"))
+        assert child.saved_loop_agent_unavailable?(topic: topic)
+
+        SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "must not dispatch" }) do
+          %w[resume restart].each do |action|
+            result = command(creative: child, action: action).call
+            assert_not result.success?
+            assert_equal I18n.t("collavre.comments.keep_command.agent_not_authorized"), result.error
+          end
+        end
+        assert_equal "awaiting_user", loop_config(child, topic: topic)["state"]
+
+        child.comments.create!(topic: topic, user: @user, content: "Go on")
+        assert_equal "awaiting_user", loop_config(child, topic: topic)["state"]
+      end
+
       test "keep resume dispatches once under the creative lock" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @child, user: agent, permission: :feedback)
