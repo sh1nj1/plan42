@@ -12,20 +12,20 @@ module Collavre
     CONTINUED_KEY = "loop_continued"
     TURN_EVENTS = %w[comment_created async_approval claude_channel_approval].freeze
 
-    def admit!(creative, generation:, comment_id:)
-      config = LoopState.read(creative) || {}
+    def admit!(creative, topic:, generation:, comment_id:)
+      config = LoopState.read(creative, topic: topic) || {}
       config["source"] == "keep" && generation.is_a?(Integer) && generation.positive? &&
         config["generation"] == generation && config["current_comment_id"] == comment_id
     end
 
     def task?(creative, task)
-      comment_id = LoopState.current_comment_id(creative)
+      comment_id = LoopState.current_comment_id(creative, topic: task.topic_id)
       payload = task.trigger_event_payload || {}
       return false unless comment_id && loop_comment_ids(payload).include?(comment_id)
 
       generation = payload.dig(Orchestration::KeepDispatchRestoration::KEY, comment_id.to_s) ||
         payload.dig("comment", "keep_loop_generation") || payload.dig(CONTINUATION_KEY, "generation")
-      admit!(creative, generation: generation, comment_id: comment_id)
+      admit!(creative, topic: task.topic_id, generation: generation, comment_id: comment_id)
     end
 
     # Comment turns and approval continuations that inherited a turn's identity.
@@ -49,13 +49,14 @@ module Collavre
       return yield unless dispatch?(context)
 
       result = :rejected
-      Comments::TopicMutation.call(context.dig("topic", "id"), context.dig("creative", "id")) do
+      topic_id = context.dig("topic", "id")
+      Comments::TopicMutation.call(topic_id, context.dig("creative", "id")) do
         creative = Creative.find_by(id: context.dig("creative", "id"))
         next unless creative
 
-        LoopState.with_lock(creative) do
-          next unless LoopState.running?(creative)
-          next unless admit!(creative, generation: generation, comment_id: context.dig("comment", "id"))
+        LoopState.with_lock(creative, topic: topic_id) do
+          next unless LoopState.running?(creative, topic: topic_id)
+          next unless admit!(creative, topic: topic_id, generation: generation, comment_id: context.dig("comment", "id"))
 
           result = yield
         end

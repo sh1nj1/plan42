@@ -17,8 +17,8 @@ module Collavre
       return unless task
 
       child_creative = task.creative
-      parent_creative = child_creative.trigger_loop_context
-      return unless child_creative.trigger_loop_enabled?
+      parent_creative = child_creative.trigger_loop_context(topic: loop_topic_id)
+      return unless child_creative.trigger_loop_enabled?(topic: loop_topic_id)
 
       # Loop state is stored on the child creative (each child has its own loop)
       loop_config = LoopState.read(child_creative, topic: task.topic_id)
@@ -75,6 +75,7 @@ module Collavre
       return if task.trigger_event_payload&.dig(KeepLoop::CONTINUED_KEY)
 
       @loop_task_id = task.id
+      @loop_topic_id = task.topic_id
       task
     end
 
@@ -215,7 +216,7 @@ module Collavre
 
     def post_continue_instruction(child_creative, topic, parent_creative, iteration, max)
       agent = continuation_agent(child_creative, topic)
-      return if !agent && !child_creative.keep_loop?
+      return if !agent && !child_creative.keep_loop?(topic: loop_topic_id)
 
       content = "#{"@#{agent.name}: " if agent}#{I18n.t(
         'collavre.trigger_loop.continue',
@@ -233,7 +234,7 @@ module Collavre
 
     def post_retry_instruction(child_creative, topic, parent_creative, iteration, max)
       agent = continuation_agent(child_creative, topic)
-      return if !agent && !child_creative.keep_loop?
+      return if !agent && !child_creative.keep_loop?(topic: loop_topic_id)
 
       content = "#{"@#{agent.name}: " if agent}#{I18n.t(
         'collavre.trigger_loop.retry',
@@ -308,7 +309,7 @@ module Collavre
       return decision_agent(ai_agents) if ai_agents.any?
 
       # Prefer task write agents before the independently authorized keep task agent.
-      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?
+      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?(topic: loop_topic_id)
       (child_creative.all_shared_users(:write).map(&:user) + [ task_agent ]).compact.uniq(&:id)
               .find { |agent| decision_capable?(agent, child_creative) }
     end

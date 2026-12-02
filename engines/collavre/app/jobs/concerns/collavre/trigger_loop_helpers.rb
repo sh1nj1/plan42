@@ -8,6 +8,11 @@ module Collavre
 
     private
 
+    # The topic whose loop this job evaluates (the task's topic).
+    def loop_topic_id
+      @loop_topic_id
+    end
+
     def decision_agent(agents, task_agent_id = nil)
       eligible = agents.compact.uniq(&:id)
       native = eligible.select { |agent| agent.supports?(:judge) }
@@ -22,7 +27,7 @@ module Collavre
 
     # Goal plus the context creatives of both parent and child the verifier may read.
     def collect_loop_instructions(child_creative, parent_creative, verifier)
-      parts = [ LoopState.goal(child_creative) ].compact
+      parts = [ LoopState.goal(child_creative, topic: loop_topic_id) ].compact
       contexts = (parent_creative.context_creatives.to_a + child_creative.context_creatives.to_a).uniq(&:id)
       contexts.each do |ctx|
         next unless Creatives::PermissionChecker.current_allowed?(ctx.id, verifier, :read)
@@ -89,7 +94,7 @@ module Collavre
     # Evaluate only the accepted task's reply, never another same-agent turn.
     def find_last_agent_comment(creative, topic, task)
       comment = creative.comments.find_by(task_id: task.id, topic_id: topic.id, user_id: task.agent_id)
-      if !comment && creative.keep_loop? && task.done?
+      if !comment && creative.keep_loop?(topic: loop_topic_id) && task.done?
         update_loop_data(creative, state: "awaiting_user", infra_retry_count: 0)
       end
       comment
@@ -98,8 +103,8 @@ module Collavre
     # Single method to update loop state — avoids multiple DB writes per Job execution.
     # Only the keys passed in `changes` are updated; others are preserved.
     def update_loop_data(child_creative, **changes)
-      LoopState.with_lock(child_creative) do
-        loop_data = LoopState.update!(child_creative, create: true) do |config|
+      LoopState.with_lock(child_creative, topic: loop_topic_id) do
+        loop_data = LoopState.update!(child_creative, topic: loop_topic_id, create: true) do |config|
           validate_loop_snapshot!(config, child_creative)
           apply_loop_changes(config, changes)
         end
@@ -109,7 +114,8 @@ module Collavre
 
     def validate_loop_snapshot!(loop_data, creative)
       if defined?(@loop_generation)
-        raise StaleLoopError unless KeepLoop.admit!(creative, generation: @loop_generation, comment_id: @loop_current_comment_id)
+        raise StaleLoopError unless KeepLoop.admit!(creative, topic: loop_topic_id, generation: @loop_generation,
+                                                              comment_id: @loop_current_comment_id)
       elsif defined?(@loop_start_comment_id) && loop_data["start_comment_id"] != @loop_start_comment_id
         raise StaleLoopError
       end
@@ -135,14 +141,14 @@ module Collavre
     def post_loop_instruction(creative, **attributes)
       Comments::TopicMutation.call(attributes.fetch(:topic_id), creative.id) do
         LoopState.with_lock(creative, topic: attributes.fetch(:topic_id)) do
-          validate_loop_snapshot!(LoopState.read(creative) || {}, creative)
-          goal = LoopState.goal(creative)
-          if creative.keep_loop? && goal.present?
+          validate_loop_snapshot!(LoopState.read(creative, topic: loop_topic_id) || {}, creative)
+          goal = LoopState.goal(creative, topic: loop_topic_id)
+          if creative.keep_loop?(topic: loop_topic_id) && goal.present?
             attributes[:content] = "#{attributes.fetch(:content)}\n\n#{I18n.t('collavre.comments.keep_command.goal_context', goal: goal)}"
           end
           comment = creative.comments.create!(**attributes, loop_continuation: true, skip_dispatch: true)
           agents = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
-            source: "comment_callback", require_enqueue_ack: creative.keep_loop?)
+            source: "comment_callback", require_enqueue_ack: creative.keep_loop?(topic: loop_topic_id))
           comment.send(:reconcile_loop_dispatch, agents)
         end
       end
@@ -155,18 +161,19 @@ module Collavre
     def restore_retryable_loop_turn(creative)
       return unless @loop_original_data
 
-      LoopState.with_lock(creative) do
-        config = LoopState.read(creative) || {}
+      LoopState.with_lock(creative, topic: loop_topic_id) do
+        config = LoopState.read(creative, topic: loop_topic_id) || {}
         validate_loop_snapshot!(config, creative)
-        LoopState.replace!(creative, @loop_original_data.merge("control_version" => config.fetch("control_version", 0) + 1))
+        LoopState.replace!(creative, @loop_original_data.merge("control_version" => config.fetch("control_version", 0) + 1),
+                           topic: loop_topic_id)
       end
     rescue StaleLoopError
       nil
     end
 
     def continuation_agent(creative, topic)
-      agent = creative.trigger_loop_agent
-      if creative.keep_loop_agent_unavailable?
+      agent = creative.trigger_loop_agent(topic: loop_topic_id)
+      if creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
         update_loop_data(creative, state: "awaiting_user")
         post_loop_notice(creative, topic, I18n.t("collavre.comments.keep_command.agent_not_authorized"))
         raise StaleLoopError

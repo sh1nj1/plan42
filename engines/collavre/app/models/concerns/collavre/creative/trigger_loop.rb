@@ -2,23 +2,42 @@
 
 module Collavre
   class Creative
+    # Loop helpers. Loops run per topic, so every per-loop question names the
+    # topic it is about.
     module TriggerLoop
-      def trigger_loop_control_target
+      extend ActiveSupport::Concern
+
+      included do
+        has_many :loop_runs, class_name: "Collavre::LoopRun", dependent: :delete_all
+      end
+
+      # The creative a loop control acts on: the origin when the origin runs
+      # a keep loop in +topic+ (any live loop when no topic is given).
+      def trigger_loop_control_target(topic: nil)
         origin = effective_origin(Set.new)
-        origin.keep_loop? ? origin : self
+        keep = topic ? origin.keep_loop?(topic: topic) : LoopState.primary(origin)&.dig("source") == "keep"
+        keep ? origin : self
       end
 
-      def trigger_loop_status
-        LoopState.read(trigger_loop_control_target)
+      # The loop shown for this creative: the one in +topic+, or the
+      # creative's most relevant live loop.
+      def trigger_loop_status(topic: nil)
+        target = trigger_loop_control_target(topic: topic)
+        topic ? LoopState.read(target, topic: topic) : LoopState.primary(target)
       end
 
-      def keep_loop?
-        LoopState.keep?(self)
+      # Last write to the loop #trigger_loop_status shows (for HTTP caching).
+      def trigger_loop_updated_at
+        LoopState.primary_updated_at(trigger_loop_control_target)
       end
 
-      def trigger_loop_agent
-        if keep_loop?
-          agent = Collavre.user_class.find_by(id: LoopState.agent_id(self))
+      def keep_loop?(topic:)
+        LoopState.keep?(self, topic: topic)
+      end
+
+      def trigger_loop_agent(topic:)
+        if keep_loop?(topic: topic)
+          agent = Collavre.user_class.find_by(id: LoopState.agent_id(self, topic: topic))
           return agent if agent&.supports?(:chat) && Creatives::PermissionChecker.current_allowed?(id, agent, :feedback)
           return nil
         end
@@ -26,12 +45,13 @@ module Collavre
         parent&.find_ai_agent(:write, capability: :chat)
       end
 
-      def keep_loop_agent_unavailable?
-        keep_loop? && LoopState.agent_id(self).present? && trigger_loop_agent.nil?
+      def keep_loop_agent_unavailable?(topic:)
+        keep_loop?(topic: topic) && LoopState.agent_id(self, topic: topic).present? && trigger_loop_agent(topic: topic).nil?
       end
 
+      # Whether +task+ is a turn of the loop in the task's topic.
       def trigger_loop_task?(task)
-        loop_data = LoopState.read(self) || {}
+        loop_data = LoopState.read(self, topic: task.topic_id) || {}
         return Collavre::KeepLoop.task?(self, task) if loop_data["source"] == "keep"
 
         if loop_data.key?("current_comment_id")
@@ -43,14 +63,14 @@ module Collavre
         !start_id || task.trigger_event_payload&.dig("comment", "id").to_i >= start_id
       end
 
-      def trigger_loop_enabled?
-        keep_loop? || parent&.drop_trigger_enabled?
+      def trigger_loop_enabled?(topic:)
+        keep_loop?(topic: topic) || parent&.drop_trigger_enabled?
       end
 
-      def trigger_loop_context
+      def trigger_loop_context(topic:)
         return parent if parent&.drop_trigger_enabled?
 
-        keep_loop? ? self : parent
+        keep_loop?(topic: topic) ? self : parent
       end
     end
   end

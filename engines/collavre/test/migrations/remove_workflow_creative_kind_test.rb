@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require Rails.root.join("engines/collavre/db/migrate/20261203000000_remove_workflow_creative_kind")
+require Rails.root.join("engines/collavre/db/migrate/20261203000002_remove_workflow_creative_kind")
 
 class RemoveWorkflowCreativeKindTest < ActiveSupport::TestCase
   setup do

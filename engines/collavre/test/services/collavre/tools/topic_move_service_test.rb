@@ -282,9 +282,7 @@ module Collavre
       end
 
       test "rejects a topic referenced by a trigger loop" do
-        @source.update!(data: {
-          "trigger" => { "loop" => { "state" => "awaiting_user", "trigger_topic_id" => @topic.id } }
-        })
+        seed_loop!(@source, { "state" => "awaiting_user", "trigger_topic_id" => @topic.id })
 
         error = assert_raises(Topics::TopicMove::TriggerLoopError) do
           TopicMoveService.new.call(topic_id: @topic.id, creative_id: @target.id)

@@ -1481,15 +1481,11 @@ module Collavre
           loop_topic = child.topics.create!(name: "Loop topic timing", user: @user)
           loop_topic.set_primary_agent!(ai_user)
 
-          child.update!(data: {
-            "trigger" => {
-              "loop" => {
+          seed_loop!(child, {
                 "state" => "running",
                 "cooldown_seconds" => 0,
                 "trigger_topic_id" => loop_topic.id
-              }
-            }
-          })
+              })
 
           task = Collavre::Task.create!(
             name: "Loop response",
@@ -1556,15 +1552,11 @@ module Collavre
           loop_topic = child.topics.create!(name: "Loop topic", user: @user)
           loop_topic.set_primary_agent!(ai_user)
 
-          child.update!(data: {
-            "trigger" => {
-              "loop" => {
+          seed_loop!(child, {
                 "state" => "running",
                 "cooldown_seconds" => 0,
                 "trigger_topic_id" => loop_topic.id
-              }
-            }
-          })
+              })
 
           task = Collavre::Task.create!(
             name: "Loop response",

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_03_000002) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -194,6 +194,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000000) do
     t.index ["topic_id"], name: "index_channels_on_topic_id"
     t.index ["type", "topic_id", "repo_full_name", "pr_number"], name: "index_channels_on_type_topic_repo_pr", unique: true
     t.index ["type"], name: "index_channels_on_type"
+  end
+
+  create_table "collavre_loop_runs", force: :cascade do |t|
+    t.integer "topic_id", null: false
+    t.integer "creative_id", null: false
+    t.string "source", null: false
+    t.bigint "rule_id"
+    t.bigint "agent_id"
+    t.string "state", null: false
+    t.integer "iteration", default: 0, null: false
+    t.integer "max", default: 10, null: false
+    t.integer "cooldown", default: 10, null: false
+    t.integer "generation"
+    t.bigint "current_comment_id"
+    t.text "goal"
+    t.json "config", default: {}, null: false
+    t.json "queued_dispatches"
+    t.json "recovery"
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_id"], name: "index_collavre_loop_runs_on_agent_id"
+    t.index ["creative_id"], name: "index_collavre_loop_runs_on_creative_id"
+    t.index ["rule_id"], name: "index_collavre_loop_runs_on_rule_id"
+    t.index ["source", "state"], name: "index_collavre_loop_runs_live_on_source_and_state", where: "archived_at IS NULL"
+    t.index ["topic_id"], name: "index_collavre_loop_runs_on_topic_id"
+    t.index ["topic_id"], name: "index_collavre_loop_runs_one_live_per_topic", unique: true, where: "archived_at IS NULL"
   end
 
   create_table "collavre_translation_translations", force: :cascade do |t|
@@ -1394,6 +1421,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000000) do
   add_foreign_key "calendar_events", "creatives"
   add_foreign_key "calendar_events", "users"
   add_foreign_key "channels", "topics"
+  add_foreign_key "collavre_loop_runs", "creatives", on_delete: :cascade
+  add_foreign_key "collavre_loop_runs", "topics", on_delete: :cascade
   add_foreign_key "comment_notification_deliveries", "workflow_executions"
   add_foreign_key "comment_reactions", "comments"
   add_foreign_key "comment_reactions", "users"

@@ -10,67 +10,78 @@ module Collavre
       @creative.update!(data: { "kind" => "project" })
     end
 
-    def with_loop(**options)
-      config = TriggerLoopConfig.build(@topic.id, **options)
-      @creative.update!(data: { "kind" => "project", "trigger" => { "loop" => config } })
-      config
+    def with_loop(topic: @topic, **options)
+      seed_loop!(@creative, TriggerLoopConfig.build(LoopState.topic_id(topic), **options), topic: topic)
     end
 
-    def stored
-      @creative.reload.data.dig("trigger", "loop")
+    def stored(topic = @topic)
+      LoopState.read(@creative, topic: topic)
     end
 
-    test "readers return nil without a creative, data or loop" do
-      assert_nil LoopState.read(nil)
-      assert_nil LoopState.from_data(nil)
-      assert_nil LoopState.read(@creative)
-      assert_nil LoopState.snapshot(@creative)
-      assert_nil LoopState.state(@creative)
-      refute LoopState.running?(@creative)
-      refute LoopState.active?(@creative)
-      refute LoopState.keep?(@creative)
-      assert_nil LoopState.current_comment_id(@creative)
-      assert_nil LoopState.agent_id(@creative)
-      assert_nil LoopState.goal(@creative)
-      assert_nil LoopState.sidecar(nil, LoopState::QUEUED_DISPATCHES)
+    def other_topic(name = "Other")
+      @creative.topics.create!(name: name, user: @creative.user)
     end
 
-    test "readers expose the stored config" do
+    test "readers return nil without a creative, topic or loop" do
+      with_loop(topic: other_topic)
+      assert_nil LoopState.read(nil, topic: @topic)
+      assert_nil LoopState.read(@creative, topic: nil)
+      assert_nil LoopState.fetch(nil, topic: @topic)
+      assert_nil LoopState.read(@creative, topic: @topic)
+      assert_nil LoopState.snapshot(@creative, topic: @topic)
+      assert_nil LoopState.state(@creative, topic: @topic)
+      refute LoopState.running?(@creative, topic: @topic)
+      refute LoopState.active?(@creative, topic: @topic)
+      refute LoopState.keep?(@creative, topic: @topic)
+      assert_nil LoopState.current_comment_id(@creative, topic: @topic)
+      assert_nil LoopState.agent_id(@creative, topic: @topic)
+      assert_nil LoopState.goal(@creative, topic: @topic)
+      assert_nil LoopState.updated_at(@creative, topic: @topic)
+      assert_nil LoopState.updated_at(nil, topic: @topic)
+      assert_nil LoopState.sidecar(nil, LoopState::QUEUED_DISPATCHES, topic: @topic)
+      assert_nil LoopState.sidecar(@creative, LoopState::QUEUED_DISPATCHES, topic: @topic)
+    end
+
+    test "readers expose the topic's stored config" do
       config = with_loop(source: "keep", current_comment_id: 7, agent_id: 3, goal: "Ship")
       assert_equal config, LoopState.read(@creative, topic: @topic)
-      assert_equal config, LoopState.fetch(@creative.id)
-      assert_equal config, LoopState.from_data(@creative.data)
-      snapshot = LoopState.snapshot(@creative)
+      assert_equal config, LoopState.read(@creative, topic: @topic.id)
+      assert_equal config, LoopState.fetch(@creative.id, topic: @topic)
+      snapshot = LoopState.snapshot(@creative, topic: @topic)
       assert_equal config, snapshot
-      refute_same LoopState.read(@creative), snapshot
-      assert_equal "running", LoopState.state(@creative)
-      assert LoopState.running?(@creative)
-      assert LoopState.active?(@creative)
-      assert LoopState.keep?(@creative)
-      assert_equal 7, LoopState.current_comment_id(@creative)
-      assert_equal 3, LoopState.agent_id(@creative)
-      assert_equal "Ship", LoopState.goal(@creative)
+      refute_same LoopState.read(@creative, topic: @topic), snapshot
+      assert_equal "running", LoopState.state(@creative, topic: @topic)
+      assert LoopState.running?(@creative, topic: @topic)
+      assert LoopState.active?(@creative, topic: @topic)
+      assert LoopState.keep?(@creative, topic: @topic)
+      assert_equal 7, LoopState.current_comment_id(@creative, topic: @topic)
+      assert_equal 3, LoopState.agent_id(@creative, topic: @topic)
+      assert_equal "Ship", LoopState.goal(@creative, topic: @topic)
+      assert_equal live_loop_run(@creative).updated_at, LoopState.updated_at(@creative, topic: @topic)
+    end
+
+    test "a loop belongs to its creative" do
+      with_loop
+      assert_nil LoopState.read(creatives(:root_parent), topic: @topic)
     end
 
     test "active covers running and pending verification only" do
       %w[running pending_verification].each do |state|
         with_loop(state: state)
-        assert LoopState.active?(@creative), state
+        assert LoopState.active?(@creative, topic: @topic), state
       end
       %w[paused awaiting_user completed max_reached stuck idle].each do |state|
         with_loop(state: state)
-        refute LoopState.active?(@creative), state
-        refute LoopState.running?(@creative), state
+        refute LoopState.active?(@creative, topic: @topic), state
+        refute LoopState.running?(@creative, topic: @topic), state
       end
     end
 
-    test "fetch reads committed state rather than the in-memory record" do
+    test "reads see committed state" do
       with_loop(state: "paused")
-      stale = Creative.find(@creative.id)
-      Creative.where(id: @creative.id).update_all(data: { "trigger" => { "loop" => { "state" => "running" } } })
-      assert_equal "paused", LoopState.state(stale)
-      assert_equal "running", LoopState.fetch(stale.id)["state"]
-      assert_nil LoopState.fetch(-1)
+      LoopRun.live.where(topic_id: @topic.id).update_all(config: { "state" => "running" })
+      assert_equal "running", LoopState.fetch(@creative.id, topic: @topic)["state"]
+      assert_nil LoopState.fetch(-1, topic: @topic)
     end
 
     test "keep turn generation identifies only the current keep turn" do
@@ -91,19 +102,45 @@ module Collavre
       assert_equal 0, LoopState.cooldown_seconds(config)
     end
 
-    test "bound to topic matches the loop's trigger topic" do
+    test "bound to topic matches topics with a live loop" do
       refute LoopState.bound_to_topic?(@topic)
       with_loop
       assert LoopState.bound_to_topic?(@topic)
-      other = @creative.topics.create!(name: "Other", user: @creative.user)
-      refute LoopState.bound_to_topic?(other)
+      refute LoopState.bound_to_topic?(other_topic)
+      LoopState.clear!(@creative, topic: @topic)
+      refute LoopState.bound_to_topic?(@topic)
     end
 
-    test "keep creatives selects keep loops in any state" do
+    test "each keep loop yields live keep loops in any state" do
       with_loop(source: "keep", state: "completed")
-      assert_includes LoopState.keep_creatives, @creative
-      with_loop
-      refute_includes LoopState.keep_creatives, @creative
+      other = other_topic
+      with_loop(topic: other)
+      archived = other_topic("Archived")
+      with_loop(topic: archived, source: "keep")
+      LoopState.clear!(@creative, topic: archived)
+
+      yielded = []
+      LoopState.each_keep_loop { |creative, topic_id| yielded << [ creative, topic_id ] }
+      assert_equal [ [ @creative, @topic.id ] ], yielded
+    end
+
+    test "primary prefers an active loop, then the most recent one" do
+      assert_nil LoopState.primary(nil)
+      assert_nil LoopState.primary(Creative.new)
+      assert_nil LoopState.primary(@creative)
+      assert_nil LoopState.primary_topic_id(@creative)
+
+      with_loop(state: "running")
+      other = other_topic
+      paused = with_loop(topic: other, state: "paused")
+      assert_equal @topic.id, LoopState.primary_topic_id(@creative)
+
+      LoopState.update!(@creative, topic: @topic) { |config| config["state"] = "completed" }
+      travel 1.minute do
+        LoopState.update!(@creative, topic: other) { |config| config["goal"] = "touched" }
+      end
+      assert_equal paused.merge("goal" => "touched"), LoopState.primary(@creative)
+      assert_equal other.id, LoopState.primary_topic_id(@creative)
     end
 
     test "with lock locks the creative row and returns the block value" do
@@ -118,47 +155,61 @@ module Collavre
       assert_equal 1, LoopState.build(@topic, source: "keep")["generation"]
     end
 
-    test "start keep allocates the next generation and preserves other data" do
-      @creative.update!(data: { "kind" => "project", "trigger" => {
-        "keep_generation" => 4, LoopState::QUEUED_DISPATCHES => { "x" => 1 }, LoopState::RECOVERY => { "y" => 1 }
-      } })
+    test "start keep supersedes the topic's loop under the next generation" do
+      with_loop(source: "keep", generation: 4)
+      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, { "x" => 1 }, topic: @topic)
+      previous = live_loop_run(@creative)
+
       config = LoopState.start_keep!(@creative, topic: @topic, start_comment_id: 9, current_comment_id: 9, "goal" => "Ship")
       assert_equal config, stored
       assert_equal 5, config["generation"]
       assert_equal "keep", config["source"]
       assert_equal "Ship", config["goal"]
       assert_equal 9, config["current_comment_id"]
-      trigger = @creative.data["trigger"]
-      assert_equal 5, trigger["keep_generation"]
-      refute trigger.key?(LoopState::QUEUED_DISPATCHES)
-      refute trigger.key?(LoopState::RECOVERY)
-      assert_equal "project", @creative.data["kind"]
+      assert_equal @topic.id, config["trigger_topic_id"]
+      assert previous.reload.archived_at
+      assert_nil LoopState.sidecar(@creative, LoopState::QUEUED_DISPATCHES, topic: @topic)
+      assert_equal({ "kind" => "project" }, @creative.reload.data)
     end
 
-    test "start keep works without existing data" do
-      @creative.data = nil
-      config = LoopState.start_keep!(@creative, topic: @topic.id)
-      assert_equal 1, config["generation"]
-      assert_equal @topic.id, stored["trigger_topic_id"]
+    test "keep generations never repeat within a topic" do
+      LoopState.start_keep!(@creative, topic: @topic)
+      LoopState.clear!(@creative, topic: @topic)
+      assert_equal 2, LoopState.start_keep!(@creative, topic: @topic.id)["generation"]
+      assert_equal 1, LoopState.start_keep!(@creative, topic: other_topic)["generation"]
     end
 
-    test "next generation exceeds both the counter and the live loop generation" do
-      data = { "trigger" => { "keep_generation" => 2, "loop" => { "generation" => 6 } } }
-      assert_equal 7, LoopState.next_generation!(data)
-      assert_equal 7, data.dig("trigger", "keep_generation")
-      assert_equal 1, LoopState.next_generation!({})
+    test "starting a loop needs a topic" do
+      assert_raises(ArgumentError) { LoopState.start_keep!(@creative, topic: nil) }
+      assert_raises(ArgumentError) { LoopState.start_drop_trigger!(@creative, topic: nil) }
+      assert_raises(ArgumentError) { LoopState.update!(@creative, topic: nil, create: true) { nil } }
     end
 
-    test "drop trigger starts a loop when none exists" do
-      @creative.data = nil
+    test "next generation exceeds the topic's generations and drops the run's sidecars" do
+      with_loop(source: "keep", generation: 6)
+      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, { "x" => 1 }, topic: @topic)
+      LoopState.write_sidecar!(@creative, LoopState::RECOVERY, { "y" => 1 }, topic: @topic)
+      LoopState.update!(@creative, topic: @topic) do |config, run|
+        assert_equal 7, LoopState.next_generation!(run)
+        config["generation"] = 7
+      end
+      assert_nil LoopState.sidecar(@creative, LoopState::QUEUED_DISPATCHES, topic: @topic)
+      assert_nil LoopState.sidecar(@creative, LoopState::RECOVERY, topic: @topic)
+
+      run = LoopRun.new(topic: other_topic, creative: @creative, config: { "generation" => 2 })
+      assert_equal 3, LoopState.next_generation!(run)
+    end
+
+    test "drop trigger starts a loop when the topic has none" do
       assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: @topic)
       assert_equal "running", stored["state"]
       assert_nil stored["source"]
+      assert_equal "drop_trigger", live_loop_run(@creative).source
     end
 
-    test "drop trigger treats an empty loop entry as absent" do
-      @creative.update!(data: { "trigger" => { "loop" => {} } })
-      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: nil)
+    test "drop trigger treats an empty loop config as absent" do
+      seed_loop!(@creative, {}, topic: @topic)
+      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: @topic)
       assert_equal "running", stored["state"]
     end
 
@@ -168,7 +219,7 @@ module Collavre
       assert_equal config, stored
     end
 
-    test "drop trigger preserves an active keep loop" do
+    test "drop trigger preserves an active keep loop in the same topic" do
       %w[running pending_verification].each do |state|
         config = with_loop(source: "keep", state: state)
         assert_equal :preserved_keep, LoopState.start_drop_trigger!(@creative, topic: @topic)
@@ -176,7 +227,7 @@ module Collavre
       end
     end
 
-    test "drop trigger replaces an inactive keep loop" do
+    test "drop trigger replaces an inactive keep loop in the same topic" do
       with_loop(source: "keep", state: "completed", goal: "Old")
       assert_equal :replaced_keep, LoopState.start_drop_trigger!(@creative, topic: @topic)
       assert_nil stored["goal"]
@@ -184,32 +235,71 @@ module Collavre
       assert_equal "running", stored["state"]
     end
 
-    test "update yields config and data then persists both" do
+    test "drop trigger and keep in different topics of one creative run independently" do
+      keep = with_loop(source: "keep", state: "running", goal: "Keep going")
+      drop_topic = other_topic("Drop Trigger")
+      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: drop_topic)
+      assert_equal keep, stored
+      assert_equal "running", stored(drop_topic)["state"]
+      assert_nil stored(drop_topic)["source"]
+
+      LoopState.await_user!(@creative, topic: drop_topic)
+      assert_equal "running", stored["state"]
+      LoopState.clear!(@creative, topic: @topic)
+      assert_equal "awaiting_user", stored(drop_topic)["state"]
+    end
+
+    test "two topics of one creative loop concurrently" do
+      second = other_topic
+      first_keep = LoopState.start_keep!(@creative, topic: @topic, current_comment_id: 1)
+      second_keep = LoopState.start_keep!(@creative, topic: second, current_comment_id: 2)
+      assert LoopState.running?(@creative, topic: @topic)
+      assert LoopState.running?(@creative, topic: second)
+
+      threads = [ [ @topic, "first" ], [ second, "second" ] ].map do |topic, goal|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            creative = Creative.find(@creative.id)
+            LoopState.with_lock(creative, topic: topic) do
+              LoopState.update!(creative, topic: topic) { |config| config["goal"] = goal }
+            end
+          end
+        end
+      end
+      threads.each(&:join)
+
+      assert_equal first_keep.merge("goal" => "first"), stored
+      assert_equal second_keep.merge("goal" => "second"), stored(second)
+      assert_equal 2, LoopRun.live.where(creative_id: @creative.id).count
+    end
+
+    test "a topic has at most one live loop" do
       with_loop
-      result = LoopState.update!(@creative, topic: @topic) do |config, data|
+      assert_raises(ActiveRecord::RecordNotUnique) do
+        LoopRun.create!(topic: @topic, creative: @creative, config: LoopState.build(@topic))
+      end
+    end
+
+    test "update yields config and run then persists the config" do
+      with_loop
+      result = LoopState.update!(@creative, topic: @topic) do |config, run|
+        assert_kind_of LoopRun, run
         config["state"] = "paused"
-        data["kind"] = "changed"
       end
       assert_equal "paused", result["state"]
       assert_equal "paused", stored["state"]
-      assert_equal "changed", @creative.data["kind"]
+      assert_equal "paused", live_loop_run(@creative).state
     end
 
     test "update without a loop is a no-op unless asked to create" do
       called = false
-      assert_nil LoopState.update!(@creative) { called = true }
+      assert_nil LoopState.update!(@creative, topic: @topic) { called = true }
       refute called
       assert_nil stored
 
-      result = LoopState.update!(@creative, create: true) { |config| config["state"] = "running" }
+      result = LoopState.update!(@creative, topic: @topic, create: true) { |config| config["state"] = "running" }
       assert_equal({ "state" => "running" }, result)
       assert_equal({ "state" => "running" }, stored)
-    end
-
-    test "update with create works without existing data" do
-      @creative.data = nil
-      LoopState.update!(@creative, create: true) { |config| config["state"] = "idle" }
-      assert_equal "idle", stored["state"]
     end
 
     test "replace swaps the whole config" do
@@ -224,67 +314,54 @@ module Collavre
       assert_equal "awaiting_user", stored["state"]
       assert_equal 1, stored["control_version"]
 
-      LoopState.update!(@creative) { |config| config["state"] = "running" }
-      LoopState.await_user!(@creative, bump_control: false)
+      LoopState.update!(@creative, topic: @topic) { |config| config["state"] = "running" }
+      LoopState.await_user!(@creative, topic: @topic, bump_control: false)
       assert_equal "awaiting_user", stored["state"]
       assert_equal 1, stored["control_version"]
     end
 
     test "await user without a loop does nothing" do
-      assert_nil LoopState.await_user!(@creative)
+      assert_nil LoopState.await_user!(@creative, topic: @topic)
       assert_nil stored
     end
 
-    test "clear removes only the loop" do
+    test "clear archives only the topic's loop" do
       with_loop
-      @creative.update!(data: @creative.data.deep_merge("trigger" => { "keep_generation" => 3 }))
+      other = other_topic
+      kept = with_loop(topic: other)
+      run = live_loop_run(@creative, topic: @topic)
       LoopState.clear!(@creative, topic: @topic)
       assert_nil stored
-      assert_equal 3, @creative.data.dig("trigger", "keep_generation")
-      assert_equal "project", @creative.data["kind"]
-    end
-
-    test "clear tolerates missing data" do
-      @creative.data = nil
-      LoopState.clear!(@creative)
-      assert_equal({}, @creative.reload.data)
+      assert run.reload.archived_at
+      assert_equal kept, stored(other)
+      assert_nil LoopState.clear!(@creative, topic: @topic)
     end
 
     test "write sidecar sets and removes entries beside the loop" do
       config = with_loop
-      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, { "comment_id" => 1 })
-      assert_equal({ "comment_id" => 1 }, LoopState.sidecar(@creative.reload, LoopState::QUEUED_DISPATCHES))
+      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, { "comment_id" => 1 }, topic: @topic)
+      assert_equal({ "comment_id" => 1 }, LoopState.sidecar(@creative, LoopState::QUEUED_DISPATCHES, topic: @topic))
       assert_equal config, stored
-      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, nil)
-      assert_nil LoopState.sidecar(@creative.reload, LoopState::QUEUED_DISPATCHES)
+      LoopState.write_sidecar!(@creative, LoopState::RECOVERY, { "since" => "now" }, topic: @topic)
+      assert_equal({ "since" => "now" }, LoopState.sidecar(@creative, LoopState::RECOVERY, topic: @topic))
+      LoopState.write_sidecar!(@creative, LoopState::QUEUED_DISPATCHES, nil, topic: @topic)
+      assert_nil LoopState.sidecar(@creative, LoopState::QUEUED_DISPATCHES, topic: @topic)
       assert_equal config, stored
     end
 
-    test "write sidecar works without existing data" do
-      @creative.data = nil
-      LoopState.write_sidecar!(@creative, LoopState::RECOVERY, { "since" => "now" })
-      assert_equal({ "since" => "now" }, LoopState.sidecar(@creative.reload, LoopState::RECOVERY))
+    test "write sidecar without a loop does nothing" do
+      assert_nil LoopState.write_sidecar!(@creative, LoopState::RECOVERY, { "since" => "now" }, topic: @topic)
+      with_loop
+      assert_raises(KeyError) { LoopState.sidecar(@creative, "unknown", topic: @topic) }
     end
 
-    test "stage writers change memory only until the caller saves" do
-      @creative.update!(data: { "kind" => "project" })
-      LoopState.stage_sidecar(@creative, LoopState::RECOVERY, nil)
-      refute @creative.changed?
-      LoopState.stage_sidecar(@creative, LoopState::RECOVERY, { "since" => "now" })
-      LoopState.stage(@creative, { "state" => "awaiting_user" }, topic: @topic)
-      assert_nil LoopState.fetch(@creative.id)
-      assert_equal "awaiting_user", LoopState.state(@creative)
-      @creative.save!
-      assert_equal "awaiting_user", stored["state"]
-      LoopState.stage_sidecar(@creative, LoopState::RECOVERY, nil)
-      @creative.save!
-      assert_nil LoopState.sidecar(@creative.reload, LoopState::RECOVERY)
-    end
-
-    test "stage creates the trigger entry when missing" do
-      @creative.update!(data: { "kind" => "project" })
-      LoopState.stage(@creative, { "state" => "idle" })
-      assert_equal "idle", LoopState.state(@creative)
+    test "destroying the topic ends its loop" do
+      other = other_topic
+      with_loop(topic: other, source: "keep")
+      kept = with_loop
+      other.destroy!
+      assert_equal 0, LoopRun.where(topic_id: other.id).count
+      assert_equal kept, stored
     end
 
     test "bump control version starts from zero" do

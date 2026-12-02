@@ -18,7 +18,7 @@ module Collavre
           assert_nil KeepCommand.new(comment: comment, user: @user).call
           comment.skip_dispatch = true
           comment.save!
-          config = @creative.reload.data.dig("trigger", "loop")
+          config = loop_config(@creative, topic: @topic)
           assert_equal cooldown, config["cooldown_seconds"]
           assert_equal max, config["max_iterations"]
           assert_equal "finish", config["goal"]
@@ -78,7 +78,7 @@ module Collavre
         context = SystemEvents::ContextBuilder.new(payload).build
         assert_includes payload[:comment][:content], "@#{other.name}: output"
         assert_equal [ agent ], Orchestration::Matcher.new(context).match
-        @creative.update!(data: {})
+        LoopState.clear!(@creative, topic: @topic)
         assert_equal [ agent, other ].map(&:id).sort,
                      Orchestration::Matcher.new(SystemEvents::ContextBuilder.new(comment.reload.dispatch_payload).build).match.map(&:id).sort
       end
@@ -119,7 +119,7 @@ module Collavre
         create = association.method(:create!)
         notice = lambda do |**attributes|
           assert_not locked
-          assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+          assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
           create.call(**attributes)
         end
         @creative.stub(:with_lock, lock) do
@@ -133,7 +133,7 @@ module Collavre
         comment = command("/keep finish")
         KeepCommand.new(comment: comment, user: @user).call
         SystemEvents::Dispatcher.stub(:dispatch, []) { comment.save! }
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
         assert_equal I18n.t("collavre.comments.keep_command.no_agent"), @creative.comments.order(:id).last.content
       end
 
@@ -145,8 +145,8 @@ module Collavre
           assert_same failure, assert_raises(RuntimeError) { comment.save! }
         end
         assert Comment.exists?(comment.id)
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-        assert_equal comment.id, @creative.data.dig("trigger", "loop", "current_comment_id")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
+        assert_equal comment.id, loop_config(@creative, topic: @topic)["current_comment_id"]
         assert_empty Task.where(creative_id: @creative.id)
         assert_nil KeepCommand.new(comment: command("/keep retry"), user: @user).call
       end
@@ -156,15 +156,15 @@ module Collavre
         KeepCommand.new(comment: comment, user: @user).call
         comment.skip_dispatch = true
         comment.save!
-        original = @creative.reload.data.dig("trigger", "loop")
+        original = loop_config(@creative, topic: @topic)
         [ { "state" => "paused" }, { "current_comment_id" => comment.id + 1 } ].each do |changes|
           config = original.merge(changes)
-          @creative.update!(data: { "trigger" => { "loop" => config } })
+          seed_loop!(@creative, config)
           comment.skip_dispatch = false
           SystemEvents::Dispatcher.stub(:dispatch, ->(*) { raise "dispatch failed" }) do
             assert_raises(RuntimeError) { comment.send(:dispatch_to_orchestration) }
           end
-          assert_equal config, @creative.reload.data.dig("trigger", "loop")
+          assert_equal config, loop_config(@creative, topic: @topic)
         end
       end
 
@@ -185,7 +185,7 @@ module Collavre
         comment = command("/keep @#{agent.name}: finish")
         assert_nil KeepCommand.new(comment: comment, user: @user).call
         comment.save!
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
         assert_empty Task.where(creative_id: @creative.id)
       end
 
@@ -198,7 +198,7 @@ module Collavre
           assert_raises(ActiveJob::EnqueueError) { comment.save! }
         end
         assert Comment.exists?(comment.id)
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
         assert_empty Task.where(creative_id: @creative.id)
       end
 
@@ -206,8 +206,8 @@ module Collavre
         comment = command("/keep finish")
         KeepCommand.new(comment: comment, user: @user).call
         SystemEvents::Dispatcher.stub(:dispatch, [ users(:ai_bot) ]) { comment.save! }
-        assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
-        assert_equal comment.id, @creative.data.dig("trigger", "loop", "current_comment_id")
+        assert_equal "running", loop_config(@creative, topic: @topic)["state"]
+        assert_equal comment.id, loop_config(@creative, topic: @topic)["current_comment_id"]
       end
 
       test "starts a standalone loop with default routing and limit" do
@@ -216,15 +216,15 @@ module Collavre
         comment.skip_dispatch = true
         comment.save!
 
-        loop_data = @creative.reload.data.dig("trigger", "loop")
+        loop_data = loop_config(@creative, topic: @topic)
         assert_equal "keep", loop_data["source"]
         assert_equal "running", loop_data["state"]
         assert_equal 10, loop_data["max_iterations"]
         assert_equal "finish the work", loop_data["goal"]
         assert_equal @topic.id, loop_data["trigger_topic_id"]
         assert_nil loop_data["agent_id"]
-        assert @creative.trigger_loop_enabled?
-        assert_equal @creative, @creative.trigger_loop_context
+        assert @creative.trigger_loop_enabled?(topic: @topic)
+        assert_equal @creative, @creative.trigger_loop_context(topic: @topic)
       end
 
       test "allows instructions without a goal and a custom limit" do
@@ -282,7 +282,7 @@ module Collavre
         KeepCommand.new(comment: comment, user: @user).call
         comment.content = ""
         assert_not comment.save
-        assert_nil @creative.reload.data&.dig("trigger", "loop")
+        assert_nil loop_config(@creative, topic: @topic)
       end
 
       test "requires write permission" do
@@ -331,13 +331,13 @@ module Collavre
             comment = command("/keep replacement")
             KeepCommand.new(comment: comment, user: @user).call
             existing = TriggerLoopConfig.build(@topic.id, source: source, state: state, goal: "original")
-            Creative.find(@creative.id).update!(data: { "trigger" => { "loop" => existing } })
+            seed_loop!(Creative.find(@creative.id), existing)
             comment.skip_dispatch = true
             assert_no_difference -> { @creative.comments.count } do
               assert_not comment.save
             end
             assert_includes comment.errors[:base], I18n.t("collavre.comments.keep_command.already_running")
-            assert_equal existing, @creative.reload.data.dig("trigger", "loop")
+            assert_equal existing, loop_config(@creative, topic: @topic)
           end
         end
       end
@@ -371,9 +371,9 @@ module Collavre
       end
 
       test "ambient keep replies dispatch only one synthetic continuation" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user"
-        ) } })
+        ))
         response = command("You can proceed")
         dispatched = []
         SystemEvents::Dispatcher.stub(:dispatch, lambda { |_event, payload, **_options|
@@ -386,8 +386,8 @@ module Collavre
         end
         resume = @creative.comments.order(:id).last
         assert_equal [ resume.id ], dispatched.map { |payload| payload.dig(:comment, :id) }
-        assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
-        assert_equal resume.id, @creative.data.dig("trigger", "loop", "current_comment_id")
+        assert_equal "running", loop_config(@creative, topic: @topic)["state"]
+        assert_equal resume.id, loop_config(@creative, topic: @topic)["current_comment_id"]
         refute_match(/@/, resume.content)
       end
 
@@ -406,8 +406,8 @@ module Collavre
         KeepCommand.new(comment: comment, user: @user).call
         comment.skip_dispatch = true
         comment.save!
-        old_task = Task.new(trigger_event_payload: { "comment" => { "id" => comment.id - 1 } })
-        current_task = Task.new(trigger_event_payload: comment.dispatch_payload.deep_stringify_keys)
+        old_task = Task.new(topic_id: @topic.id, trigger_event_payload: { "comment" => { "id" => comment.id - 1 } })
+        current_task = Task.new(topic_id: @topic.id, trigger_event_payload: comment.dispatch_payload.deep_stringify_keys)
         refute @creative.reload.trigger_loop_task?(old_task)
         assert @creative.trigger_loop_task?(current_task)
       end
@@ -432,25 +432,25 @@ module Collavre
         Comments::TopicMutation.stub(:call, false) do
           assert_not comment.save
         end
-        assert_nil @creative.reload.data&.dig("trigger", "loop")
+        assert_nil loop_config(@creative, topic: @topic)
       end
 
       test "human reply does not reroute a blocked keep with a missing agent" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user", agent_id: -1
-        ) } })
+        ))
         assert_no_difference -> { @creative.comments.count } do
           command("Proceed").send(:resume_trigger_loop_if_awaiting)
         end
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
       end
 
       test "blocked keep resumes with the explicitly selected agent" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user", agent_id: agent.id
-        ) } })
+        ))
         SystemEvents::Dispatcher.stub(:dispatch, [ agent ]) do
           command("Proceed").send(:resume_trigger_loop_if_awaiting)
         end
@@ -466,9 +466,9 @@ module Collavre
         other.save!
         CreativeShare.create!(creative: @creative, user: other, permission: :feedback)
         [ "Proceed", "Compare with @#{other.name}: output" ].each do |content|
-          @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@creative, TriggerLoopConfig.build(
             @topic.id, source: "keep", state: "awaiting_user", agent_id: agent.id
-          ) } })
+          ))
           dispatched = []
           dispatch = lambda do |_event, payload, **_options|
             dispatched << payload
@@ -484,8 +484,8 @@ module Collavre
           resume = @creative.comments.order(:id).last
           assert_equal resume.id, dispatched.first.dig(:comment, :id)
           assert_equal [ { id: agent.id } ], dispatched.first.dig(:chat, :mentioned_users)
-          assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
-          assert_equal resume.id, @creative.data.dig("trigger", "loop", "current_comment_id")
+          assert_equal "running", loop_config(@creative, topic: @topic)["state"]
+          assert_equal resume.id, loop_config(@creative, topic: @topic)["current_comment_id"]
           assert_equal content, response.reload.content
         end
       end
@@ -493,16 +493,16 @@ module Collavre
       test "private replies do not resume a blocked keep loop" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user", agent_id: agent.id
-        ) } })
-        previous = @creative.data.deep_dup
+        ))
+        previous = live_loop_run(@creative, topic: @topic).attributes
         SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Private reply must not dispatch" }) do
           assert_difference -> { @creative.comments.count }, 1 do
             command("Confidential input").tap { |comment| comment.private = true }.save!
           end
         end
-        assert_equal previous, @creative.reload.data
+        assert_equal previous, live_loop_run(@creative, topic: @topic).attributes
       end
 
       test "rejects unresolved and non AI leading selectors without starting a loop" do
@@ -520,24 +520,24 @@ module Collavre
       test "saving a blocked reply never dispatches to ambient agents when selection is unavailable" do
         agent = users(:ai_bot)
         [ -1, agent.id ].each do |agent_id|
-          @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@creative, TriggerLoopConfig.build(
             @topic.id, source: "keep", state: "awaiting_user", agent_id: agent_id
-          ) } })
+          ))
           response = command("Proceed")
           SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Unavailable keep must not dispatch" }) do
             assert_difference -> { @creative.comments.count }, 1 do
               response.save!
             end
           end
-          assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+          assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
         end
       end
 
       test "unavailable keep does not suppress replies in other topics" do
         other = @creative.topics.create!(name: "Other", user: @user)
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user", agent_id: -1
-        ) } })
+        ))
         dispatched = false
         SystemEvents::Dispatcher.stub(:dispatch, ->(*) { dispatched = true; [] }) do
           command("Other work").tap { |comment| comment.topic = other }.save!
@@ -569,16 +569,14 @@ module Collavre
       end
 
       test "pause after reply transition prevents resume dispatch" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user"
-        ) } })
+        ))
         response = command("Proceed")
         original = response.method(:post_loop_resume)
         pause = lambda do |*args|
           @creative.with_lock do
-            data = @creative.data.deep_dup
-            data["trigger"]["loop"]["state"] = "paused"
-            @creative.update!(data: data)
+            LoopState.update!(@creative, topic: @topic) { |config| config["state"] = "paused" }
           end
           original.call(*args)
         end
@@ -589,21 +587,18 @@ module Collavre
             end
           end
         end
-        assert_equal "paused", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "paused", loop_config(@creative, topic: @topic)["state"]
       end
 
       test "reply resume rejects changed control version even after running is restored" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user"
-        ) } })
+        ))
         response = command("Proceed")
         original = response.method(:post_loop_resume)
         change_version = lambda do |*args|
           @creative.with_lock do
-            data = @creative.data.deep_dup
-            config = data["trigger"]["loop"]
-            config["control_version"] = config.fetch("control_version", 0) + 1
-            @creative.update!(data: data)
+            LoopState.update!(@creative, topic: @topic) { |config| LoopState.bump_control_version(config) }
           end
           original.call(*args)
         end
@@ -614,15 +609,15 @@ module Collavre
             end
           end
         end
-        assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "running", loop_config(@creative, topic: @topic)["state"]
       end
 
       test "agent permission loss between reply transition and dispatch restores awaiting user" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user", agent_id: agent.id
-        ) } })
+        ))
         response = command("Proceed")
         original = response.method(:post_loop_resume)
         revoke = lambda do |*args|
@@ -637,43 +632,41 @@ module Collavre
             end
           end
         end
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
       end
 
       test "blocked reply routing reads persisted state in both directions" do
         agent = users(:ai_bot)
         %w[running awaiting_user].each do |cached_state|
-          @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@creative, TriggerLoopConfig.build(
             @topic.id, source: "keep", state: cached_state, agent_id: agent.id
-          ) } })
+          ))
           response = command("Proceed")
           persisted_state = cached_state == "running" ? "awaiting_user" : "running"
-          data = @creative.data.deep_merge("trigger" => { "loop" => { "state" => persisted_state } })
-          Creative.where(id: @creative.id).update_all(data: data)
+          LoopState.update!(Creative.find(@creative.id), topic: @topic) { |config| config["state"] = persisted_state }
           assert_equal persisted_state == "awaiting_user", !!response.send(:blocked_keep_reply?)
         end
       end
 
       test "ordinary dispatched reply cannot also resume a newly blocked ambient keep" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "running"
-        ) } })
+        ))
         response = command("Proceed")
         refute response.send(:blocked_keep_reply?)
-        data = @creative.data.deep_merge("trigger" => { "loop" => { "state" => "awaiting_user" } })
-        Creative.where(id: @creative.id).update_all(data: data)
+        LoopState.update!(Creative.find(@creative.id), topic: @topic) { |config| config["state"] = "awaiting_user" }
         SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Already routed reply must not resume" }) do
           assert_no_difference -> { @creative.comments.count } do
             response.send(:resume_trigger_loop_if_awaiting)
           end
         end
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
       end
 
       test "reply resume explicitly dispatches while guarded instead of after commit" do
-        @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@creative, TriggerLoopConfig.build(
           @topic.id, source: "keep", state: "awaiting_user"
-        ) } })
+        ))
         response = command("Proceed")
         dispatched = []
         guard_depth = 0
@@ -712,8 +705,8 @@ module Collavre
         comment.save!
         @creative.update!(data: @creative.data.deep_merge("trigger" => { "custom" => "preserved" }))
         comment.destroy!
-        assert_nil @creative.reload.data.dig("trigger", "loop")
-        assert_equal "preserved", @creative.data.dig("trigger", "custom")
+        assert_nil loop_config(@creative, topic: @topic)
+        assert_equal "preserved", @creative.reload.data.dig("trigger", "custom")
         replacement = command("/keep new goal")
         assert_nil KeepCommand.new(comment: replacement, user: @user).call
       end
@@ -729,9 +722,9 @@ module Collavre
           task = Task.create!(name: "Keep turn", status: status, agent: users(:ai_bot), creative: @creative,
                               topic_id: @topic.id, trigger_event_payload: { "comment" => { "id" => continuation.id } })
           initial.destroy!
-          assert_equal continuation.id, @creative.reload.data.dig("trigger", "loop", "current_comment_id")
+          assert_equal continuation.id, loop_config(@creative, topic: @topic)["current_comment_id"]
           continuation.destroy!
-          assert_nil @creative.reload.data.dig("trigger", "loop")
+          assert_nil loop_config(@creative, topic: @topic)
           continuation.send(:cancel_pending_tasks)
           assert task.reload.cancelled?
         end
@@ -743,14 +736,14 @@ module Collavre
         comment.save!
         [ { "source" => "keep", "current_comment_id" => comment.id + 1 },
           { "current_comment_id" => comment.id } ].each do |config|
-          @creative.update!(data: { "trigger" => { "loop" => config } })
+          seed_loop!(@creative, config, topic: @topic)
           Comment.transaction(requires_new: true) do
             comment.destroy!
-            assert_equal config, @creative.reload.data.dig("trigger", "loop")
+            assert_equal config, loop_config(@creative, topic: @topic)
             raise ActiveRecord::Rollback
           end
           comment = Comment.find(comment.id)
-          assert_equal config, @creative.reload.data.dig("trigger", "loop")
+          assert_equal config, loop_config(@creative, topic: @topic)
         end
       end
 

@@ -8,7 +8,7 @@ module Collavre
     RECOVERY_KEY = LoopState::RECOVERY
 
     def perform
-      LoopState.keep_creatives.find_each { |creative| reconcile(creative) }
+      LoopState.each_keep_loop { |creative, topic_id| reconcile(creative, topic_id) }
     end
 
     private
@@ -18,38 +18,34 @@ module Collavre
       seconds.positive? ? seconds.seconds : 15.minutes
     end
 
-    def reconcile(creative)
-      snapshot = LoopState.snapshot(creative)
-      return unless %w[running pending_verification].include?(snapshot["state"])
+    def reconcile(creative, topic_id)
+      snapshot = LoopState.snapshot(creative, topic: topic_id)
+      return unless %w[running pending_verification].include?(snapshot&.dig("state"))
 
-      Comments::TopicMutation.call(snapshot["trigger_topic_id"], creative.id) do
-        LoopState.with_lock(creative, topic: snapshot["trigger_topic_id"]) do
-          next unless LoopState.read(creative) == snapshot
+      Comments::TopicMutation.call(topic_id, creative.id) do
+        LoopState.with_lock(creative, topic: topic_id) do
+          next unless LoopState.read(creative, topic: topic_id) == snapshot
 
-          reconcile_locked(creative, snapshot)
+          reconcile_locked(creative, topic_id, snapshot)
         end
       end
     rescue StandardError, NotImplementedError => error
-      Rails.logger.error("[KeepLoopReconcileJob] creative=#{creative.id}: #{error.class}: #{error.message}")
+      Rails.logger.error("[KeepLoopReconcileJob] creative=#{creative.id} topic=#{topic_id}: #{error.class}: #{error.message}")
     end
 
-    def reconcile_locked(creative, snapshot)
-      ownership = Orchestration::KeepLoopOwnership.new(creative, grace: grace)
+    def reconcile_locked(creative, topic_id, snapshot)
+      ownership = Orchestration::KeepLoopOwnership.new(creative, topic: topic_id, grace: grace)
       activity_at = ownership.activity_at
-      if ownership.live?
-        LoopState.stage_sidecar(creative, RECOVERY_KEY, nil)
-      else
-        marker = LoopState.sidecar(creative, RECOVERY_KEY)
-        marker = { "snapshot" => snapshot, "since" => activity_at.iso8601(6) } unless marker&.dig("snapshot") == snapshot
-        LoopState.stage_sidecar(creative, RECOVERY_KEY, marker)
-        if Time.iso8601(marker.fetch("since")) <= grace.ago
-          snapshot["state"] = "awaiting_user"
-          LoopState.bump_control_version(snapshot)
-          LoopState.stage(creative, snapshot)
-          LoopState.stage_sidecar(creative, RECOVERY_KEY, nil)
-        end
+      return LoopState.write_sidecar!(creative, RECOVERY_KEY, nil, topic: topic_id) if ownership.live?
+
+      marker = LoopState.sidecar(creative, RECOVERY_KEY, topic: topic_id)
+      marker = { "snapshot" => snapshot, "since" => activity_at.iso8601(6) } unless marker&.dig("snapshot") == snapshot
+      if Time.iso8601(marker.fetch("since")) > grace.ago
+        return LoopState.write_sidecar!(creative, RECOVERY_KEY, marker, topic: topic_id)
       end
-      creative.save! if creative.changed?
+
+      LoopState.await_user!(creative, topic: topic_id)
+      LoopState.write_sidecar!(creative, RECOVERY_KEY, nil, topic: topic_id)
     end
   end
 end
