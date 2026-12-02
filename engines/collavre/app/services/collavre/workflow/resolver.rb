@@ -19,26 +19,17 @@ module Collavre
       MAX_NODES = 2_000
       RULE_KIND = "workflow_rule"
       MAX_DEPTH = 256
-      # Fixed-width "sequence, id" segment; paths sort in DFS pre-order.
-      # Sequences are offset so negative values keep their order.
-      SEQUENCE_OFFSET = 100_000_000_000
-      SORT_KEY = <<~SQL.squish
-        substr('0000000000000' || CAST(COALESCE(c.sequence, 0) + #{SEQUENCE_OFFSET} AS TEXT),
-               length(CAST(COALESCE(c.sequence, 0) + #{SEQUENCE_OFFSET} AS TEXT)) + 1) ||
-        substr('0000000000000' || CAST(c.id AS TEXT), length(CAST(c.id AS TEXT)) + 1)
-      SQL
-      # Follows current parent pointers (not closure rows), skips archived
-      # nodes with their subtrees and never descends below a rule.
-      SUBTREE_SQL = <<~SQL.squish
-        WITH RECURSIVE walk (id, kind, depth, path) AS (
-          SELECT c.id, c.data ->> 'kind', 1, #{SORT_KEY}
-          FROM creatives c WHERE c.parent_id = :start AND c.archived_at IS NULL
-          UNION ALL
-          SELECT c.id, c.data ->> 'kind', walk.depth + 1, walk.path || #{SORT_KEY}
-          FROM creatives c INNER JOIN walk ON c.parent_id = walk.id
-          WHERE c.archived_at IS NULL AND COALESCE(walk.kind, '') <> :rule AND walk.depth < :max_depth
-        )
-        SELECT id, depth, kind FROM walk ORDER BY path LIMIT :limit
+      # Children of one tree level, already ordered as they appear in DFS
+      # pre-order: by the parent's pre-order position, then sequence and id.
+      # The LIMIT bounds each level, so the database never expands more than
+      # the node budget per level regardless of subtree size.
+      LEVEL_SQL = <<~SQL.squish
+        WITH frontier (pid, pos) AS (VALUES %<values>s)
+        SELECT c.id, c.parent_id, c.data ->> 'kind' FROM creatives c
+        INNER JOIN frontier ON frontier.pid = c.parent_id
+        WHERE c.archived_at IS NULL
+        ORDER BY frontier.pos, COALESCE(c.sequence, 0), c.id
+        LIMIT :limit
       SQL
 
       def initialize(context)
@@ -127,34 +118,73 @@ module Collavre
         @rule_ids << start.id
       end
 
-      # One query per start point returns the subtree already in DFS pre-order,
-      # so the node cap truncates the end of the priority order, never the
-      # middle. Rows come in DFS order with their depth, so a node reached
-      # earlier is skipped together with the following deeper rows (its subtree).
+      # Walks the start point's subtree one level at a time. After each level
+      # the known tree is put in DFS pre-order and cut at the remaining budget;
+      # only kept non-rule nodes of the newest level are expanded. Each query
+      # reads at most the budget, and the walk stops once the first budget
+      # nodes of the pre-order are settled, so the cap truncates the end of the
+      # priority order without expanding the rest of the subtree. Nodes reached
+      # earlier (another start point or a cycle) are skipped with their subtree.
       def walk_subtree(start)
         @visited << start.id
         @budget -= 1
-        skip_below = nil
-        subtree_rows(start.id).each do |id, depth, kind|
-          next if skip_below && depth > skip_below
-
-          skip_below = nil
-          next skip_below = depth if @visited.include?(id)
-          return warn_truncated if @budget.zero?
-
+        subtree_nodes(start.id).each do |id, kind|
           @visited << id
           @budget -= 1
           @rule_ids << id if kind == RULE_KIND
         end
+        warn_truncated if @level_truncated
+      end
+
+      def subtree_nodes(start_id)
+        @children = Hash.new { |hash, key| hash[key] = [] }
+        @kinds = {}
+        @level_truncated = false
+        order = []
+        frontier = [ start_id ]
+        (1..MAX_DEPTH).each do |level|
+          load_level(frontier)
+          order, frontier = preorder(start_id, level)
+          break if frontier.empty?
+        end
+        order
       end
 
       # Skipped rows lie under already visited nodes, so the visited count
       # bounds how many extra rows are needed beyond the budget.
-      def subtree_rows(start_id)
-        Creative.connection.select_rows(
-          Creative.sanitize_sql([ SUBTREE_SQL, { start: start_id, rule: RULE_KIND, max_depth: MAX_DEPTH,
-                                                 limit: @budget + @visited.size } ])
-        ).map { |id, depth, kind| [ id.to_i, depth.to_i, kind ] }
+      def load_level(frontier)
+        limit = @budget + @visited.size
+        values = frontier.each_with_index.map { |id, pos| "(#{Integer(id)}, #{pos})" }.join(", ")
+        rows = Creative.connection.select_rows(
+          Creative.sanitize_sql([ format(LEVEL_SQL, values: values), { limit: limit } ])
+        )
+        rows.each do |id, parent_id, kind|
+          @children[parent_id.to_i] << id.to_i
+          @kinds[id.to_i] = kind
+        end
+      end
+
+      # Pre-order of the known tree cut at the budget, plus the kept non-rule
+      # nodes at +level+, which form the next frontier (in pre-order).
+      def preorder(start_id, level)
+        @order = []
+        @frontier = []
+        @seen = Set.new
+        collect(start_id, 0, level)
+        [ @order, @frontier ]
+      end
+
+      def collect(parent_id, depth, level)
+        @children.fetch(parent_id, []).each do |id|
+          next if @seen.include?(id) || @visited.include?(id)
+          return @level_truncated = true if @order.length >= @budget
+
+          @seen << id
+          @order << [ id, @kinds[id] ]
+          next if @kinds[id] == RULE_KIND
+
+          depth + 1 == level ? @frontier << id : collect(id, depth + 1, level)
+        end
       end
 
       def warn_truncated
