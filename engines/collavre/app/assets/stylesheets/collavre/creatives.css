@@ -2074,3 +2074,27 @@ creative-tree-row.is-being-edited .creative-tree {
     display: flex;
     align-items: flex-start;
 }
+
+/* Automation indicators (tree view only; document view renders none). */
+.creative-automation {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1, 4px);
+    margin-left: var(--space-1, 4px);
+    font-size: 0.8em;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.creative-automation-badge,
+.creative-loop-indicator {
+    padding: 0 6px;
+    border: 1px solid var(--color-border, currentcolor);
+    border-radius: var(--radius-round, 999px);
+}
+
+.creative-loop-indicator[data-state="running"],
+.creative-loop-indicator[data-state="pending_verification"] {
+    color: var(--color-active);
+}

@@ -12,5 +12,15 @@ module Collavre
     rescue JSON::ParserError, TypeError
       nil
     end
+
+    # Client labels for the tree's ⚡ badge / loop indicator and the chat run
+    # chip (see creative_tree_row_automation.js, loop_run_chip_controller.js).
+    def automation_labels
+      {
+        badge: t("collavre.automation.badge_title"),
+        states: t("collavre.automation.loop_states"),
+        **t("collavre.automation.run_chip")
+      }.to_json
+    end
   end
 end

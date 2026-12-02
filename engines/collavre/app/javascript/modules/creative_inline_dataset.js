@@ -1,4 +1,5 @@
 import { setRowDatasetValue } from './creative_row_editor_helpers'
+import { applyRowAutomation } from '../components/creative_tree_row_automation'
 
 const FIELDS = {
   origin_id: 'originId', content_type: 'contentType', markdown_source: 'markdownSource',
@@ -11,6 +12,8 @@ export function applyInlineDataset(row, data) {
   for (const [key, datasetKey] of Object.entries(FIELDS)) {
     if (Object.prototype.hasOwnProperty.call(data, key)) setRowDatasetValue(row, datasetKey, data[key] ?? '')
   }
+  // The row's ⚡ badge and loop indicator (see creative_tree_row_automation.js).
+  applyRowAutomation(row, data)
 }
 
 export function copyEditorIcons(row, source) {

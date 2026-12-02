@@ -1,0 +1,130 @@
+import { Controller } from "@hotwired/stimulus"
+import csrfFetch from "../../lib/api/csrf_fetch"
+import { applyRowAutomation, automationLabels, loopIcon, loopStateLabel } from "../../components/creative_tree_row_automation"
+
+// Run chip of the chat header: the selected topic's live loop (`🔄 3/10 ·
+// @agent`) with pause / resume / restart / stop. It reads the loop from
+// /creatives/:id/loop_run and controls it through the run creative's
+// trigger_action, and refreshes whenever the creative is re-broadcast (every
+// loop write re-broadcasts its creative, see LoopRun).
+export default class extends Controller {
+    static targets = ["chip", "status", "detail", "action"]
+
+    connect() {
+        this.topicId = null
+        this.loop = null
+        this.requestId = 0
+        this.onTopicChange = (event) => this.topicChanged(event.detail || {})
+        this.onClosed = () => this.reset()
+        this.onCreativeUpdated = (event) => this.creativeUpdated(event.detail || {})
+        this.element.addEventListener("comments--topics:change", this.onTopicChange)
+        this.element.addEventListener("comments-popup:closed", this.onClosed)
+        document.addEventListener("creative:updated", this.onCreativeUpdated)
+    }
+
+    disconnect() {
+        this.element.removeEventListener("comments--topics:change", this.onTopicChange)
+        this.element.removeEventListener("comments-popup:closed", this.onClosed)
+        document.removeEventListener("creative:updated", this.onCreativeUpdated)
+    }
+
+    get creativeId() {
+        return this.element.dataset.creativeId || null
+    }
+
+    get labels() {
+        return this.hasChipTarget ? automationLabels(this.chipTarget) : {}
+    }
+
+    // Main is the topic of the "all messages" view: comments posted there,
+    // /keep included, land in Main.
+    topicChanged({ topicId, mainTopicId }) {
+        this.topicId = topicId || mainTopicId || null
+        this.refresh()
+    }
+
+    creativeUpdated({ creativeId, originId }) {
+        if (!this.topicId) return
+        const watched = [this.creativeId, this.loop?.creative_id].filter(Boolean).map(String)
+        if ([creativeId, originId].some((id) => id != null && watched.includes(String(id)))) this.refresh()
+    }
+
+    reset() {
+        this.topicId = null
+        this.loop = null
+        this.requestId += 1
+        this.render()
+    }
+
+    async refresh() {
+        const creativeId = this.creativeId
+        const topicId = this.topicId
+        const requestId = ++this.requestId
+        if (!creativeId || !topicId) return this.show(null)
+
+        try {
+            const response = await fetch(`/creatives/${creativeId}/loop_run?topic_id=${encodeURIComponent(topicId)}`, {
+                cache: "no-store",
+                headers: { Accept: "application/json" }
+            })
+            const json = response.ok ? await response.json() : {}
+            if (requestId !== this.requestId) return
+            this.show(json.loop || null)
+            if (response.ok) this.syncRows(creativeId, json.automation ?? null)
+        } catch (error) {
+            console.error("Failed to load loop run", error)
+        }
+    }
+
+    // The requester's own rows miss the broadcast of a change they made.
+    syncRows(creativeId, automation) {
+        document.querySelectorAll(`creative-tree-row[creative-id="${creativeId}"]`)
+            .forEach((row) => applyRowAutomation(row, { automation }))
+    }
+
+    show(loop) {
+        this.loop = loop
+        this.render()
+    }
+
+    async control(event) {
+        const action = event.currentTarget.dataset.loopAction
+        const loop = this.loop
+        if (!loop || !action) return
+        if (action === "stop" && !window.confirm(this.labels.stop_confirm || "Stop this loop?")) return
+
+        try {
+            const response = await csrfFetch(`/creatives/${loop.creative_id}/trigger_action`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify({ action_name: action, topic_id: loop.topic_id })
+            })
+            if (!response.ok) {
+                const json = await response.json().catch(() => ({}))
+                window.alert(json.error || this.labels.control_failed || "Could not update the loop.")
+            }
+        } catch (error) {
+            console.error(`Failed to ${action} loop`, error)
+        }
+        await this.refresh()
+    }
+
+    render() {
+        if (!this.hasChipTarget) return
+        const loop = this.loop
+        this.chipTarget.hidden = !loop
+        if (!loop) return
+
+        const labels = this.labels
+        const agent = loop.agent_name ? ` · @${loop.agent_name}` : ""
+        this.chipTarget.dataset.state = loop.state
+        this.statusTarget.textContent = `${loopIcon(loop.state)} ${loop.iteration}/${loop.max}${agent}`
+        this.statusTarget.title = loopStateLabel(labels, loop.state)
+        this.detailTarget.textContent = [loop.creative_title, loop.rule_title && `⚡ ${loop.rule_title}`]
+            .filter(Boolean).join(" · ")
+        const actions = loop.actions || []
+        this.actionTargets.forEach((button) => {
+            button.hidden = !actions.includes(button.dataset.loopAction)
+        })
+    }
+}
