@@ -26,7 +26,7 @@ module Collavre
           creative = Creative.find_by(id: context.dig("creative", "id"))
           next unless creative
 
-          creative.with_lock do
+          LoopState.with_lock(creative, topic: context.dig("topic", "id")) do
             # This job no longer needs its queued reservation to hold the turn.
             KeepQueuedDispatches.release!(context, agent)
             creative.reload
@@ -40,7 +40,7 @@ module Collavre
       end
 
       def current?(creative, generation, comment_id)
-        creative.data&.dig("trigger", "loop", "state") == "running" &&
+        LoopState.running?(creative) &&
           KeepLoop.admit!(creative, generation: generation, comment_id: comment_id)
       end
 
@@ -55,14 +55,11 @@ module Collavre
         return unless current?(creative, context.dig("comment", "keep_loop_generation"), comment_id)
         return if owned?(creative, comment_id)
 
-        config = creative.data.dig("trigger", "loop")
-        config["state"] = "awaiting_user"
-        config["control_version"] = config.fetch("control_version", 0) + 1
-        creative.update!(data: creative.data)
+        LoopState.await_user!(creative, topic: context.dig("topic", "id"))
       end
 
       def owned?(creative, comment_id)
-        config = creative.data.dig("trigger", "loop")
+        config = LoopState.read(creative)
         Task.where(creative_id: creative.id, topic_id: config["trigger_topic_id"], trigger_event_name: KeepLoop::TURN_EVENTS).any? do |task|
           task.creative = creative
           next false unless KeepLoop.turn?(task)

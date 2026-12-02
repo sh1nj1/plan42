@@ -18,8 +18,8 @@ module Collavre
         return unless creative
 
         target = creative
-        target.with_lock do
-          config = target.data&.dig("trigger", "loop")
+        LoopState.with_lock(target, topic: topic_id) do
+          config = LoopState.read(target, topic: topic_id)
           next unless target.keep_loop? && config["state"] == "running"
           next unless config["trigger_topic_id"] == topic_id && terminated_keep_turn?(target)
           next if surviving_keep_turn?(target)
@@ -27,9 +27,7 @@ module Collavre
           next if Orchestration::DeliveryRecord.pending_restoration?(self.class.find(id), comment_id: config["current_comment_id"])
           next if Orchestration::KeepQueuedDispatches.pending?(target, config["current_comment_id"])
 
-          config["state"] = "awaiting_user"
-          config["control_version"] = config.fetch("control_version", 0) + 1
-          target.update!(data: target.data)
+          LoopState.await_user!(target, topic: topic_id)
         end
       end
 
@@ -44,7 +42,7 @@ module Collavre
             .where(status: ACTIVE_STATUSES + Orchestration::DeliveryRecord::RESTORABLE_STATUSES).where.not(id: id).any? do |task|
           task.creative = target
           KeepLoop.turn?(task) && target.trigger_loop_task?(task) && (task.active? || task.send(:owned_loop_check?) ||
-            Orchestration::DeliveryRecord.pending_restoration?(task, comment_id: target.data.dig("trigger", "loop", "current_comment_id")))
+            Orchestration::DeliveryRecord.pending_restoration?(task, comment_id: LoopState.current_comment_id(target, topic: topic_id)))
         end
       end
 
@@ -79,7 +77,7 @@ module Collavre
 
         # Only trigger loop check for tasks in the loop's trigger topic
         # to avoid cross-topic contamination from unrelated AI conversations
-        loop_config = creative.data&.dig("trigger", "loop")
+        loop_config = LoopState.read(creative, topic: topic_id)
         return false unless loop_config && loop_config["state"] == "running"
 
         trigger_topic_id = loop_config["trigger_topic_id"]
@@ -92,8 +90,8 @@ module Collavre
       end
 
       def check_trigger_loop_completion
-        snapshot = creative.data&.dig("trigger", "loop")&.deep_dup
-        cooldown = (snapshot&.dig("cooldown_seconds") || 10).to_i
+        snapshot = LoopState.snapshot(creative, topic: topic_id)
+        cooldown = LoopState.cooldown_seconds(snapshot)
         queue = cooldown.positive? ? TriggerLoopCheckJob.set(wait: cooldown.seconds) : TriggerLoopCheckJob
         job = queue.perform_later(id)
         raise ActiveJob::EnqueueError if snapshot&.dig("source") == "keep" && !job
@@ -109,15 +107,13 @@ module Collavre
       # possibly stale in-memory creative snapshot.
       def recover_loop_check_enqueue
         Comments::TopicMutation.call(topic_id, creative_id) do
-          creative.with_lock do
-            config = creative.data&.dig("trigger", "loop")
+          LoopState.with_lock(creative, topic: topic_id) do
+            config = LoopState.read(creative, topic: topic_id)
             next unless creative.keep_loop? && config["state"] == "running" && creative.trigger_loop_task?(self.class.find(id))
             record_loop_check_publication(failed: true)
             next if surviving_keep_turn?(creative) || Orchestration::KeepQueuedDispatches.pending?(creative, config["current_comment_id"])
 
-            config["state"] = "awaiting_user"
-            config["control_version"] = config.fetch("control_version", 0) + 1
-            creative.update!(data: creative.data)
+            LoopState.await_user!(creative, topic: topic_id)
           end
         end
       end

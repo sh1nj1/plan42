@@ -5,11 +5,10 @@ module Collavre
   # admission and callbacks lost to a process exit. It never spends an iteration.
   class KeepLoopReconcileJob < ApplicationJob
     queue_as :default
-    RECOVERY_KEY = "keep_loop_recovery"
+    RECOVERY_KEY = LoopState::RECOVERY
 
     def perform
-      Creative.where("data -> 'trigger' -> 'loop' ->> 'source' = ?", "keep")
-        .find_each { |creative| reconcile(creative) }
+      LoopState.keep_creatives.find_each { |creative| reconcile(creative) }
     end
 
     private
@@ -20,12 +19,12 @@ module Collavre
     end
 
     def reconcile(creative)
-      snapshot = creative.data.dig("trigger", "loop").deep_dup
+      snapshot = LoopState.snapshot(creative)
       return unless %w[running pending_verification].include?(snapshot["state"])
 
       Comments::TopicMutation.call(snapshot["trigger_topic_id"], creative.id) do
-        creative.with_lock do
-          next unless creative.data.dig("trigger", "loop") == snapshot
+        LoopState.with_lock(creative, topic: snapshot["trigger_topic_id"]) do
+          next unless LoopState.read(creative) == snapshot
 
           reconcile_locked(creative, snapshot)
         end
@@ -37,18 +36,17 @@ module Collavre
     def reconcile_locked(creative, snapshot)
       ownership = Orchestration::KeepLoopOwnership.new(creative, grace: grace)
       activity_at = ownership.activity_at
-      trigger = creative.data["trigger"]
       if ownership.live?
-        trigger.delete(RECOVERY_KEY)
+        LoopState.stage_sidecar(creative, RECOVERY_KEY, nil)
       else
-        marker = trigger[RECOVERY_KEY]
+        marker = LoopState.sidecar(creative, RECOVERY_KEY)
         marker = { "snapshot" => snapshot, "since" => activity_at.iso8601(6) } unless marker&.dig("snapshot") == snapshot
-        trigger[RECOVERY_KEY] = marker
+        LoopState.stage_sidecar(creative, RECOVERY_KEY, marker)
         if Time.iso8601(marker.fetch("since")) <= grace.ago
           snapshot["state"] = "awaiting_user"
-          snapshot["control_version"] = snapshot.fetch("control_version", 0) + 1
-          trigger["loop"] = snapshot
-          trigger.delete(RECOVERY_KEY)
+          LoopState.bump_control_version(snapshot)
+          LoopState.stage(creative, snapshot)
+          LoopState.stage_sidecar(creative, RECOVERY_KEY, nil)
         end
       end
       creative.save! if creative.changed?

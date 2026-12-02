@@ -113,13 +113,11 @@ module Collavre
 
     def clear_keep_loop
       lock!
-      creative.with_lock do
-        data = (creative.data || {}).deep_dup
-        config = data.dig("trigger", "loop")
+      LoopState.with_lock(creative, topic: self) do
+        config = LoopState.read(creative, topic: self)
         next unless config && config["source"] == "keep" && config["trigger_topic_id"] == id
 
-        data["trigger"].delete("loop")
-        creative.update!(data: data)
+        LoopState.clear!(creative, topic: self)
       end
     end
 

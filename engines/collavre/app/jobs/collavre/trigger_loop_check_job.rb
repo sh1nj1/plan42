@@ -21,7 +21,7 @@ module Collavre
       return unless child_creative.trigger_loop_enabled?
 
       # Loop state is stored on the child creative (each child has its own loop)
-      loop_config = child_creative.data&.dig("trigger", "loop")
+      loop_config = LoopState.read(child_creative, topic: task.topic_id)
       return unless loop_config && loop_config["state"] == "running"
 
       topic = trigger_completion_topic(task, loop_config)
@@ -46,8 +46,8 @@ module Collavre
           iteration: loop_config["current_iteration"]
         ))
       when :continue
-        iteration = (loop_config["current_iteration"] || 0) + 1
-        max = loop_config["max_iterations"] || 10
+        iteration = LoopState.iteration(loop_config) + 1
+        max = LoopState.max_iterations(loop_config)
 
         if iteration >= max
           update_loop_data(child_creative, state: "max_reached", infra_retry_count: 0)
@@ -162,8 +162,8 @@ module Collavre
     # Retry without consuming an iteration — the agent never actually worked.
     # Safety net: after MAX_INFRA_RETRIES consecutive infra errors, transition to stuck.
     def handle_infra_error(child_creative, topic, parent_creative, loop_config, task)
-      max = loop_config["max_iterations"] || 10
-      iteration = loop_config["current_iteration"] || 0
+      max = LoopState.max_iterations(loop_config)
+      iteration = LoopState.iteration(loop_config)
       infra_retries = (loop_config["infra_retry_count"] || 0) + 1
 
       if infra_retries >= MAX_INFRA_RETRIES

@@ -6,7 +6,7 @@ module Collavre
     # turn records each queued agent until its job reaches admission. Stored
     # beside, not inside, the loop config so loop snapshots are unaffected.
     module KeepQueuedDispatches
-      KEY = "keep_queued_dispatches"
+      KEY = LoopState::QUEUED_DISPATCHES
       module_function
 
       def reserve!(context, agent)
@@ -40,7 +40,7 @@ module Collavre
       end
 
       def pending?(creative, comment_id)
-        entry = creative.data&.dig("trigger", KEY)
+        entry = LoopState.sidecar(creative, KEY)
         entry.present? && entry["agent_ids"].present? &&
           KeepLoop.admit!(creative, generation: entry["generation"], comment_id: comment_id) && entry["comment_id"] == comment_id
       end
@@ -57,15 +57,12 @@ module Collavre
         creative = Creative.find_by(id: creative_id)
         return unless creative
 
-        creative.with_lock do
-          data = creative.data || {}
-          trigger = data["trigger"] || {}
-          entry = yield(trigger[KEY], creative)
-          next if entry == trigger[KEY]
+        LoopState.with_lock(creative) do
+          current = LoopState.sidecar(creative, KEY)
+          entry = yield(current, creative)
+          next if entry == current
 
-          entry ? trigger[KEY] = entry : trigger.delete(KEY)
-          data["trigger"] = trigger
-          creative.update!(data: data)
+          LoopState.write_sidecar!(creative, KEY, entry)
         end
       end
     end
