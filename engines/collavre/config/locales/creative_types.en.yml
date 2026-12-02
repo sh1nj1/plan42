@@ -13,7 +13,8 @@ en:
         edit_rules: Edit rules
         errors:
           invalid: Type must be text of at most 64 characters without control characters.
-          protected: System inboxes and workflow rules can only use their dedicated creation and editing paths.
+          protected: System inboxes cannot be entered or left, and workflow rules cannot be turned back into another type.
           data_present: This creative contains workflow settings or rules. Preserve or remove them explicitly before changing its type.
-          admin_required: Admin permission is required to switch to or from a workflow.
+          admin_required: Admin permission is required to switch to or from a workflow, or to turn a creative into a workflow rule.
           read_only: The type of an archived or externally managed creative cannot be changed.
+          incompatible: Only a childless, unlinked creative without trigger settings directly under an active workflow can become a workflow rule.

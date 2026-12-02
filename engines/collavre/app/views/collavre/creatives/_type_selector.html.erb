@@ -1,5 +1,6 @@
 <div class="creative-type-editor" data-creative-type-editor
-     data-protected-labels="<%= { inbox: t('collavre.creatives.types.inbox'), workflow_rule: t('collavre.creatives.types.workflow_rule') }.to_json %>"
+     data-protected-labels="<%= Collavre::CreativeTypes.protected_labels.to_json %>"
+     data-type-protection="<%= Collavre::CreativeTypes.protection_map.to_json %>"
      data-options="<%= [{ value: "", name: t('collavre.creatives.types.general') }, { value: "workflow", name: t('collavre.creatives.types.workflow') }].to_json %>"
      data-save-failed="<%= t('collavre.creatives.index.save_failed_alert') %>"
      data-add-label="<%= t('collavre.creatives.types.add', name: '%{name}') %>">

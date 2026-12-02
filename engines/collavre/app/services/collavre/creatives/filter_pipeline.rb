@@ -38,7 +38,7 @@ module Creatives
       # O(1) 권한 필터링
       allowed_ids = filter_by_permission(allowed_ids)
 
-      progress_map, overall = calculate_progress(allowed_ids, matched_ids)
+      progress_map, overall = calculate_progress(allowed_ids, progress_counted_ids(matched_ids))
 
       Result.new(
         matched_ids: matched_ids.to_set,
@@ -168,6 +168,12 @@ module Creatives
       end
 
       [ progress_map, overall ]
+    end
+
+    # Rules match filters like any creative but never count toward progress.
+    def progress_counted_ids(ids)
+      excluded = Creative.where(id: ids.to_a).includes(:origin).reject(&:counts_toward_progress?).map(&:id)
+      ids.to_a - excluded
     end
 
     def empty_result

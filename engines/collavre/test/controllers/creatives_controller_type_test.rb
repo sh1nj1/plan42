@@ -60,6 +60,59 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "admins convert a childless child into a rule, which then leaves the parent's progress" do
+    parent = create_workflow(description: "Parent")
+    done = create_workflow_creative(description: "Done", parent: parent, progress: 1.0)
+    child = create_workflow_creative(description: "Child", parent: parent)
+    assert_in_delta 0.5, parent.reload.progress
+    patch creative_path(child), params: { creative: { creative_type: "ＷＯＲＫＦＬＯＷ＿ＲＵＬＥ" } }, as: :json
+    assert_response :success
+    assert_equal "workflow_rule", response.parsed_body["creative_type"]
+    assert_equal "\u26A1", response.parsed_body["type_icon"]
+    assert_equal I18n.t("collavre.creatives.types.workflow_rule"), response.parsed_body["type_icon_label"]
+    assert child.reload.workflow_rule?
+    assert_in_delta done.progress, parent.reload.progress
+    change = { creative: { creative_type: "project" } }
+    patch creative_path(child), params: change, as: :json
+    assert_response :unprocessable_entity
+    assert child.reload.workflow_rule?
+  end
+
+  test "rule conversion is refused for writers, roots, non-workflow and inbox children, and creatives with children" do
+    parent = create_workflow(description: "Parent")
+    child = create_workflow_creative(description: "Child", parent: parent)
+    grandchild = create_workflow_creative(description: "Grandchild", parent: parent)
+    create_workflow_creative(description: "Nested", parent: child)
+    plain = create_workflow_creative(description: "Plain", parent: @creative)
+    inboxed = create_workflow_creative(description: "Inboxed", parent: Creative.inbox_for(@user))
+    [ @creative, plain, inboxed, child ].each do |creative|
+      patch creative_path(creative), params: { creative: { creative_type: "workflow_rule" } }, as: :json
+      assert_response :unprocessable_entity
+      assert_equal [ I18n.t("collavre.creatives.types.errors.incompatible") ], response.parsed_body["errors"]
+      assert_not creative.reload.workflow_rule?
+    end
+    share(parent, users(:two), :write)
+    sign_in_as users(:two), password: "password"
+    patch creative_path(grandchild), params: { creative: { creative_type: "workflow_rule" } }, as: :json
+    assert_response :unprocessable_entity
+    assert_equal [ I18n.t("collavre.creatives.types.errors.admin_required") ], response.parsed_body["errors"]
+  end
+
+  test "admins create rules directly under a workflow" do
+    @creative.update!(data: { "kind" => "workflow" })
+    post creatives_path, params: { creative: { parent_id: @creative.id, description: "Rule", creative_type: "workflow_rule" } }, as: :json
+    assert_response :success
+    assert Creative.find(response.parsed_body["id"]).workflow_rule?
+  end
+
+  test "type editor receives protection from the registry" do
+    get creatives_path
+    assert_response :success
+    editor = css_select("[data-creative-type-editor]").first
+    assert_equal({ "inbox" => "both", "workflow_rule" => "one_way" }, JSON.parse(editor["data-type-protection"]))
+    assert_equal Collavre::CreativeTypes.protected_labels, JSON.parse(editor["data-protected-labels"])
+  end
+
   test "system discriminators cannot be entered including normalized spellings" do
     %w[inbox INBOX workflow_rule ＷＯＲＫＦＬＯＷ＿ＲＵＬＥ].each do |value|
       change_type(value)

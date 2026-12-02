@@ -2,7 +2,9 @@ import { setRowDatasetValue } from './creative_row_editor_helpers'
 
 const FIELDS = {
   origin_id: 'originId', content_type: 'contentType', markdown_source: 'markdownSource',
-  markdown_editor: 'markdownEditor', creative_type: 'creativeType'
+  markdown_editor: 'markdownEditor', creative_type: 'creativeType',
+  // Registry icon for the row's type (only rules have one); the row renders it.
+  type_icon: 'typeIcon', type_icon_label: 'typeIconLabel'
 }
 
 export function applyInlineDataset(row, data) {

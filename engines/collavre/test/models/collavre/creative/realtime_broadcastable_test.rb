@@ -45,6 +45,17 @@ module Collavre
         assert_kind_of Array, payload[:ancestors]
       end
 
+      test "broadcast_node_payload carries the type and its registry icon" do
+        assert_equal({ creative_type: "", type_icon: nil, type_icon_label: nil },
+                     @child.broadcast_node_payload[:inline_editor_payload].slice(:creative_type, :type_icon, :type_icon_label))
+
+        @grandchild.update!(data: { "kind" => "workflow_rule" })
+        payload = @grandchild.broadcast_node_payload[:inline_editor_payload]
+        assert_equal "workflow_rule", payload[:creative_type]
+        assert_equal "\u26A1", payload[:type_icon]
+        assert_equal I18n.t("collavre.creatives.types.workflow_rule"), payload[:type_icon_label]
+      end
+
       test "broadcast_node_payload includes ancestor progress" do
         payload = @grandchild.broadcast_node_payload
         ancestor_ids = payload[:ancestors].map { |a| a[:id] }
