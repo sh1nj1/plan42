@@ -23,7 +23,6 @@ module Collavre
         @context = @comment.dispatch_payload.deep_stringify_keys.merge(
           "event" => SystemEvents::Envelope.root("comment_created", source: "a2a").to_h)
         @override = { @agent.id => { "sender" => SystemEvents::ContextBuilder.sender_context_for(@owner) } }
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
       end
 
@@ -137,19 +136,6 @@ module Collavre
           selection = select
           assert_empty selection.agents
           assert_equal original, selection.workflow_snapshot["instruction"]
-        end
-      end
-
-      %w[off shadow].each do |mode|
-        test "#{mode} preserves ordinary sender overrides without workflow effects" do
-          @policy.update!(config: { "workflow_routing" => mode })
-          rule_for("sender.is_ai == false", "agent", [ @agent.id ])
-          @agent.update!(routing_expression: "sender.is_ai == false")
-          assert_no_difference [ "Workflow::Execution.count", "Workflow::Outbox.count", "Comment.count" ] do
-            selection = select
-            assert_nil selection.workflow_rule
-            assert_equal [ @agent.id ], selection.agents.map(&:id)
-          end
         end
       end
 

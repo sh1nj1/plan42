@@ -5,7 +5,7 @@ const csrfFetch = jest.fn()
 jest.unstable_mockModule('../../../lib/api/csrf_fetch', () => ({ default: csrfFetch }))
 const { Application } = await import('@hotwired/stimulus')
 const Controller = (await import('../workflow_rule_controller')).default
-const labels = { non_emitting: 'This handler never emits', title: 'Rules', add_rule: 'Add rule', saved: 'Saved', load_failed: 'Load failed', save_failed: 'Save failed', invalid_json: 'Invalid JSON', raw_pending: 'Apply JSON first', read_only: 'Read only', empty: 'No rules', remove_phrase: 'Remove phrase', agent_unavailable: 'Unavailable', agent_cannot_respond_here: 'Cannot respond', events: { comment_created: 'Comment' }, source_labels: { cron: 'Schedule' } }
+const labels = { auto: 'Auto', non_emitting: 'This handler never emits', title: 'Rules', add_rule: 'Add rule', saved: 'Saved', load_failed: 'Load failed', save_failed: 'Save failed', invalid_json: 'Invalid JSON', raw_pending: 'Apply JSON first', read_only: 'Read only', empty: 'No rules', remove_phrase: 'Remove phrase', agent_unavailable: 'Unavailable', agent_cannot_respond_here: 'Cannot respond', events: { comment_created: 'Comment' }, source_labels: { cron: 'Schedule' } }
 const payload = { on: 'comment_created', handler: { type: 'human', future: true }, when: { source: [], body_contains: [], liquid: '', future: 3 }, emits: 'future_event', extra: { safe: true } }
 const rule = (raw = payload) => ({ id: 2, description: '<img src=x onerror=alert(1)>Title', rule: raw, errors: ['<b>Advisory</b>'], warnings: [], can_manage: true })
 const data = (rules = [rule()], manage = true) => ({ workflow_id: 1, event_names: ['comment_created', 'future_event'], sources_by_event: { comment_created: ['cron', 'a2a'], future_event: ['future_source'] }, agents: [{ id: 5, name: 'Bot', can_respond_here: false, warnings: ['Cannot respond'] }], rules, can_manage: manage, permission_note: 'Target permissions apply' })
@@ -319,4 +319,42 @@ test.each([undefined, '', 'Analysis', 42])('renders and saves execution topic %j
   csrfFetch.mockResolvedValueOnce({ ok: true, json: async () => rule({ ...raw, topic_name: 'Daily analysis' }) })
   submit(); await tick()
   expect(JSON.parse(csrfFetch.mock.calls.at(-1)[1].body).workflow_rule).toEqual({ ...raw, topic_name: 'Daily analysis' })
+})
+
+test('Auto is the first agent option and is selected when no agent is chosen', async () => {
+  await mount(data([rule({ on: 'comment_created', handler: { type: 'agent', agent_ids: [] } })]))
+  const options = [...form().querySelector('[name="agents"]').options]
+  expect(options[0].value).toBe('')
+  expect(options[0].textContent).toBe('Auto')
+  expect(options[0].selected).toBe(true)
+  expect(options.slice(1).some(option => option.selected)).toBe(false)
+  expect(form().querySelector('[data-role="warnings"]').textContent).toBe('')
+})
+
+test('choosing agents leaves Auto and choosing Auto again clears the agents', async () => {
+  await mount(data([rule({ on: 'comment_created', handler: { type: 'agent' } })]))
+  const select = () => form().querySelector('[name="agents"]')
+  const raw = () => JSON.parse(form().querySelector('[name="raw"]').value)
+  expect(select().options[0].selected).toBe(true)
+  select().options[1].selected = true
+  select().dispatchEvent(new Event('change', { bubbles: true }))
+  expect(raw().handler.agent_ids).toEqual([5])
+  expect(select().options[0].selected).toBe(false)
+  expect(select().options[1].selected).toBe(true)
+  select().options[0].selected = true
+  select().dispatchEvent(new Event('change', { bubbles: true }))
+  expect(raw().handler.agent_ids).toEqual([])
+  expect(select().options[0].selected).toBe(true)
+  expect(select().options[1].selected).toBe(false)
+  csrfFetch.mockResolvedValueOnce({ ok: true, json: async () => rule({ on: 'comment_created', handler: { type: 'agent', agent_ids: [] } }) })
+  submit(); await tick()
+  expect(JSON.parse(csrfFetch.mock.calls.at(-1)[1].body).workflow_rule.handler).toEqual({ type: 'agent', agent_ids: [] })
+})
+
+test('the agent selector is disabled for non-agent handlers', async () => {
+  await mount()
+  expect(form().querySelector('[name="agents"]').disabled).toBe(true)
+  const radio = form().querySelector('[value="agent"]'); radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(form().querySelector('[name="agents"]').disabled).toBe(false)
 })

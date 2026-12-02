@@ -79,17 +79,31 @@ module Collavre
         end
       end
 
-      test "agent handler requires a nonempty integer ID list" do
+      test "agent handler without agent IDs is a valid auto responder" do
         [ {}, { "agent_ids" => [] } ].each do |attributes|
           rule, errors = Rule.parse(creative_with(
             "on" => "comment_created",
             "handler" => { "type" => "agent" }.merge(attributes)
           ))
 
-          assert_nil rule
-          assert_equal [ I18n.t("collavre.workflow.rule.errors.no_agent") ], errors
+          assert_empty errors
+          assert_equal [], rule.agent_ids
+          assert rule.responder?
+          assert rule.auto?
         end
+      end
 
+      test "only agent handlers without agent IDs are auto" do
+        explicit, = Rule.parse(creative_with(
+          "on" => "comment_created", "handler" => { "type" => "agent", "agent_ids" => [ 17 ] }
+        ))
+        silent, = Rule.parse(creative_with("on" => "comment_created", "handler" => { "type" => "none" }))
+
+        assert_not explicit.auto?
+        assert_not silent.auto?
+      end
+
+      test "agent handler IDs must be positive integers" do
         [ nil, [ "17" ], [ 17, nil ] ].each do |agent_ids|
           rule, errors = Rule.parse(creative_with(
             "on" => "comment_created",

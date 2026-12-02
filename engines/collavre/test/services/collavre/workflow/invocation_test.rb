@@ -24,7 +24,6 @@ module Collavre
         @source = @creative.comments.create!(topic: @source_topic, user: @owner, content: "Article to analyze", skip_dispatch: true)
         @rule = create_workflow_rule(parent: @workflow, description: "Analyze the article and save the result.",
           handler: { "type" => "agent", "agent_ids" => [ @agent.id ] })
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         @context = @source.dispatch_payload.deep_stringify_keys.merge("event_name" => "comment_created",
           "event" => SystemEvents::Envelope.root("comment_created", source: "comment_callback").to_h)
       end
@@ -199,15 +198,6 @@ module Collavre
         end
       end
 
-      test "off and shadow create no messages topics or executions" do
-        %w[off shadow].each do |mode|
-          @policy.update!(config: { "workflow_routing" => mode })
-          assert_no_difference [ "Comment.count", "Topic.count", "Execution.count" ] do
-            Orchestration::AgentOrchestrator.prepare_selection("comment_created", @context)
-          end
-        end
-      end
-
       test "archived History session and inbox System destinations cannot run" do
         destination = @creative.topics.create!(name: "Blocked", user: @owner, archived_at: Time.current)
         configure("topic_name" => destination.name)
@@ -282,13 +272,6 @@ module Collavre
         assert_no_difference "Comment.count" do
           assert_equal "scheduler_rejected", execute.reason
         end
-      end
-
-      test "source enabled routing executes in destination with shadow matching policy" do
-        @policy.update!(scope_type: "Topic", scope_id: @source_topic.id)
-        execution = execute
-        assert_nil Safety.new(execution).reason
-        assert_equal "Main", invocation(execution).topic.name
       end
 
       test "rule mentions are content and do not widen designated responders" do

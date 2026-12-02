@@ -4,6 +4,8 @@ module Collavre
   module Workflow
     # Re-read authoritative rows at every effect boundary; never re-anchor.
     class Safety
+      # routing_disabled is no longer produced; it stays recognized for rows
+      # persisted while workflow routing modes still existed.
       STOP_REASONS = %w[scope_changed permission_revoked routing_disabled].freeze
 
       def initialize(execution)
@@ -13,7 +15,7 @@ module Collavre
       end
 
       def reason
-        scope_reason || invocation_reason || mode_reason || rule_reason
+        scope_reason || invocation_reason || rule_reason
       end
 
       def scope_reason
@@ -48,10 +50,6 @@ module Collavre
       end
 
       private
-
-      def mode_reason
-        "routing_disabled" unless Orchestration::PolicyResolver.new(@context).workflow_routing_mode == "on"
-      end
 
       def rule_reason
         "permission_revoked" unless Resolver.new(@context).reachable_rule?(@execution.rule_id)
