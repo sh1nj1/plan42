@@ -14,9 +14,9 @@ module Collavre
         comment_id = comment_id(context)
         return unless comment_id
 
-        change(context.dig("creative", "id")) do |entry, creative|
+        change(context) do |entry, creative, topic_id|
           generation = context.dig("comment", "keep_loop_generation")
-          next entry unless KeepLoop.admit!(creative, generation: generation, comment_id: comment_id)
+          next entry unless KeepLoop.admit!(creative, topic: topic_id, generation: generation, comment_id: comment_id)
 
           entry = { "comment_id" => comment_id, "generation" => generation, "agent_ids" => [] } unless
             entry&.dig("comment_id") == comment_id && entry["generation"] == generation
@@ -29,7 +29,7 @@ module Collavre
         comment_id = comment_id(context)
         return unless comment_id
 
-        change(context.dig("creative", "id")) do |entry|
+        change(context) do |entry|
           next entry unless entry&.dig("comment_id") == comment_id && entry["generation"] == context.dig("comment", "keep_loop_generation")
 
           ids = entry["agent_ids"].dup
@@ -39,10 +39,10 @@ module Collavre
         end
       end
 
-      def pending?(creative, comment_id)
-        entry = LoopState.sidecar(creative, KEY)
+      def pending?(creative, comment_id, topic:)
+        entry = LoopState.sidecar(creative, KEY, topic: topic)
         entry.present? && entry["agent_ids"].present? &&
-          KeepLoop.admit!(creative, generation: entry["generation"], comment_id: comment_id) && entry["comment_id"] == comment_id
+          KeepLoop.admit!(creative, topic: topic, generation: entry["generation"], comment_id: comment_id) && entry["comment_id"] == comment_id
       end
 
       # Restorations are owned by their covering task's claim instead.
@@ -53,16 +53,17 @@ module Collavre
         comment["id"]
       end
 
-      def change(creative_id)
-        creative = Creative.find_by(id: creative_id)
+      def change(context)
+        creative = Creative.find_by(id: context.dig("creative", "id"))
         return unless creative
 
-        LoopState.with_lock(creative) do
-          current = LoopState.sidecar(creative, KEY)
-          entry = yield(current, creative)
+        topic_id = context.dig("topic", "id")
+        LoopState.with_lock(creative, topic: topic_id) do
+          current = LoopState.sidecar(creative, KEY, topic: topic_id)
+          entry = yield(current, creative, topic_id)
           next if entry == current
 
-          LoopState.write_sidecar!(creative, KEY, entry)
+          LoopState.write_sidecar!(creative, KEY, entry, topic: topic_id)
         end
       end
     end

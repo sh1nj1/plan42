@@ -10,11 +10,11 @@ module Collavre
       @child = Creative.create!(
         user: @user,
         parent: @parent,
-        description: "Trigger child",
-        data: { "trigger" => { "loop" => { "state" => "completed" } } }
+        description: "Trigger child"
       )
       CreativeShare.create!(creative: @parent, user: @agent, permission: :write)
-      @child.topics.create!(name: "Drop Trigger", user: @user)
+      topic = @child.topics.create!(name: "Drop Trigger", user: @user)
+      seed_loop!(@child, { "state" => "completed" }, topic: topic)
     end
 
     teardown do

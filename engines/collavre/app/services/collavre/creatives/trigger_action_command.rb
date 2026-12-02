@@ -15,18 +15,25 @@ module Collavre
         end
       end
 
-      def initialize(creative:, user:, action:, enabled: nil)
-        @creative = %w[pause resume restart].include?(action) ? creative.trigger_loop_control_target : creative
+      # +topic_id+ picks the loop to control; without it the creative's
+      # primary loop (see LoopState.primary) is controlled.
+      def initialize(creative:, user:, action:, enabled: nil, topic_id: nil)
+        @requested_topic_id = topic_id
+        control = %w[pause resume restart].include?(action)
+        @creative = control ? creative.trigger_loop_control_target(topic: topic_id) : creative
         @user = user
         @action = action
         @enabled = enabled
+        # The loop as the command was issued: a control is refused once a
+        # later control or turn superseded it.
+        @snapshot = LoopState.snapshot(@creative, topic: loop_topic_id) if control
       end
 
       def call
         return failure(:unprocessable_entity, "collavre.drop_trigger.unknown_action") unless ACTIONS.include?(action)
         return failure(:forbidden, "collavre.creatives.errors.no_permission") unless target.has_permission?(user, :write)
 
-        if %w[resume restart].include?(action) && creative.keep_loop_agent_unavailable?
+        if %w[resume restart].include?(action) && creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
           return failure(:unprocessable_entity, "collavre.comments.keep_command.agent_not_authorized")
         end
 
@@ -38,6 +45,13 @@ module Collavre
       private
 
       attr_reader :creative, :user, :action, :enabled
+
+      def loop_topic_id
+        return @loop_topic_id if defined?(@loop_topic_id)
+
+        @loop_topic_id = @requested_topic_id || LoopState.primary_topic_id(creative) ||
+          creative.topics.find_by(name: "Drop Trigger")&.id
+      end
 
       def target
         @target ||= action == "toggle_container" ? creative.effective_origin(Set.new) : creative
@@ -77,17 +91,16 @@ module Collavre
       end
 
       def transition_loop(allowed_states)
-        snapshot = LoopState.snapshot(creative)
-        topic_id = control_topic_id(snapshot)
+        topic_id = loop_topic_id
         Comments::TopicMutation.call(topic_id, creative.id) do
           LoopState.with_lock(creative, topic: topic_id) do
             loop_data = LoopState.read(creative, topic: topic_id)
             return unless loop_data && allowed_states.include?(loop_data["state"])
-            next unless control_admitted?(loop_data, snapshot)
+            next unless control_admitted?(loop_data, @snapshot)
 
-            @transitioned_loop_data = LoopState.update!(creative, topic: topic_id) do |config, data|
+            @transitioned_loop_data = LoopState.update!(creative, topic: topic_id) do |config, run|
               yield config
-              advance_control!(data, config)
+              advance_control!(run, config)
             end
             post_continue_to_agent if action == "resume"
             post_restart_trigger if action == "restart"
@@ -95,8 +108,8 @@ module Collavre
         end
       end
 
-      def advance_control!(data, loop_data)
-        loop_data["generation"] = LoopState.next_generation!(data) if loop_data["source"] == "keep"
+      def advance_control!(run, loop_data)
+        loop_data["generation"] = LoopState.next_generation!(run) if loop_data["source"] == "keep"
         LoopState.bump_control_version(loop_data)
       end
 
@@ -106,7 +119,7 @@ module Collavre
         return false unless current.slice("state", "control_version", "source") == snapshot.slice("state", "control_version", "source")
 
         if snapshot["source"] == "keep" && snapshot["generation"]
-          KeepLoop.admit!(creative, generation: snapshot["generation"], comment_id: snapshot["current_comment_id"])
+          KeepLoop.admit!(creative, topic: loop_topic_id, generation: snapshot["generation"], comment_id: snapshot["current_comment_id"])
         else
           # Drop and legacy controls retain their pre-generation anchor fence.
           keys = %w[start_comment_id current_comment_id trigger_topic_id]
@@ -114,21 +127,17 @@ module Collavre
         end
       end
 
-      def control_topic_id(loop_data)
-        loop_data&.dig("trigger_topic_id") || creative.topics.find_by(name: "Drop Trigger")&.id
-      end
-
       def post_continue_to_agent
         with_transitioned_loop { post_guarded_continue }
       end
 
       def with_transitioned_loop
-        topic_id = control_topic_id(@transitioned_loop_data)
+        topic_id = loop_topic_id
         Comments::TopicMutation.call(topic_id, creative.id) do
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == @transitioned_loop_data
             next unless @transitioned_loop_data["state"] == "running"
-            if creative.keep_loop_agent_unavailable?
+            if creative.keep_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
@@ -149,7 +158,8 @@ module Collavre
         )}"
         comment = create_trigger_comment(topic, content, skip_dispatch: true)
         scheduled = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
-          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(comment), require_enqueue_ack: creative.keep_loop?)
+          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(comment),
+          require_enqueue_ack: creative.keep_loop?(topic: loop_topic_id))
         comment.send(:reconcile_loop_dispatch, scheduled)
         Rails.logger.info("[TriggerAction] resume: posted continue comment #{comment.id} for creative #{creative.id}")
       end
@@ -165,7 +175,7 @@ module Collavre
         content = "#{"@#{agent.name}: " if agent}#{restart_message(parent)}"
         comment = create_trigger_comment(topic, content, skip_dispatch: true)
         scheduled = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
-          source: "trigger_restart", require_enqueue_ack: creative.keep_loop?)
+          source: "trigger_restart", require_enqueue_ack: creative.keep_loop?(topic: loop_topic_id))
         comment.send(:reconcile_loop_dispatch, scheduled)
         Rails.logger.info("[TriggerAction] restart: posted trigger comment #{comment.id}, dispatched to #{scheduled&.size || 0} agents")
       end
@@ -185,13 +195,12 @@ module Collavre
       end
 
       def trigger_context
-        parent = creative.trigger_loop_context
-        loop_data = LoopState.read(creative) || {}
-        if loop_data["source"] == "keep"
-          agent = creative.trigger_loop_agent
-          [ parent, creative.topics.find_by(id: loop_data["trigger_topic_id"]), agent ]
+        parent = creative.trigger_loop_context(topic: loop_topic_id)
+        topic = creative.topics.find_by(id: loop_topic_id)
+        if creative.keep_loop?(topic: loop_topic_id)
+          [ parent, topic, creative.trigger_loop_agent(topic: loop_topic_id) ]
         else
-          [ parent, creative.topics.find_by(name: "Drop Trigger"), parent&.find_ai_agent(:write, capability: :chat) ]
+          [ parent, topic, parent&.find_ai_agent(:write, capability: :chat) ]
         end
       end
 

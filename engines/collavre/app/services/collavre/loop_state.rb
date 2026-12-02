@@ -4,91 +4,102 @@ module Collavre
   # The single access point for repeat-loop state (`/keep`, the keep MCP tool
   # and Drop Trigger). Nothing outside this module touches the storage.
   #
-  # == Storage seam
+  # == Storage
   #
-  # Today the state is one Hash per creative at
-  # <tt>creative.data["trigger"]["loop"]</tt>, plus loop-scoped sidecar entries
-  # beside it in <tt>creative.data["trigger"]</tt>: the keep generation
-  # counter, queued keep dispatch reservations and the reconcile recovery
-  # marker. The planned storage is a per-topic +collavre_loop_runs+ table
-  # (topic_id, creative_id, source keep|rule, rule_id, agent_id, state,
-  # iteration, max, cooldown, generation, current_comment_id, goal) with at
-  # most one active run per topic. To make that switch internal to this
-  # module, every reader and writer already accepts the topic (+topic:+, a
-  # Topic, a topic id or nil) even though the per-creative storage ignores it.
+  # Each loop is a LoopRun row keyed by its topic: a topic has at most one
+  # live run, and several topics of one creative loop independently. The row
+  # carries the loop config Hash plus the loop-scoped sidecars (queued keep
+  # dispatch reservations and the reconcile recovery marker). Clearing or
+  # superseding a run archives the row, which keeps the topic's keep
+  # generations monotonic.
   #
   # == Contract
   #
+  # * Per-loop readers and writers take the loop's topic (+topic:+, a Topic or
+  #   a topic id). A nil topic has no loop. Creative-level displays use
+  #   #primary, the creative's most relevant live run.
   # * Readers return the string-keyed config Hash built by TriggerLoopConfig
   #   (state, current_iteration, max_iterations, cooldown_seconds, source,
   #   generation, control_version, trigger_topic_id, start_comment_id,
-  #   current_comment_id, agent_id, goal, ...) or nil. Treat it as read-only:
-  #   persist through #update!, #replace!, #start_keep!, #clear! ...
+  #   current_comment_id, agent_id, goal, ...) or nil, freshly read from the
+  #   database. Persist changes through #update!, #replace!, #start_keep! ...
   # * Writers never lock. Callers keep the established Topic -> Creative order:
   #   Comments::TopicMutation (topic row) first, then #with_lock (creative row).
-  # * "stage_*" writers change the in-memory record only; the caller saves.
   module LoopState
-    TRIGGER = "trigger"
-    LOOP = "loop"
     ACTIVE_STATES = %w[running pending_verification].freeze
     DEFAULT_MAX_ITERATIONS = 10
     DEFAULT_COOLDOWN_SECONDS = 10
-    # Monotonic keep generation counter; it outlives loop deletion.
-    GENERATION_COUNTER = "keep_generation"
     # Queued keep dispatches of the current turn (see Orchestration::KeepQueuedDispatches).
     QUEUED_DISPATCHES = "keep_queued_dispatches"
     # Orphaned-turn evidence kept by KeepLoopReconcileJob.
     RECOVERY = "keep_loop_recovery"
+    SIDECARS = { QUEUED_DISPATCHES => :queued_dispatches, RECOVERY => :recovery }.freeze
 
     module_function
 
     # --- Reads -------------------------------------------------------------
 
-    def read(creative, topic: nil)
-      from_data(creative&.data, topic: topic)
+    def read(creative, topic:)
+      creative && fetch(creative.id, topic: topic)
     end
 
-    # Read from a raw creative data Hash (e.g. a lock-free `pick(:data)`).
-    def from_data(data, topic: nil)
-      data&.dig(TRIGGER, LOOP)
+    # Fresh read by creative id.
+    def fetch(creative_id, topic:)
+      run_for(creative_id, topic)&.config
     end
 
-    # Lock-free fresh read that bypasses any in-memory creative.
-    def fetch(creative_id, topic: nil)
-      from_data(Creative.where(id: creative_id).pick(:data), topic: topic)
+    def snapshot(creative, topic:)
+      read(creative, topic: topic)
     end
 
-    def snapshot(creative, topic: nil)
-      read(creative, topic: topic)&.deep_dup
-    end
-
-    def state(creative, topic: nil)
+    def state(creative, topic:)
       read(creative, topic: topic)&.dig("state")
     end
 
-    def running?(creative, topic: nil)
+    def running?(creative, topic:)
       state(creative, topic: topic) == "running"
     end
 
     # Running or awaiting verification: the loop owns its slot.
-    def active?(creative, topic: nil)
+    def active?(creative, topic:)
       ACTIVE_STATES.include?(state(creative, topic: topic))
     end
 
-    def keep?(creative, topic: nil)
+    def keep?(creative, topic:)
       read(creative, topic: topic)&.dig("source") == "keep"
     end
 
-    def current_comment_id(creative, topic: nil)
+    def current_comment_id(creative, topic:)
       read(creative, topic: topic)&.dig("current_comment_id")
     end
 
-    def agent_id(creative, topic: nil)
+    def agent_id(creative, topic:)
       read(creative, topic: topic)&.dig("agent_id")
     end
 
-    def goal(creative, topic: nil)
+    def goal(creative, topic:)
       read(creative, topic: topic)&.dig("goal")
+    end
+
+    # Last write to the loop (its activity clock), nil without a loop.
+    def updated_at(creative, topic:)
+      creative && run_for(creative.id, topic)&.updated_at
+    end
+
+    # The creative's most relevant live loop for creative-level displays: an
+    # active one first, then the most recently updated.
+    def primary(creative)
+      primary_run(creative)&.config
+    end
+
+    # The topic of #primary.
+    def primary_topic_id(creative)
+      primary_run(creative)&.topic_id
+    end
+
+    # Last write to #primary.
+    def primary_updated_at(creative)
+      primary_run(creative)&.updated_at
     end
 
     # The keep identity of a comment: its loop generation when it is the
@@ -111,24 +122,26 @@ module Collavre
       (config&.dig("cooldown_seconds") || DEFAULT_COOLDOWN_SECONDS).to_i
     end
 
-    # True when the topic is the conversation a loop on its creative runs in.
+    # True when a loop of the topic's creative runs in this topic.
     def bound_to_topic?(topic)
-      fetch(topic.creative_id, topic: topic)&.dig("trigger_topic_id").to_i == topic.id
+      LoopRun.live.exists?(topic_id: topic.id, creative_id: topic.creative_id)
     end
 
-    # Creatives holding keep loop state (any state).
-    def keep_creatives
-      Creative.where("data -> 'trigger' -> 'loop' ->> 'source' = ?", "keep")
+    # Yields (creative, topic_id) for every live keep loop (any state).
+    def each_keep_loop
+      LoopRun.live.where(source: "keep").includes(:creative).find_each do |run|
+        yield run.creative, run.topic_id
+      end
     end
 
-    def sidecar(creative, key, topic: nil)
-      creative&.data&.dig(TRIGGER, key)
+    def sidecar(creative, key, topic:)
+      creative && run_for(creative.id, topic)&.public_send(SIDECARS.fetch(key))
     end
 
     # --- Locking -----------------------------------------------------------
 
     # Row lock guarding loop state. Acquire after the topic lock.
-    def with_lock(creative, topic: nil, &block)
+    def with_lock(creative, topic:, &block)
       creative.with_lock(&block)
     end
 
@@ -138,109 +151,114 @@ module Collavre
       TriggerLoopConfig.build(topic_id(topic), **options)
     end
 
-    # Starts a keep loop under a fresh generation.
+    # Starts a keep loop under a fresh generation, superseding the topic's
+    # previous loop.
     def start_keep!(creative, topic:, **options)
-      data = (creative.data || {}).deep_dup
-      data[TRIGGER] ||= {}
-      generation = next_generation!(data)
-      data[TRIGGER][LOOP] = build(topic, source: "keep", generation: generation, **options)
-      creative.update!(data: data)
-      data[TRIGGER][LOOP]
+      id = required_topic_id(topic)
+      LoopRun.live.where(topic_id: id).find_each(&:archive!)
+      config = build(id, source: "keep", generation: next_generation_value(id), **options)
+      LoopRun.create!(topic_id: id, creative_id: creative.id, config: config).config
     end
 
-    # Drop Trigger vs keep coexistence. An active keep loop owns the slot and
-    # is preserved; an inactive keep loop is replaced by a fresh drop loop; an
-    # initialized drop loop is left alone. Returns :preserved_keep,
-    # :kept, :replaced_keep or :started.
+    # Drop Trigger vs keep in the same topic. An active keep loop owns the
+    # topic and is preserved; an inactive keep loop is replaced by a fresh
+    # drop loop; an initialized drop loop is left alone. Loops in other topics
+    # of the creative are independent. Returns :preserved_keep, :kept,
+    # :replaced_keep or :started.
     def start_drop_trigger!(creative, topic:)
-      data = creative.data || {}
-      trigger = data[TRIGGER] || {}
-      existing = trigger[LOOP]
+      id = required_topic_id(topic)
+      run = run_for(creative.id, id)
+      existing = run&.config.presence
       keep = existing && existing["source"] == "keep"
       return :preserved_keep if keep && ACTIVE_STATES.include?(existing["state"])
-      return :kept if existing.present? && !keep
+      return :kept if existing && !keep
 
-      trigger[LOOP] = build(topic)
-      data[TRIGGER] = trigger
-      creative.update!(data: data)
+      run&.archive!
+      LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id))
       keep ? :replaced_keep : :started
     end
 
-    # Yields (config, data) on a copy of the creative data and persists both.
-    # Without a loop it is a no-op returning nil, unless +create+ starts from
-    # an empty config. Returns the written config.
-    def update!(creative, topic: nil, create: false)
-      data = (creative.data || {}).deep_dup
-      config = from_data(data)
-      return if config.nil? && !create
+    # Yields (config, run) on a copy of the topic's loop config and persists
+    # it. Without a loop it is a no-op returning nil, unless +create+ starts
+    # from an empty config. Returns the written config.
+    def update!(creative, topic:, create: false)
+      run = run_for(creative.id, topic)
+      return if run.nil? && !create
 
-      config ||= {}
-      yield config, data
-      (data[TRIGGER] ||= {})[LOOP] = config
-      creative.update!(data: data)
+      run ||= LoopRun.new(topic_id: required_topic_id(topic), creative_id: creative.id, config: {})
+      config = run.config.deep_dup
+      yield config, run
+      run.config = config
+      run.save!
       config
     end
 
-    def replace!(creative, config, topic: nil)
+    def replace!(creative, config, topic:)
       update!(creative, topic: topic, create: true) { |current| current.replace(config) }
     end
 
     # Hands the loop back to the user. +bump_control+ supersedes in-flight
     # evaluations of the previous state.
-    def await_user!(creative, topic: nil, bump_control: true)
+    def await_user!(creative, topic:, bump_control: true)
       update!(creative, topic: topic) do |config|
         config["state"] = "awaiting_user"
         bump_control_version(config) if bump_control
       end
     end
 
-    def clear!(creative, topic: nil)
-      data = (creative.data || {}).deep_dup
-      data[TRIGGER]&.delete(LOOP)
-      creative.update!(data: data)
+    def clear!(creative, topic:)
+      run_for(creative.id, topic)&.archive!
     end
 
-    def write_sidecar!(creative, key, value, topic: nil)
-      data = (creative.data || {}).deep_dup
-      trigger = data[TRIGGER] || {}
-      value.nil? ? trigger.delete(key) : trigger[key] = value
-      data[TRIGGER] = trigger
-      creative.update!(data: data)
-    end
-
-    # In-memory only: the caller saves the creative.
-    def stage(creative, config, topic: nil)
-      (creative.data[TRIGGER] ||= {})[LOOP] = config
-    end
-
-    # In-memory only: the caller saves the creative. nil removes the entry.
-    def stage_sidecar(creative, key, value, topic: nil)
-      if value.nil?
-        creative.data[TRIGGER]&.delete(key)
-      else
-        (creative.data[TRIGGER] ||= {})[key] = value
-      end
+    # Sets (nil removes) a sidecar of the topic's live loop.
+    def write_sidecar!(creative, key, value, topic:)
+      run_for(creative.id, topic)&.update!(SIDECARS.fetch(key) => value)
     end
 
     def bump_control_version(config)
       config["control_version"] = config.fetch("control_version", 0) + 1
     end
 
-    # The counter outlives loop deletion, preventing identity reuse. Invoke
-    # inside the same creative transaction that starts or controls the loop.
-    # Mutates +data+ (the creative data being written) and drops the
-    # previous generation's sidecars.
-    def next_generation!(data)
-      trigger = data[TRIGGER] ||= {}
-      value = [ trigger.fetch(GENERATION_COUNTER, 0).to_i, trigger.dig(LOOP, "generation").to_i ].max + 1
-      trigger[GENERATION_COUNTER] = value
-      trigger.delete(QUEUED_DISPATCHES)
-      trigger.delete(RECOVERY)
-      value
+    # Allocates the next keep generation of +run+'s topic and drops the run's
+    # previous-generation sidecars (persisted when #update! saves the run).
+    # Generations never repeat within a topic: archived runs keep theirs.
+    def next_generation!(run)
+      run.queued_dispatches = nil
+      run.recovery = nil
+      [ next_generation_value(run.topic_id), run.config["generation"].to_i + 1 ].max
     end
 
     def topic_id(topic)
       topic.respond_to?(:id) ? topic.id : topic
+    end
+
+    # --- Internals ---------------------------------------------------------
+
+    def run_for(creative_id, topic)
+      id = topic_id(topic)
+      return unless creative_id && id
+
+      LoopRun.live.find_by(topic_id: id, creative_id: creative_id)
+    end
+
+    def primary_run(creative)
+      return unless creative&.id
+
+      LoopRun.live.where(creative_id: creative.id)
+             .order(Arel.sql(active_first_sql), updated_at: :desc, id: :desc).first
+    end
+
+    def required_topic_id(topic)
+      topic_id(topic) || raise(ArgumentError, "a loop needs a topic")
+    end
+
+    def next_generation_value(topic_id)
+      LoopRun.where(topic_id: topic_id).maximum(:generation).to_i + 1
+    end
+
+    def active_first_sql
+      states = ACTIVE_STATES.map { |state| LoopRun.connection.quote(state) }.join(", ")
+      "CASE WHEN state IN (#{states}) THEN 0 ELSE 1 END"
     end
   end
 end

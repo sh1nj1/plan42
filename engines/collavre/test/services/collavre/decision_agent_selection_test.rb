@@ -170,9 +170,10 @@ module Collavre
     end
 
     test "keep continuation rejects a judgment-only task agent" do
-      @child.update!(data: { "trigger" => { "loop" => { "source" => "keep", "agent_id" => @judge.id } } })
-      assert_nil @child.trigger_loop_agent
-      assert @child.keep_loop_agent_unavailable?
+      topic = @child.main_topic
+      seed_loop!(@child, { "source" => "keep", "agent_id" => @judge.id }, topic: topic)
+      assert_nil @child.trigger_loop_agent(topic: topic)
+      assert @child.keep_loop_agent_unavailable?(topic: topic)
     end
 
     test "nearest native share wins across agents" do
@@ -215,7 +216,7 @@ module Collavre
 
     test "trigger execution ignores judgment-only agents with write permission" do
       @judge_share.update!(permission: :write)
-      assert_equal @chat, @child.trigger_loop_agent
+      assert_equal @chat, @child.trigger_loop_agent(topic: @child.main_topic)
       assert_equal @chat, DropTriggerJob.new.send(:find_trigger_agent, @child)
     end
 
@@ -271,10 +272,10 @@ module Collavre
       @parent.update!(data: { "trigger" => { "on_child_enter" => true } })
       @judge_share.update!(permission: :write)
       topic = @child.topics.create!(name: "Drop Trigger", user: @human)
-      @child.update!(data: { "trigger" => { "loop" => { "state" => "awaiting_user", "trigger_topic_id" => topic.id } } })
+      seed_loop!(@child, { "state" => "awaiting_user", "trigger_topic_id" => topic.id })
       reply = @child.comments.create!(content: "Continue", user: @human, topic: topic, skip_dispatch: true)
       SystemEvents::Dispatcher.stub(:dispatch, []) { reply.send(:resume_trigger_loop_if_awaiting) }
-      assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: topic)["state"]
       assert_includes @child.comments.order(:id).last.content, "@#{@chat.name}:"
     end
 

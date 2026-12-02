@@ -30,18 +30,14 @@ module Collavre
 
       @topic = @child.topics.create!(name: "Drop Trigger", user: @human)
 
-      @child.update!(data: {
-        "trigger" => {
-          "loop" => {
-            "state" => "pending_verification",
-            "current_iteration" => 1,
-            "max_iterations" => 10,
-            "generation" => 1, "trigger_topic_id" => @topic.id,
-            "last_task_id" => nil,
-            "cooldown_seconds" => 0,
-            "infra_retry_count" => 0
-          }
-        }
+      seed_loop!(@child, {
+        "state" => "pending_verification",
+        "current_iteration" => 1,
+        "max_iterations" => 10,
+        "generation" => 1, "trigger_topic_id" => @topic.id,
+        "last_task_id" => nil,
+        "cooldown_seconds" => 0,
+        "infra_retry_count" => 0
       })
 
       @task = Task.create!(
@@ -84,12 +80,12 @@ module Collavre
     test "keep verification falls back to an authorized child-only task agent" do
       CreativeShare.where(creative: @parent, user: @ai_bot).destroy_all
       CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
-      @child.update!(data: @child.data.deep_merge("trigger" => { "loop" => { "source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => @ai_bot.id } }))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => @ai_bot.id) }
       job = TriggerLoopVerifyJob.new
       selected = []
       job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) { job.perform(@task.id) }
       assert_equal [ @ai_bot.id ], selected
-      assert_equal "awaiting_user", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
     end
 
     test "keep verification skips denied candidates and prefers an authorized alternative" do
@@ -103,14 +99,14 @@ module Collavre
       PermissionCacheJob.perform_now(:propagate_share, creative_share_id: share.id)
       share.update_columns(permission: :no_access)
       assert @child.has_permission?(denied, :read)
-      @child.update!(data: @child.data.deep_merge("trigger" => { "loop" => { "source" => "keep", "generation" => 1, "current_comment_id" => 999 } }))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
       job = TriggerLoopVerifyJob.new
       selected = []
       job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) do
         job.perform(@task.id)
       end
       assert_equal [ allowed.id ], selected
-      assert_equal "awaiting_user", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
     end
 
     test "keep verification falls back to the task agent when alternatives are denied" do
@@ -118,14 +114,14 @@ module Collavre
       denied.update_columns(llm_vendor: "google", llm_model: "test")
       CreativeShare.create!(creative: @parent, user: denied, permission: :feedback)
       CreativeShare.create!(creative: @child, user: denied, permission: :no_access)
-      @child.update!(data: @child.data.deep_merge("trigger" => { "loop" => { "source" => "keep", "generation" => 1, "current_comment_id" => 999 } }))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
       job = TriggerLoopVerifyJob.new
       selected = []
       job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) do
         job.perform(@task.id)
       end
       assert_equal [ @ai_bot.id ], selected
-      assert_equal "awaiting_user", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
     end
 
     test "evaluator rechecks feedback after selection is downgraded to read" do
@@ -155,14 +151,12 @@ module Collavre
       assert @child.has_permission?(@ai_bot, :read)
       share.update_columns(permission: :no_access)
       assert @child.has_permission?(@ai_bot, :read), "Cached grant must remain stale for this regression"
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Private keep goal")
-      @child.update!(data: data)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Private keep goal") }
       job = TriggerLoopVerifyJob.new
       AiClient.stub(:new, ->(*) { flunk "Denied verifier received loop content" }) do
         job.perform(@task.id)
       end
-      assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "keep evaluator filters context by the selected verifier current read permission" do
@@ -179,10 +173,8 @@ module Collavre
       share.update_columns(permission: :no_access)
       assert revoked.has_permission?(verifier, :read), "The asynchronous cache still grants the revoked share"
       @parent.update!(data: @parent.data.merge("context_ids" => [ visible.id, hidden.id ]))
-      data = @child.data.deep_dup
-      data["context_ids"] = [ visible.id, revoked.id ]
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Keep goal")
-      @child.update!(data: data)
+      @child.update!(data: @child.data.merge("context_ids" => [ visible.id, revoked.id ]))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Keep goal") }
       client = Object.new
       check_prompt = ->(messages) {
         prompt = messages.first.fetch(:text)
@@ -200,14 +192,12 @@ module Collavre
       job.stub(:pick_verifier_agent, verifier) do
         AiClient.stub(:new, client) { job.perform(@task.id) }
       end
-      assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "failed verification continuation dispatch preserves the retryable verification turn" do
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999)
-      @child.update!(data: data)
-      original = @child.reload.data.dig("trigger", "loop").deep_dup
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
+      original = loop_config(@child, topic: @topic).deep_dup
       job = TriggerLoopVerifyJob.new
       job.stub(:pick_verifier_agent, @ai_bot) do
         job.stub(:verify_completion, "INCOMPLETE") do
@@ -216,12 +206,12 @@ module Collavre
               assert_raises(RuntimeError) { job.perform(@task.id) }
             end
           end
-          assert_equal original.except("control_version"), @child.reload.data.dig("trigger", "loop").except("control_version")
+          assert_equal original.except("control_version"), loop_config(@child, topic: @topic).except("control_version")
           SystemEvents::Dispatcher.stub(:dispatch, [ @ai_bot ]) { job.perform(@task.id) }
         end
       end
-      assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
-      assert_equal 2, @child.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+      assert_equal 2, loop_config(@child, topic: @topic)["current_iteration"]
     end
 
     test "verification uses the task reply instead of a newer same-agent comment" do
@@ -234,13 +224,11 @@ module Collavre
           :verified
         }) { job.perform(@task.id) }
       end
-      assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "pause after failed verification transition prevents the next turn" do
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999)
-      @child.update!(data: data)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
       job = TriggerLoopVerifyJob.new
       original = job.method(:continuation_agent)
       job.stub(:pick_verifier_agent, @ai_bot) do
@@ -257,22 +245,18 @@ module Collavre
           end
         end
       end
-      assert_equal "paused", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "paused", loop_config(@child, topic: @topic)["state"]
     end
 
     test "verification ignores a task outside the current keep turn" do
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "start_comment_id" => 900, "current_comment_id" => 1000)
-      @child.update!(data: data)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "start_comment_id" => 900, "current_comment_id" => 1000) }
       TriggerLoopVerifyJob.perform_now(@task.id)
-      assert_equal "pending_verification", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "pending_verification", loop_config(@child, topic: @topic)["state"]
     end
 
     test "verification results cannot overwrite a user pause" do
       [ :verified, :awaiting_user, "INCOMPLETE" ].each do |result|
-        data = @child.reload.data.deep_dup
-        data["trigger"]["loop"]["state"] = "pending_verification"
-        @child.update!(data: data)
+        update_loop { |config| config["state"] = "pending_verification" }
         job = TriggerLoopVerifyJob.new
         job.stub(:pick_verifier_agent, @ai_bot) do
           job.stub(:verify_completion, ->(*) {
@@ -284,19 +268,17 @@ module Collavre
             end
           end
         end
-        assert_equal "paused", @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal "paused", loop_config(@child, topic: @topic)["state"]
       end
     end
 
     test "failed verification does not reroute an unavailable selected agent" do
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => -1)
-      @child.update!(data: data)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => -1) }
       job = TriggerLoopVerifyJob.new
       job.stub(:pick_verifier_agent, @ai_bot) do
         job.stub(:verify_completion, "INCOMPLETE") { job.perform(@task.id) }
       end
-      assert_equal "awaiting_user", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
       assert_nil @child.comments.order(:id).last.user_id
     end
 
@@ -304,23 +286,19 @@ module Collavre
       job = TriggerLoopVerifyJob.new
       job.stub(:pick_verifier_agent, @ai_bot) do
         job.stub(:verify_completion, ->(*) {
-          data = @child.reload.data.deep_dup
-          data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "start_comment_id" => 1000, "state" => "running")
-          @child.update!(data: data)
+          update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "start_comment_id" => 1000, "state" => "running") }
           :verified
         }) { job.perform(@task.id) }
       end
-      assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
     end
 
     test "keep without a goal inherits the drop container instructions in both evaluators" do
       instruction = Creative.create!(description: "Stage acceptance instructions", user: @human)
       CreativeShare.create!(creative: instruction, user: @ai_bot, permission: :read)
       @parent.update!(data: @parent.data.merge("context_ids" => [ instruction.id ]))
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "")
-      @child.update!(data: data)
-      assert_equal @parent, @child.trigger_loop_context
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "") }
+      assert_equal @parent, @child.trigger_loop_context(topic: @topic)
       verifier = TriggerLoopVerifyJob.new
       verifier.stub(:verify_completion, ->(_agent, instructions, *_args) {
         assert_includes instructions, instruction.description
@@ -328,22 +306,23 @@ module Collavre
       }) do
         verifier.perform(@task.id)
       end
-      assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
-      instructions = TriggerLoopCheckJob.new.send(:collect_loop_instructions, @child, @child.trigger_loop_context, @ai_bot)
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+      instructions = TriggerLoopCheckJob.new.send(:collect_loop_instructions, @child, @child.trigger_loop_context(topic: @topic), @ai_bot)
       assert_includes instructions, instruction.description
     end
 
     test "drop verification failure without an agent does not post a comment" do
       assert_no_difference -> { @child.comments.count } do
-        TriggerLoopVerifyJob.new.send(:post_verification_failed, @child, @topic, nil, 2, 10, "Incomplete")
+        job = TriggerLoopVerifyJob.new
+        job.instance_variable_set(:@loop_topic_id, @topic.id)
+        job.send(:post_verification_failed, @child, @topic, nil, 2, 10, "Incomplete")
       end
     end
 
     test "keep verifier receives goal and retries without forcing the previous agent" do
-      data = @child.data.deep_dup
-      data["trigger"]["loop"].merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Deliver keep")
-      @child.update!(data: data)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Deliver keep") }
       job = TriggerLoopVerifyJob.new
+      job.instance_variable_set(:@loop_topic_id, @topic.id) # set by #perform from the task
       assert_includes job.send(:collect_loop_instructions, @child, @child, @ai_bot), "Deliver keep"
       job.send(:post_verification_failed, @child, @topic, @ai_bot, 2, 10, "Missing tests")
       refute_match(/@/, @child.comments.order(:id).last.content)
@@ -384,7 +363,7 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "completed", @child.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "native incomplete explanation filters contexts for the chat agent" do
@@ -426,7 +405,7 @@ module Collavre
       AiClient.stub(:new, mock_ai_client("AWAITING_USER")) do
         TriggerLoopVerifyJob.perform_now(@task.id)
       end
-      assert_equal "awaiting_user", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
     end
 
     test "continues loop when verification returns INCOMPLETE" do
@@ -440,8 +419,8 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
-      assert_equal 2, @child.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+      assert_equal 2, loop_config(@child, topic: @topic)["current_iteration"]
     end
 
     test "continues when LLM verification fails" do
@@ -456,17 +435,24 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
     end
 
     test "skips when loop state is not pending_verification" do
-      @child.data["trigger"]["loop"]["state"] = "running"
-      @child.save!
+      update_loop { |config| config["state"] = "running" }
 
       TriggerLoopVerifyJob.perform_now(@task.id)
 
       @child.reload
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "skips when the task's topic has no loop and the parent stopped triggering" do
+      Creative.where(id: @parent.id).update_all(data: {})
+      LoopState.clear!(@child, topic: @topic)
+
+      assert_nil TriggerLoopVerifyJob.perform_now(@task.id)
+      assert_nil loop_config(@child, topic: @topic)
     end
 
     test "accepts DONE when no verifier agent available" do
@@ -475,7 +461,7 @@ module Collavre
       TriggerLoopVerifyJob.perform_now(@task.id)
 
       @child.reload
-      assert_equal "completed", @child.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "prefers a different AI agent for verification" do
@@ -513,9 +499,7 @@ module Collavre
     end
 
     test "transitions to max_reached when verification fails at last iteration" do
-      @child.data["trigger"]["loop"]["current_iteration"] = 9
-      @child.data["trigger"]["loop"]["max_iterations"] = 10
-      @child.save!
+      update_loop { |config| config.merge!("current_iteration" => 9, "max_iterations" => 10) }
 
       mock_client = mock_ai_client("INCOMPLETE: PR not created")
 
@@ -524,7 +508,7 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "max_reached", @child.data.dig("trigger", "loop", "state")
+      assert_equal "max_reached", loop_config(@child, topic: @topic)["state"]
     end
 
     test "verification adapter follows JSON contract for completed and awaiting work" do
@@ -579,6 +563,10 @@ module Collavre
     end
 
     private
+
+    def update_loop(&block)
+      LoopState.update!(@child, topic: @topic) { |config| block.call(config) }
+    end
 
     def mock_ai_client(response_text)
       obj = Object.new

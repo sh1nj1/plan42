@@ -18,7 +18,7 @@ module Collavre
       @turn = @creative.comments.create!(content: "@#{@agent.name}: Continue", topic: @topic, user: @user, skip_dispatch: true)
       @config = TriggerLoopConfig.build(@topic.id, source: "keep", generation: 4, start_comment_id: @turn.id,
         current_comment_id: @turn.id, agent_id: @agent.id, cooldown_seconds: 0)
-      @creative.update!(data: { "trigger" => { "keep_generation" => 4, "loop" => @config } })
+      seed_loop!(@creative, @config, topic: @topic)
       @context = @turn.reload.dispatch_payload.deep_stringify_keys
       @task = Task.create!(name: "Keep generation", agent: @agent, creative: @creative, topic_id: @topic.id,
         status: "running", trigger_event_name: "comment_created", trigger_event_payload: @context)
@@ -35,10 +35,8 @@ module Collavre
       test "stale generation has no execution or loop side effects at #{entry}" do
         prepare_entry(entry)
         # Deliberately reuse every old tuple field: only generation changes.
-        @creative.update!(data: @creative.reload.data.deep_merge("trigger" => {
-          "keep_generation" => 5, "loop" => { "generation" => 5 }
-        }))
-        before = @creative.reload.data.deep_dup
+        merge_loop!("generation" => 5)
+        before = loop_snapshot
         before_comments = @creative.comments.count
         clear_enqueued_jobs
         assert_no_difference "Task.count" do
@@ -46,7 +44,7 @@ module Collavre
             AiClient.stub(:new, ->(*) { flunk "Stale generation reached an evaluator" }) { attempt_entry(entry) }
           end
         end
-        assert_equal before, @creative.reload.data
+        assert_equal before, loop_snapshot
         assert_equal before_comments, @creative.comments.count
         assert_empty enqueued_jobs.select { |job| [ AiAgentJob, TriggerLoopVerifyJob, InlineAgentReplayJob ].include?(job[:job]) }
       end
@@ -62,16 +60,16 @@ module Collavre
         assert_empty Orchestration::TaskCoalescer.coalesce!(survivor, scope: scope)
         assert_equal "queued", @task.reload.status
         assert_equal "queued", waiter.reload.status
-        assert KeepLoop.task?(@creative.reload, @task)
-        assert_equal "running", @creative.data.dig("trigger", "loop", "state")
+        assert KeepLoop.task?(@creative, @task)
+        assert_equal "running", loop_config(@creative, topic: @topic)["state"]
 
         Orchestration::AgentOrchestrator.send(:refresh_deferred_context!, @task)
         assert_equal @turn.id, @task.reload.trigger_event_payload.dig("comment", "id")
         assert_equal 4, @task.trigger_event_payload.dig("comment", "keep_loop_generation")
-        assert KeepLoop.task?(@creative.reload, @task)
+        assert KeepLoop.task?(@creative, @task)
 
-        @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => { "generation" => 5 } }))
-        refute KeepLoop.task?(@creative.reload, @task)
+        merge_loop!("generation" => 5)
+        refute KeepLoop.task?(@creative, @task)
       end
     end
 
@@ -80,88 +78,87 @@ module Collavre
       waiter = Task.create!(name: "Ordinary", agent: @agent, creative: @creative, topic_id: @topic.id,
         status: "queued", trigger_event_name: "comment_created", trigger_event_payload: ordinary.dispatch_payload.deep_stringify_keys)
       next_turn = @creative.comments.create!(content: "New keep instruction", topic: @topic, user: @user, skip_dispatch: true)
-      @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => { "current_comment_id" => next_turn.id } }))
+      merge_loop!("current_comment_id" => next_turn.id)
       Orchestration::AgentOrchestrator.send(:refresh_deferred_context!, waiter)
       assert_equal ordinary.id, waiter.reload.trigger_event_payload.dig("comment", "id")
       assert_not_includes Array(waiter.trigger_event_payload[Orchestration::TaskCoalescer::PAYLOAD_KEY]), next_turn.id
     end
 
     test "duplicate check cannot evaluate the previous task between continuation turns" do
-      @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => {
-        "current_comment_id" => nil, "current_iteration" => 2, "max_iterations" => 3
-      } }))
-      before = @creative.reload.data.deep_dup
+      merge_loop!("current_comment_id" => nil, "current_iteration" => 2, "max_iterations" => 3)
+      before = loop_snapshot
       # Internal continuation snapshot checks still admit the nil anchor.
-      assert KeepLoop.admit!(@creative, generation: 4, comment_id: nil)
+      assert KeepLoop.admit!(@creative, topic: @topic, generation: 4, comment_id: nil)
       refute KeepLoop.task?(@creative, @task)
       AiClient.stub(:new, ->(*) { flunk "Previous turn evaluated during continuation gap" }) do
         TriggerLoopCheckJob.perform_now(@task.id)
       end
-      assert_equal before, @creative.reload.data
+      assert_equal before, loop_snapshot
       assert_empty enqueued_jobs.select { |job| job[:job] == TriggerLoopVerifyJob }
     end
 
     test "admission rejects legacy malformed absent and wrong-turn identities" do
       [ nil, false, 0, -1, "4", 3, { "start_comment_id" => @turn.id } ].each do |generation|
-        refute KeepLoop.admit!(@creative, generation: generation, comment_id: @turn.id)
+        refute KeepLoop.admit!(@creative, topic: @topic, generation: generation, comment_id: @turn.id)
       end
-      refute KeepLoop.admit!(@creative, generation: 4, comment_id: @turn.id + 1)
-      assert KeepLoop.admit!(@creative, generation: 4, comment_id: @turn.id)
+      refute KeepLoop.admit!(@creative, topic: @topic, generation: 4, comment_id: @turn.id + 1)
+      assert KeepLoop.admit!(@creative, topic: @topic, generation: 4, comment_id: @turn.id)
       @context["comment"].delete("keep_loop_generation")
       assert_equal :rejected, Orchestration::KeepDispatchAdmission.call(@context, @agent) { flunk "Missing identity admitted" }
-      @creative.update!(data: {})
-      refute KeepLoop.admit!(@creative, generation: 4, comment_id: @turn.id)
+      LoopState.clear!(@creative, topic: @topic)
+      refute KeepLoop.admit!(@creative, topic: @topic, generation: 4, comment_id: @turn.id)
     end
 
     test "stale reservation cannot replace or release a current same-anchor reservation" do
       Orchestration::KeepQueuedDispatches.reserve!(@context, @agent)
-      before = @creative.reload.data.deep_dup
+      before = loop_snapshot
       stale = @context.deep_merge("comment" => { "keep_loop_generation" => 3 })
       Orchestration::KeepQueuedDispatches.reserve!(stale, @agent)
       Orchestration::KeepQueuedDispatches.release!(stale, @agent)
-      assert_equal before, @creative.reload.data
-      assert Orchestration::KeepQueuedDispatches.pending?(@creative, @turn.id)
+      assert_equal before, loop_snapshot
+      assert Orchestration::KeepQueuedDispatches.pending?(@creative, @turn.id, topic: @topic)
     end
 
     test "pause resume restart and loop deletion never reuse a generation" do
       original = @context.deep_dup
       %w[pause resume].each do |action|
-        previous = @creative.reload.data.dig("trigger", "loop", "generation")
+        previous = loop_config(@creative, topic: @topic)["generation"]
         SystemEvents::Dispatcher.stub(:dispatch, [ @agent ]) do
           assert Creatives::TriggerActionCommand.new(creative: @creative, user: @user, action: action).call.success?
         end
-        assert_operator @creative.reload.data.dig("trigger", "loop", "generation"), :>, previous
+        assert_operator loop_config(@creative, topic: @topic)["generation"], :>, previous
       end
-      refute KeepLoop.admit!(@creative, generation: original.dig("comment", "keep_loop_generation"), comment_id: @turn.id)
-      @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => { "state" => "completed" } }))
-      previous = @creative.data.dig("trigger", "loop", "generation")
+      refute KeepLoop.admit!(@creative, topic: @topic, generation: original.dig("comment", "keep_loop_generation"), comment_id: @turn.id)
+      merge_loop!("state" => "completed")
+      previous = loop_config(@creative, topic: @topic)["generation"]
       SystemEvents::Dispatcher.stub(:dispatch, [ @agent ]) do
         Creatives::TriggerActionCommand.new(creative: @creative, user: @user, action: "restart").call
       end
-      assert_operator @creative.reload.data.dig("trigger", "loop", "generation"), :>, previous
-      previous = @creative.data.dig("trigger", "keep_generation")
-      @creative.comments.find(@creative.data.dig("trigger", "loop", "current_comment_id")).destroy!
-      assert_nil @creative.reload.data.dig("trigger", "loop")
+      assert_operator loop_config(@creative, topic: @topic)["generation"], :>, previous
+      previous = loop_config(@creative, topic: @topic)["generation"]
+      @creative.comments.find(loop_config(@creative, topic: @topic)["current_comment_id"]).destroy!
+      assert_nil loop_config(@creative, topic: @topic)
       fresh = @creative.comments.build(content: "/keep Continue", topic: @topic, user: @user, skip_dispatch: true)
       assert_nil Comments::KeepCommand.new(comment: fresh, user: @user).call
       fresh.save!
-      assert_operator @creative.reload.data.dig("trigger", "loop", "generation"), :>, previous
+      assert_operator loop_config(@creative, topic: @topic)["generation"], :>, previous
     end
 
     test "legacy loops recover through resume with a fresh integer generation" do
-      @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => { "generation" => nil, "state" => "paused" } }))
+      # Supersedes the generation-4 run: the topic's history still holds 4.
+      seed_loop!(@creative, @config.merge("generation" => nil, "state" => "paused"), topic: @topic)
       SystemEvents::Dispatcher.stub(:dispatch, [ @agent ]) do
         Creatives::TriggerActionCommand.new(creative: @creative, user: @user, action: "resume").call
       end
-      assert_equal 5, @creative.reload.data.dig("trigger", "loop", "generation")
+      assert_equal 5, loop_config(@creative, topic: @topic)["generation"]
     end
 
     test "an inline backend cannot permanently own an orphaned generation" do
       AiAgentJob.stub(:queue_adapter, ActiveJob::QueueAdapters::InlineAdapter.new) do
         travel 16.minutes do
           KeepLoopReconcileJob.perform_now
-          assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-          assert_equal 4, @creative.data.dig("trigger", "loop", "generation")
+          assert_equal "awaiting_user", loop_config(@creative, topic: @topic)["state"]
+          assert_equal 4, loop_config(@creative, topic: @topic)["generation"]
         end
       end
     end
@@ -177,7 +174,7 @@ module Collavre
         assert Orchestration::DeliveryRecord.claim_drop!(@task, @turn.id, context: @context)
         @task.update_columns(status: "failed")
       when :verify
-        @creative.update!(data: @creative.data.deep_merge("trigger" => { "loop" => { "state" => "pending_verification" } }))
+        merge_loop!("state" => "pending_verification")
       when :controls
         @control = Creatives::TriggerActionCommand.new(creative: Creative.find(@creative.id), user: @user, action: "pause")
       when :login_schedule, :login_execution
@@ -202,6 +199,16 @@ module Collavre
       end
     rescue CliProxy::Client::Error
       raise unless entry == :login_schedule
+    end
+
+    def merge_loop!(changes)
+      LoopState.update!(@creative, topic: @topic) { |config| config.deep_merge!(changes) }
+    end
+
+    # Everything a loop side effect could touch: creative data and the live run.
+    def loop_snapshot
+      run = live_loop_run(@creative, topic: @topic)
+      [ @creative.reload.data.deep_dup, run&.slice(:id, :config, :queued_dispatches, :recovery, :archived_at) ]
     end
 
     def prepare_login

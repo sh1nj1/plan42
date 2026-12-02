@@ -27,15 +27,35 @@ module Collavre
     end
 
     test "drop never dispatches or creates a trigger comment while keep owns the slot" do
+      topic = drop_trigger_topic
       %w[running pending_verification].each do |state|
-        config = TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state)
-        @child.update!(data: { "trigger" => { "loop" => config } })
+        config = seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "keep", state: state))
         SystemEvents::Dispatcher.stub(:dispatch_with_outcome, ->(*) { flunk "active keep must block drop dispatch" }) do
           assert_no_difference -> { @child.comments.count } do
             DropTriggerJob.perform_now(@parent.id, @child.id)
           end
         end
-        assert_equal config, @child.reload.data.dig("trigger", "loop")
+        assert_equal config, loop_config(@child, topic: topic)
+      end
+    end
+
+    test "drop runs independently of a keep loop in another topic" do
+      %w[running completed].each do |state|
+        main = @child.main_topic
+        keep = seed_loop!(@child, TriggerLoopConfig.build(main.id, source: "keep", state: state, goal: "Keep goal"))
+        dispatched = []
+        dispatcher = ->(_event, payload, **) { dispatched << payload.deep_stringify_keys.dig("comment", "id"); dispatch_outcome([ @ai_bot ]) }
+        SystemEvents::Dispatcher.stub(:dispatch_with_outcome, dispatcher) do
+          DropTriggerJob.perform_now(@parent.id, @child.id)
+        end
+        topic = @child.topics.find_by!(name: DropTriggerJob::DROP_TRIGGER_TOPIC_NAME)
+        drop = loop_config(@child, topic: topic)
+        assert_equal "running", drop["state"]
+        assert_nil drop["source"]
+        assert_equal topic.id, drop["trigger_topic_id"]
+        assert_equal @child.comments.where(topic_id: topic.id).order(:id).last.id, dispatched.last.to_i
+        assert_equal keep, loop_config(@child, topic: main)
+        LoopState.clear!(@child, topic: topic)
       end
     end
 
@@ -47,13 +67,12 @@ module Collavre
         old = @child.comments.order(:id).last
         Task.create!(name: "Old drop", status: "done", creative: @child, topic_id: old.topic_id,
                      agent: @ai_bot, trigger_event_payload: { "comment" => { "id" => old.id } })
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-          @child.main_topic.id, source: "keep", state: "completed"
-        ) } })
+        topic = Topic.find(old.topic_id)
+        seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "keep", state: "completed"))
         DropTriggerJob.perform_now(@parent.id, @child.id)
         fresh = @child.comments.order(:id).last
         refute_equal old.id, fresh.id
-        assert_equal fresh.id, @child.reload.data.dig("trigger", "loop", "start_comment_id")
+        assert_equal fresh.id, loop_config(@child, topic: topic)["start_comment_id"]
         assert_equal fresh.id, dispatched.last.to_i
         assert_no_difference -> { @child.comments.count } do
           DropTriggerJob.perform_now(@parent.id, @child.id)
@@ -63,29 +82,26 @@ module Collavre
     end
 
     test "drop startup replaces inactive keep state and stays idempotent" do
+      topic = drop_trigger_topic
       %w[completed max_reached stuck paused awaiting_user idle].each do |state|
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-          @child.main_topic.id, source: "keep", state: state, goal: "Old goal"
-        ) } })
-        topic = @child.topics.find_or_create_by!(name: "Drop Trigger") { |record| record.user = @owner }
+        seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "keep", state: state, goal: "Old goal"))
         job = DropTriggerJob.new
         job.send(:initialize_trigger_loop, @child, topic)
-        loop_data = @child.reload.data.dig("trigger", "loop")
+        loop_data = loop_config(@child, topic: topic)
         assert_equal "running", loop_data["state"]
         assert_equal topic.id, loop_data["trigger_topic_id"]
-        refute @child.keep_loop?
+        refute @child.keep_loop?(topic: topic)
         assert_nil loop_data["goal"]
-        job.send(:initialize_trigger_loop, @child, @child.main_topic)
-        assert_equal loop_data, @child.reload.data.dig("trigger", "loop")
+        job.send(:initialize_trigger_loop, @child, topic)
+        assert_equal loop_data, loop_config(@child, topic: topic)
       end
     end
 
     test "drop startup preserves active keep loops" do
       %w[running pending_verification].each do |state|
-        existing = TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state, goal: "Active goal")
-        @child.update!(data: { "trigger" => { "loop" => existing } })
+        existing = seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state, goal: "Active goal"))
         DropTriggerJob.new.send(:initialize_trigger_loop, @child, @child.main_topic)
-        assert_equal existing, @child.reload.data.dig("trigger", "loop")
+        assert_equal existing, loop_config(@child, topic: @child.main_topic)
       end
     end
 
@@ -97,20 +113,22 @@ module Collavre
 
       DropTriggerJob.new.send(:initialize_trigger_loop, stale, topic)
 
-      assert_equal "project", @child.reload.creative_type
-      assert_equal [ @parent.id ], @child.data["context_ids"]
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
-      assert_equal topic.id, @child.data.dig("trigger", "loop", "trigger_topic_id")
+      assert_equal latest, @child.reload.data
+      assert_equal "project", @child.creative_type
+      assert_equal "running", loop_config(@child, topic: topic)["state"]
+      assert_equal topic.id, loop_config(@child, topic: topic)["trigger_topic_id"]
     end
 
     test "stale initialization does not reset an already initialized loop" do
       stale = Creative.find(@child.id)
-      latest = { "kind" => "project", "trigger" => { "loop" => { "state" => "paused", "current_iteration" => 7 } } }
+      latest = { "kind" => "project" }
       Creative.where(id: @child.id).update_all(data: latest)
+      existing = seed_loop!(@child, { "state" => "paused", "current_iteration" => 7 }, topic: @child.main_topic)
 
       DropTriggerJob.new.send(:initialize_trigger_loop, stale, @child.main_topic)
 
       assert_equal latest, @child.reload.data
+      assert_equal existing, loop_config(@child, topic: @child.main_topic)
     end
 
     test "creates trigger topic and comment on child creative" do
@@ -167,7 +185,8 @@ module Collavre
         end
       end
 
-      assert_nil @child.reload.data&.dig("trigger", "loop")
+      assert_nil loop_config(@child, topic: topic)
+      assert_nil loop_config(@child)
       assert_empty @child.comments.where(topic_id: topic.id)
       refute dispatched
     end
@@ -544,6 +563,12 @@ module Collavre
       comment = @child.comments.last
       refute_includes comment.content, "<p>"
       refute_includes comment.content, "<strong>"
+    end
+
+    private
+
+    def drop_trigger_topic
+      @child.topics.find_or_create_by!(name: DropTriggerJob::DROP_TRIGGER_TOPIC_NAME) { |record| record.user = @owner }
     end
   end
 end

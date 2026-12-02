@@ -19,10 +19,9 @@ module Collavre
 
       test "keep resume and restart require acknowledged dispatch" do
         { "resume" => "paused", "restart" => "completed" }.each do |action, state|
-          @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-            @child.main_topic.id, source: "keep", state: state
-          ) } })
-          previous = @child.reload.data.deep_dup
+          seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state))
+          previous = loop_config(@child, topic: @child.main_topic).deep_dup
+          previous_data = @child.reload.data.deep_dup
           dispatch = lambda do |*args, **options|
             raise ActiveJob::EnqueueError if options[:require_enqueue_ack]
             [ users(:ai_bot) ]
@@ -30,23 +29,26 @@ module Collavre
           SystemEvents::Dispatcher.stub(:dispatch, dispatch) do
             assert_raises(ActiveJob::EnqueueError) { command(action: action).call }
           end
-          assert_equal previous, @child.reload.data
+          assert_equal previous, loop_config(@child, topic: @child.main_topic)
+          assert_equal previous_data, @child.reload.data
         end
       end
 
       test "keep controls roll back the entire transition when dispatch raises" do
         { "resume" => "paused", "restart" => "completed" }.each do |action, state|
-          @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@child, TriggerLoopConfig.build(
             @child.main_topic.id, source: "keep", state: state, current_iteration: 3
-          ) } })
-          previous = @child.reload.data.deep_dup
+          ))
+          previous = loop_config(@child, topic: @child.main_topic).deep_dup
+          previous_data = @child.reload.data.deep_dup
           error = RuntimeError.new("dispatch failed")
           SystemEvents::Dispatcher.stub(:dispatch, ->(*) { raise error }) do
             assert_no_difference -> { @child.comments.count } do
               assert_same error, assert_raises(RuntimeError) { command(action: action).call }
             end
           end
-          assert_equal previous, @child.reload.data
+          assert_equal previous, loop_config(@child, topic: @child.main_topic)
+          assert_equal previous_data, @child.reload.data
           SystemEvents::Dispatcher.stub(:dispatch, [ users(:ai_bot) ]) do
             assert_difference -> { @child.comments.count }, 1 do
               assert command(action: action).call.success?
@@ -57,53 +59,62 @@ module Collavre
 
       test "keep controls roll back when continuation creation fails" do
         { "resume" => "awaiting_user", "restart" => "max_reached" }.each do |action, state|
-          @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@child, TriggerLoopConfig.build(
             @child.main_topic.id, source: "keep", state: state, current_iteration: 4
-          ) } })
-          previous = @child.reload.data.deep_dup
+          ))
+          previous = loop_config(@child, topic: @child.main_topic).deep_dup
+          previous_data = @child.reload.data.deep_dup
           operation = command(action: action)
           operation.stub(:create_trigger_comment, ->(*) { raise "creation failed" }) do
             assert_raises(RuntimeError) { operation.call }
           end
-          assert_equal previous, @child.reload.data
+          assert_equal previous, loop_config(@child, topic: @child.main_topic)
+          assert_equal previous_data, @child.reload.data
         end
       end
 
       test "controls without an initial loop cannot mutate a concurrently created loop" do
         { "pause" => "running", "resume" => "paused", "restart" => "completed" }.each do |action, state|
           [ "keep", "drop" ].each do |source|
-            @child.update!(data: {})
+            Collavre::LoopRun.live.where(creative_id: @child.id).find_each(&:archive!)
             operation = command(action: action)
-            replacement = { "trigger" => { "loop" => TriggerLoopConfig.build(
-              @child.main_topic.id, source: source, state: state
-            ) } }
-            Creative.where(id: @child.id).update_all(data: replacement)
-
-            SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Stale control dispatched" }) do
-              assert_no_difference -> { @child.comments.count } do
-                assert operation.call.success?
+            replacement = TriggerLoopConfig.build(@child.main_topic.id, source: source, state: state)
+            original = Comments::TopicMutation.method(:call)
+            created = false
+            # The loop appears after the command read the (absent) loop state.
+            Comments::TopicMutation.stub(:call, lambda { |topic_id, creative_id, &block|
+              unless created
+                created = true
+                seed_loop!(@child, replacement)
+              end
+              original.call(topic_id, creative_id, &block)
+            }) do
+              SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Stale control dispatched" }) do
+                assert_no_difference -> { @child.comments.count } do
+                  assert operation.call.success?
+                end
               end
             end
-            assert_equal replacement, @child.reload.data
+            assert_equal replacement, loop_config(@child, topic: @child.main_topic)
           end
         end
       end
 
       test "stale controls preserve a replacement keep in the same topic" do
         { "pause" => "running", "resume" => "paused", "restart" => "completed" }.each do |action, state|
-          @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@child, TriggerLoopConfig.build(
             @child.main_topic.id, source: "keep", state: state, start_comment_id: 100
-          ) } })
+          ))
           operation = command(action: action)
-          replacement = @child.data.deep_dup
-          replacement["trigger"]["loop"]["start_comment_id"] = 200
-          replacement["trigger"]["loop"]["generation"] += 1
+          replacement = loop_config(@child, topic: @child.main_topic).deep_dup
+          replacement["start_comment_id"] = 200
+          replacement["generation"] += 1
           original = Comments::TopicMutation.method(:call)
           intercepted = false
           Comments::TopicMutation.stub(:call, lambda { |topic_id, creative_id, &block|
             unless intercepted
               intercepted = true
-              Creative.where(id: @child.id).update_all(data: replacement)
+              seed_loop!(@child, replacement)
             end
             original.call(topic_id, creative_id, &block)
           }) do
@@ -113,20 +124,21 @@ module Collavre
               end
             end
           end
-          assert_equal replacement, @child.reload.data
+          assert_equal replacement, loop_config(@child, topic: @child.main_topic)
         end
       end
 
       test "stale controls do not lock or resume a replacement topic" do
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-          @child.main_topic.id, source: "keep", state: "paused"
-        ) } })
-        operation = command(action: "resume")
+        main_topic = @child.main_topic
+        seed_loop!(@child, TriggerLoopConfig.build(main_topic.id, source: "keep", state: "paused"))
+        # The control targets the loop the user saw in the Main topic.
+        operation = command(action: "resume", topic_id: main_topic.id)
         replacement_topic = @child.topics.create!(name: "Replacement", user: @user)
-        replacement = @child.data.deep_dup
-        replacement["trigger"]["loop"]["trigger_topic_id"] = replacement_topic.id
-        replacement["trigger"]["loop"]["generation"] += 1
-        Creative.where(id: @child.id).update_all(data: replacement)
+        replacement = loop_config(@child, topic: main_topic).deep_dup
+        replacement["trigger_topic_id"] = replacement_topic.id
+        replacement["generation"] += 1
+        LoopState.clear!(@child, topic: main_topic)
+        seed_loop!(@child, replacement)
         locked_topics = []
         original = Comments::TopicMutation.method(:call)
         Comments::TopicMutation.stub(:call, lambda { |topic_id, creative_id, &block|
@@ -137,19 +149,20 @@ module Collavre
             operation.call
           end
         end
-        assert_equal [ @child.main_topic.id ], locked_topics
-        assert_equal replacement, @child.reload.data
+        assert_equal [ main_topic.id ], locked_topics
+        assert_nil loop_config(@child, topic: main_topic)
+        assert_equal replacement, loop_config(@child, topic: replacement_topic)
       end
 
       test "keep resume and restart reject a missing selected agent" do
       { "resume" => "paused", "restart" => "completed" }.each do |action, state|
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@child, TriggerLoopConfig.build(
           @child.main_topic.id, source: "keep", agent_id: -1, state: state
-        ) } })
+        ))
         assert_no_difference -> { @child.comments.count } do
           refute command(action: action).call.success?
         end
-        assert_equal state, @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal state, loop_config(@child, topic: @child.main_topic)["state"]
       end
     end
 
@@ -157,7 +170,7 @@ module Collavre
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @container, user: agent, permission: :write)
         topic = @child.topics.find_or_create_by!(name: "Drop Trigger") { |record| record.user = @user }
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(topic.id, state: "paused") } })
+        seed_loop!(@child, TriggerLoopConfig.build(topic.id, state: "paused"))
         previous_adapter = ActiveJob::Base.queue_adapter
         ActiveJob::Base.queue_adapter = :test
         assert command(action: "resume").call.success?
@@ -169,28 +182,24 @@ module Collavre
       test "keep pause resume and restart reuse trigger actions with ambient routing" do
         SystemEvents::Dispatcher.stub(:dispatch, [ users(:ai_bot) ]) do
         topic = @child.main_topic
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-          topic.id, source: "keep", goal: "Ship the feature"
-        ) } })
+        seed_loop!(@child, TriggerLoopConfig.build(topic.id, source: "keep", goal: "Ship the feature"))
 
         assert command(action: "pause").call.success?
-        assert_equal "paused", @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal "paused", loop_config(@child, topic: topic)["state"]
         assert_difference -> { @child.comments.count }, 1 do
           assert command(action: "resume").call.success?
         end
         refute_match(/@/, @child.comments.order(:id).last.content)
 
-        data = @child.data.deep_dup
-        data["trigger"]["loop"]["state"] = "completed"
-        @child.update!(data: data)
+        LoopState.update!(@child, topic: topic) { |config| config["state"] = "completed" }
         assert_difference -> { @child.comments.count }, 1 do
           assert command(action: "restart").call.success?
         end
         assert_includes @child.comments.order(:id).last.content, "Ship the feature"
-        assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
-        assert_equal "keep", @child.data.dig("trigger", "loop", "source")
+        assert_equal "running", loop_config(@child, topic: topic)["state"]
+        assert_equal "keep", loop_config(@child, topic: topic)["source"]
         assert_equal topic.id, @child.comments.order(:id).last.topic_id
-        assert_equal @container, @child.trigger_loop_context
+        assert_equal @container, @child.trigger_loop_context(topic: topic)
         end
       end
 
@@ -259,15 +268,15 @@ module Collavre
         set_loop_state("running", "current_iteration" => 2)
 
         assert command(action: "pause").call.success?
-        assert_equal "paused", @child.reload.data.dig("trigger", "loop", "state")
-        assert_equal 2, @child.data.dig("trigger", "loop", "current_iteration")
+        assert_equal "paused", loop_config(@child)["state"]
+        assert_equal 2, loop_config(@child)["current_iteration"]
       end
 
       test "pause leaves an ineligible loop state unchanged" do
         set_loop_state("completed")
 
         assert command(action: "pause").call.success?
-        assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal "completed", loop_config(@child)["state"]
       end
 
       test "resume transitions eligible state and posts continuation" do
@@ -278,7 +287,7 @@ module Collavre
 
         assert command.call.success?
         assert posted
-        assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal "running", loop_config(@child)["state"]
       end
 
       test "restart resets loop counters and posts a fresh trigger" do
@@ -289,7 +298,7 @@ module Collavre
 
         assert command.call.success?
         assert posted
-        loop_data = @child.reload.data.dig("trigger", "loop")
+        loop_data = loop_config(@child)
         assert_equal "running", loop_data["state"]
         assert_equal 0, loop_data["current_iteration"]
         assert_equal 0, loop_data["infra_retry_count"]
@@ -311,30 +320,28 @@ module Collavre
         { "pause" => "running", "resume" => "paused", "restart" => "completed" }.each do |action, state|
           set_loop_state(state)
           stale = Creative.find(@child.id)
-          latest = @child.data.deep_merge("kind" => "project", "trigger" => { "loop" => { "max_iterations" => 42 } })
-          Creative.where(id: @child.id).update_all(data: latest)
+          Creative.where(id: @child.id).update_all(data: (@child.data || {}).merge("kind" => "project"))
+          LoopState.update!(@child, topic: @child.main_topic) { |config| config["max_iterations"] = 42 }
           operation = command(creative: stale, action: action)
           operation.define_singleton_method(:post_continue_to_agent) { }
           operation.define_singleton_method(:post_restart_trigger) { }
 
           assert operation.call.success?
           assert_equal "project", @child.reload.creative_type
-          assert_equal 42, @child.data.dig("trigger", "loop", "max_iterations")
-          assert_equal(action == "pause" ? "paused" : "running", @child.data.dig("trigger", "loop", "state"))
+          assert_equal 42, loop_config(@child)["max_iterations"]
+          assert_equal(action == "pause" ? "paused" : "running", loop_config(@child)["state"])
         end
       end
 
       test "keep controls preserve concurrently updated iteration settings" do
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
-          @child.main_topic.id, source: "keep", current_comment_id: 999
-        ) } })
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", current_comment_id: 999))
         stale = Creative.find(@child.id)
-        latest = @child.data.deep_merge("kind" => "project", "trigger" => { "loop" => { "max_iterations" => 42 } })
-        Creative.where(id: @child.id).update_all(data: latest)
+        Creative.where(id: @child.id).update_all(data: (@child.data || {}).merge("kind" => "project"))
+        LoopState.update!(@child, topic: @child.main_topic) { |config| config["max_iterations"] = 42 }
         assert command(creative: stale, action: "pause").call.success?
-        assert_equal "paused", @child.reload.data.dig("trigger", "loop", "state")
-        assert_equal 42, @child.data.dig("trigger", "loop", "max_iterations")
-        assert_equal "project", @child.creative_type
+        assert_equal "paused", loop_config(@child)["state"]
+        assert_equal 42, loop_config(@child)["max_iterations"]
+        assert_equal "project", @child.reload.creative_type
       end
 
       test "stale pause cannot overwrite a newly completed loop" do
@@ -343,28 +350,27 @@ module Collavre
         set_loop_state("completed")
 
         assert command(creative: stale, action: "pause").call.success?
-        assert_equal "completed", @child.reload.data.dig("trigger", "loop", "state")
+        assert_equal "completed", loop_config(@child)["state"]
       end
 
       test "keep resume revalidates pause control version and agent before posting" do
         agent = users(:ai_bot)
         share = CreativeShare.create!(creative: @child, user: agent, permission: :feedback)
         %w[pause version permission].each do |change|
-          @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+          seed_loop!(@child, TriggerLoopConfig.build(
             @child.main_topic.id, source: "keep", state: "paused", agent_id: agent.id
-          ) } })
+          ))
+          topic = @child.main_topic
           operation = command(action: "resume")
           original = operation.method(:post_continue_to_agent)
           operation.define_singleton_method(:post_continue_to_agent) do
-            data = @creative.reload.data.deep_dup
             case change
-            when "pause" then data["trigger"]["loop"]["state"] = "paused"
-            when "version" then data["trigger"]["loop"]["control_version"] += 1
+            when "pause" then LoopState.update!(@creative, topic: topic) { |config| config["state"] = "paused" }
+            when "version" then LoopState.update!(@creative, topic: topic) { |config| config["control_version"] += 1 }
             when "permission"
               share.destroy!
               CreativeSharesCache.where(creative: @creative, user: agent).delete_all
             end
-            @creative.update!(data: data)
             original.call
           end
           SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "Stale resume must not dispatch" }) do
@@ -373,16 +379,16 @@ module Collavre
             end
           end
           expected = change == "pause" ? "paused" : (change == "permission" ? "awaiting_user" : "running")
-          assert_equal expected, @child.reload.data.dig("trigger", "loop", "state")
+          assert_equal expected, loop_config(@child, topic: topic)["state"]
         end
       end
 
       test "keep resume dispatches once under the creative lock" do
         agent = users(:ai_bot)
         CreativeShare.create!(creative: @child, user: agent, permission: :feedback)
-        @child.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+        seed_loop!(@child, TriggerLoopConfig.build(
           @child.main_topic.id, source: "keep", state: "paused", agent_id: agent.id
-        ) } })
+        ))
         depth = 0
         original_lock = @child.method(:with_lock)
         @child.define_singleton_method(:with_lock) do |*args, &block|
@@ -417,12 +423,12 @@ module Collavre
 
       private
 
-      def command(creative: @child, user: @user, action:, enabled: nil)
-        TriggerActionCommand.new(creative: creative, user: user, action: action, enabled: enabled)
+      def command(creative: @child, user: @user, action:, enabled: nil, topic_id: nil)
+        TriggerActionCommand.new(creative: creative, user: user, action: action, enabled: enabled, topic_id: topic_id)
       end
 
       def set_loop_state(state, attributes = {})
-        @child.update!(data: { "trigger" => { "loop" => attributes.merge("state" => state) } })
+        seed_loop!(@child, attributes.merge("state" => state))
       end
     end
   end

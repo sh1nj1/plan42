@@ -12,7 +12,7 @@ module Collavre
         @anchor = @creative.comments.create!(content: "Covering turn", user: users(:one), topic: @topic, skip_dispatch: true)
         @turn = @creative.comments.create!(content: "Keep turn", user: users(:one), topic: @topic, skip_dispatch: true)
         @config = TriggerLoopConfig.build(@topic.id, source: "keep", start_comment_id: @turn.id, current_comment_id: @turn.id)
-        @creative.update!(data: { "trigger" => { "loop" => @config } })
+        seed_loop!(@creative, @config)
         @task = Task.create!(name: "Covering task", status: "running", agent: @agent, creative: @creative,
           topic_id: @topic.id, trigger_event_name: "comment_created", trigger_event_payload: @anchor.dispatch_payload.deep_stringify_keys)
         assert DeliveryRecord.claim_drop!(@task, @turn.id)
@@ -20,11 +20,11 @@ module Collavre
 
       test "replacement keep does not restore a superseded turn" do
         replacement = @config.merge("start_comment_id" => @turn.id + 1, "current_comment_id" => @turn.id + 1)
-        @creative.update!(data: { "trigger" => { "loop" => replacement } })
+        seed_loop!(@creative, replacement)
         AiAgentJob.stub(:perform_later, ->(*) { flunk "Superseded keep was enqueued" }) do
           Matcher.stub(:permits_creative_access?, true) { @task.update!(status: "failed") }
         end
-        assert_equal replacement, @creative.reload.data.dig("trigger", "loop")
+        assert_equal replacement, loop_config(@creative, topic: @topic)
         assert_includes DeliveryRecord.rejected_restore_ids_in(@task.reload.trigger_event_payload), @turn.id
         KeepLoop.stub(:admit!, ->(*) { flunk "Rejected obsolete restore was swept again" }) { DeliveryRecord.restore!(@task) }
       end
@@ -32,22 +32,22 @@ module Collavre
       test "late drop retains the original dispatch generation after replacement" do
         original_context = @turn.reload.dispatch_payload.deep_stringify_keys
         replacement = @config.merge("start_comment_id" => @turn.id + 1, "current_comment_id" => @turn.id + 1)
-        @creative.update!(data: { "trigger" => { "loop" => replacement } })
+        seed_loop!(@creative, replacement)
         # Emulate a queued job reaching the late-drop gate for the first time.
         @task.update_columns(trigger_event_payload: @anchor.dispatch_payload.deep_stringify_keys)
         assert DeliveryRecord.claim_drop!(@task, @turn.id, context: original_context)
         AiAgentJob.stub(:perform_later, ->(*) { flunk "Late superseded keep was enqueued" }) do
           Matcher.stub(:permits_creative_access?, true) { @task.update!(status: "failed") }
         end
-        assert_equal replacement, @creative.reload.data.dig("trigger", "loop")
+        assert_equal replacement, loop_config(@creative, topic: @topic)
       end
 
       test "paused keep does not restore work" do
-        @creative.update!(data: { "trigger" => { "loop" => @config.merge("state" => "paused") } })
+        seed_loop!(@creative, @config.merge("state" => "paused"))
         AiAgentJob.stub(:perform_later, ->(*) { flunk "Paused keep was enqueued" }) do
           Matcher.stub(:permits_creative_access?, true) { @task.update!(status: "failed") }
         end
-        assert_equal "paused", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "paused", loop_config(@creative, topic: @topic)&.dig("state")
       end
 
       test "acknowledged current keep restoration retains ownership and strips drop metadata" do
@@ -58,7 +58,7 @@ module Collavre
         assert_equal 1, enqueued.size
         refute enqueued.first.last.key?(KeepDispatchRestoration::KEY)
         assert_equal [ @turn.id ], DeliveryRecord.restored_ids_in(@task.reload.trigger_event_payload)
-        assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "running", loop_config(@creative, topic: @topic)&.dig("state")
       end
 
       test "rejected ordinary restoration remains retryable in the same keep topic" do
@@ -78,7 +78,7 @@ module Collavre
           AiAgentJob.stub(:perform_later, false) { @task.update!(status: "failed") }
         end
         assert_empty DeliveryRecord.restored_ids_in(@task.reload.trigger_event_payload)
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
+        assert_equal "awaiting_user", loop_config(@creative, topic: @topic)&.dig("state")
       end
     end
   end

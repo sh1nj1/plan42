@@ -74,14 +74,14 @@ module Collavre
       LoopState.with_lock(creative, topic: origin.topic_id) do
         config = LoopState.read(creative, topic: origin.topic_id)
         next unless config && HANDOFF_STATES.include?(config["state"])
-        next unless creative.keep_loop? && creative.trigger_loop_task?(origin)
+        next unless creative.keep_loop?(topic: origin.topic_id) && creative.trigger_loop_task?(origin)
         next unless config["trigger_topic_id"].nil? || config["trigger_topic_id"] == origin.topic_id
 
         comment_id = config["current_comment_id"] || origin.trigger_event_payload&.dig("comment", "id")
         context[KeepLoop::CONTINUATION_KEY] = { "comment_id" => comment_id, "generation" => config["generation"] }.compact
         origin.update_columns(trigger_event_payload: (origin.trigger_event_payload || {}).merge(KeepLoop::CONTINUED_KEY => true))
         # Bump even while running so an in-flight check of the asking turn goes stale.
-        resume = config["state"] == "awaiting_user" && !creative.keep_loop_agent_unavailable?
+        resume = config["state"] == "awaiting_user" && !creative.keep_loop_agent_unavailable?(topic: origin.topic_id)
         LoopState.update!(creative, topic: origin.topic_id) do |current|
           current["state"] = "running" if resume
           LoopState.bump_control_version(current)

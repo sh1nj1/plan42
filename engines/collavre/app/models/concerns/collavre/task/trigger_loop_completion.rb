@@ -20,12 +20,12 @@ module Collavre
         target = creative
         LoopState.with_lock(target, topic: topic_id) do
           config = LoopState.read(target, topic: topic_id)
-          next unless target.keep_loop? && config["state"] == "running"
+          next unless target.keep_loop?(topic: topic_id) && config["state"] == "running"
           next unless config["trigger_topic_id"] == topic_id && terminated_keep_turn?(target)
           next if surviving_keep_turn?(target)
           # Restored dispatches have no sibling Task until their queued job starts.
           next if Orchestration::DeliveryRecord.pending_restoration?(self.class.find(id), comment_id: config["current_comment_id"])
-          next if Orchestration::KeepQueuedDispatches.pending?(target, config["current_comment_id"])
+          next if Orchestration::KeepQueuedDispatches.pending?(target, config["current_comment_id"], topic: topic_id)
 
           LoopState.await_user!(target, topic: topic_id)
         end
@@ -73,7 +73,7 @@ module Collavre
         # Pending and completed replays own completion instead of the login card.
         return false if loop_completion_delegated_to_replay? || unsuccessful_loop_response?
         return false unless completion_owning_turn?
-        return false unless creative&.trigger_loop_enabled? && creative.trigger_loop_task?(self)
+        return false unless creative&.trigger_loop_enabled?(topic: topic_id) && creative.trigger_loop_task?(self)
 
         # Only trigger loop check for tasks in the loop's trigger topic
         # to avoid cross-topic contamination from unrelated AI conversations
@@ -109,9 +109,9 @@ module Collavre
         Comments::TopicMutation.call(topic_id, creative_id) do
           LoopState.with_lock(creative, topic: topic_id) do
             config = LoopState.read(creative, topic: topic_id)
-            next unless creative.keep_loop? && config["state"] == "running" && creative.trigger_loop_task?(self.class.find(id))
+            next unless creative.keep_loop?(topic: topic_id) && config["state"] == "running" && creative.trigger_loop_task?(self.class.find(id))
             record_loop_check_publication(failed: true)
-            next if surviving_keep_turn?(creative) || Orchestration::KeepQueuedDispatches.pending?(creative, config["current_comment_id"])
+            next if surviving_keep_turn?(creative) || Orchestration::KeepQueuedDispatches.pending?(creative, config["current_comment_id"], topic: topic_id)
 
             LoopState.await_user!(creative, topic: topic_id)
           end

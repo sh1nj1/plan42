@@ -19,11 +19,9 @@ module Collavre
       return unless task&.creative
 
       child_creative = task.creative
-      parent_creative = child_creative.trigger_loop_context
-      return unless child_creative.trigger_loop_enabled?
-
-      loop_config = LoopState.read(child_creative, topic: task.topic_id)
-      return unless loop_config && loop_config["state"] == "pending_verification"
+      parent_creative = child_creative.trigger_loop_context(topic: task.topic_id)
+      loop_config = verifiable_loop(task)
+      return unless loop_config
 
       topic = trigger_completion_topic(task, loop_config)
       return unless topic
@@ -74,11 +72,20 @@ module Collavre
 
     private
 
+    # The task's topic loop when it awaits verification.
+    def verifiable_loop(task)
+      @loop_topic_id = task.topic_id
+      return unless task.creative.trigger_loop_enabled?(topic: loop_topic_id)
+
+      loop_config = LoopState.read(task.creative, topic: loop_topic_id)
+      loop_config if loop_config && loop_config["state"] == "pending_verification"
+    end
+
     # Pick a verifier AI agent: prefer one with feedback+ permission that
     # is NOT the original task agent. Fall back to the task agent only if
     # no other AI agent exists.
     def pick_verifier_agent(_creative, task_agent_id, child_creative)
-      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?
+      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?(topic: loop_topic_id)
       ai_agents = (child_creative.all_shared_users(:feedback).map(&:user) + [ task_agent ]).compact.uniq(&:id)
                           .select { |agent| decision_capable?(agent, child_creative) }
 
@@ -133,7 +140,7 @@ module Collavre
       agent = task.creative.find_ai_agent(:feedback, capability: :chat)
       if result["source"] == "judge" && agent
         creative = task.creative
-        instructions = collect_loop_instructions(creative, creative.trigger_loop_context, agent)
+        instructions = collect_loop_instructions(creative, creative.trigger_loop_context(topic: loop_topic_id), agent)
         prompt = verification_prompt(instructions, agent_response)
         explanation = decision_client(agent, task, VERIFY_SYSTEM_PROMPT).chat([
           { role: "user", text: "#{prompt}\nThe decision is INCOMPLETE. List only the unexecuted actions as a short explanation." }
@@ -145,8 +152,8 @@ module Collavre
     end
 
     def post_verification_failed(child_creative, topic, task_agent, iteration, max, reason)
-      task_agent = continuation_agent(child_creative, topic) if child_creative.keep_loop?
-      return unless task_agent || child_creative.keep_loop?
+      task_agent = continuation_agent(child_creative, topic) if child_creative.keep_loop?(topic: loop_topic_id)
+      return unless task_agent || child_creative.keep_loop?(topic: loop_topic_id)
 
       content = "#{"@#{task_agent.name}: " if task_agent}#{I18n.t(
         'collavre.trigger_loop.verification_failed',

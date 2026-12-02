@@ -11,7 +11,7 @@ module Collavre
           payload = row&.trigger_event_payload
           next unless payload.is_a?(Hash)
           recorded_keep = payload.dig(KeepDispatchRestoration::KEY)&.key?(comment_id.to_s)
-          next unless recorded_keep || (creative&.keep_loop? && LoopState.current_comment_id(creative, topic: task.topic_id) == comment_id.to_i)
+          next unless recorded_keep || (creative&.keep_loop?(topic: task.topic_id) && LoopState.current_comment_id(creative, topic: task.topic_id) == comment_id.to_i)
           next if restored_ids_in(payload).include?(comment_id.to_i)
 
           rejected = (rejected_restore_ids_in(payload) + [ comment_id.to_i ]).uniq.sort

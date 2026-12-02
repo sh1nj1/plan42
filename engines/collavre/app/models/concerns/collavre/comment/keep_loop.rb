@@ -67,7 +67,7 @@ module Collavre
 
       def dispatch_loop_comment
         agents = SystemEvents::Dispatcher.dispatch("comment_created", dispatch_payload,
-          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(self), require_enqueue_ack: creative.keep_loop?)
+          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(self), require_enqueue_ack: creative.keep_loop?(topic: topic_id))
         reconcile_loop_dispatch(agents)
       rescue StandardError
         reconcile_loop_dispatch([], notify: false)
@@ -75,7 +75,7 @@ module Collavre
       end
 
       def reconcile_loop_dispatch(agents, notify: true)
-        return unless creative.keep_loop?
+        return unless creative.keep_loop?(topic: topic_id)
 
         LoopState.with_lock(creative, topic: topic_id) do
           loop_data = LoopState.read(creative, topic: topic_id)
@@ -95,7 +95,7 @@ module Collavre
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == snapshot
             next unless snapshot["state"] == "running"
-            if creative.keep_loop_agent_unavailable?
+            if creative.keep_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
@@ -106,10 +106,10 @@ module Collavre
       end
 
       def create_loop_resume(iteration, max)
-        return unless creative.trigger_loop_enabled?
+        return unless creative.trigger_loop_enabled?(topic: topic_id)
 
-        agent = creative.trigger_loop_agent
-        return unless agent || creative.keep_loop?
+        agent = creative.trigger_loop_agent(topic: topic_id)
+        return unless agent || creative.keep_loop?(topic: topic_id)
 
         comment = creative.comments.create!(
           content: "#{"@#{agent.name}: " if agent}#{I18n.t(
@@ -123,7 +123,7 @@ module Collavre
           loop_continuation: true, skip_dispatch: true
         )
         agents = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
-          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(comment), require_enqueue_ack: creative.keep_loop?)
+          source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(comment), require_enqueue_ack: creative.keep_loop?(topic: topic_id))
         comment.send(:reconcile_loop_dispatch, agents)
         comment
       end
