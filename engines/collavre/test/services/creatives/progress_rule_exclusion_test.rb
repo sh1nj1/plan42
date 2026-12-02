@@ -78,6 +78,20 @@ module Creatives
       assert_in_delta 1.0, @parent.reload.progress
     end
 
+    test "archiving a linked rule shell does not refresh the shell's parent" do
+      leaf = create(description: "Leaf", progress: 1.0, parent: @parent)
+      rule = create(description: "Rule", data: rule_data)
+      shell = Creative.create!(user: @user, description: "Shell", origin: rule, parent: leaf)
+      shell.archive_placement_subtree!
+      assert_in_delta 1.0, leaf.reload.progress
+
+      counted_origin = create(description: "Task", progress: 0.0)
+      counted_shell = Creative.create!(user: @user, description: "Task shell", origin: counted_origin, parent: @parent)
+      assert_in_delta 2.0 / 3, @parent.reload.progress
+      counted_shell.archive_placement_subtree!
+      assert_in_delta 1.0, @parent.reload.progress
+    end
+
     test "counting_toward_progress scope filters registered non-counting kinds only" do
       rule = create(description: "Rule", parent: @parent, data: rule_data)
       custom = create(description: "Custom", parent: @parent, data: { "kind" => "project" })

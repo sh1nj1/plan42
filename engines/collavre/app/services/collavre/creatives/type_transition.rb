@@ -38,10 +38,15 @@ module Collavre
       end
 
       # A one-way type (a workflow rule) is a leaf configured through its own
-      # editor: it needs a non-inbox parent and nothing it would orphan.
+      # editor: it needs a parent the rule editor and resolver accept (still a
+      # workflow until rules may live under any document), no inbox placement,
+      # and nothing it would orphan.
       def one_way_compatible?
-        parents = [ @creative.parent, @placement.parent ].compact.map { |parent| parent.effective_origin(Set.new) }
-        return false if parents.empty? || parents.any?(&:inbox?)
+        parent = @creative.parent&.effective_origin(Set.new)
+        return false unless parent&.workflow? && parent.archived_at.nil?
+
+        placement_parent = @placement.parent&.effective_origin(Set.new)
+        return false if placement_parent&.inbox?
         return false if @creative.origin_id.present? || (@creative.data || {}).key?("trigger")
 
         !@creative.children.exists?

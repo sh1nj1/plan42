@@ -7,7 +7,7 @@ module Creatives
     setup do
       @user = users(:one)
       Current.session = @user.sessions.create!
-      @parent = Creative.create!(user: @user, description: "Parent", progress: 0)
+      @parent = Creative.create!(user: @user, description: "Parent", progress: 0, data: { "kind" => "workflow" })
       @creative = Creative.create!(user: @user, description: "Rule candidate", progress: 0, parent: @parent)
     end
 
@@ -38,13 +38,20 @@ module Creatives
       assert_error "admin_required", "workflow_rule"
     end
 
-    test "rules need a non-inbox parent" do
+    test "rules need an active workflow parent" do
       root = Creative.create!(user: @user, description: "Root", progress: 0)
       assert_error "incompatible", "workflow_rule", creative: root
+
+      document = Creative.create!(user: @user, description: "Document", progress: 0)
+      plain_child = Creative.create!(user: @user, description: "Plain child", progress: 0, parent: document)
+      assert_error "incompatible", "workflow_rule", creative: plain_child
 
       inbox = Creative.inbox_for(@user)
       inboxed = Creative.create!(user: @user, description: "Inboxed", progress: 0, parent: inbox)
       assert_error "incompatible", "workflow_rule", creative: inboxed
+
+      @parent.update!(archived_at: Time.current)
+      assert_error "incompatible", "workflow_rule"
     end
 
     test "a linked placement under an inbox cannot turn its origin into a rule" do

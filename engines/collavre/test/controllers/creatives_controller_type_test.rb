@@ -61,7 +61,7 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
   end
 
   test "admins convert a childless child into a rule, which then leaves the parent's progress" do
-    parent = create_workflow_creative(description: "Parent")
+    parent = create_workflow(description: "Parent")
     done = create_workflow_creative(description: "Done", parent: parent, progress: 1.0)
     child = create_workflow_creative(description: "Child", parent: parent)
     assert_in_delta 0.5, parent.reload.progress
@@ -78,15 +78,17 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert child.reload.workflow_rule?
   end
 
-  test "rule conversion is refused for writers, roots, inbox children and creatives with children" do
-    parent = create_workflow_creative(description: "Parent")
+  test "rule conversion is refused for writers, roots, non-workflow and inbox children, and creatives with children" do
+    parent = create_workflow(description: "Parent")
     child = create_workflow_creative(description: "Child", parent: parent)
-    grandchild = create_workflow_creative(description: "Grandchild", parent: child)
+    grandchild = create_workflow_creative(description: "Grandchild", parent: parent)
+    create_workflow_creative(description: "Nested", parent: child)
+    plain = create_workflow_creative(description: "Plain", parent: @creative)
     inboxed = create_workflow_creative(description: "Inboxed", parent: Creative.inbox_for(@user))
-    { @creative => :incompatible, inboxed => :incompatible, child => :incompatible }.each do |creative, key|
+    [ @creative, plain, inboxed, child ].each do |creative|
       patch creative_path(creative), params: { creative: { creative_type: "workflow_rule" } }, as: :json
       assert_response :unprocessable_entity
-      assert_equal [ I18n.t("collavre.creatives.types.errors.#{key}") ], response.parsed_body["errors"]
+      assert_equal [ I18n.t("collavre.creatives.types.errors.incompatible") ], response.parsed_body["errors"]
       assert_not creative.reload.workflow_rule?
     end
     share(parent, users(:two), :write)
@@ -96,7 +98,8 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     assert_equal [ I18n.t("collavre.creatives.types.errors.admin_required") ], response.parsed_body["errors"]
   end
 
-  test "admins create rules directly under a non-inbox parent" do
+  test "admins create rules directly under a workflow" do
+    @creative.update!(data: { "kind" => "workflow" })
     post creatives_path, params: { creative: { parent_id: @creative.id, description: "Rule", creative_type: "workflow_rule" } }, as: :json
     assert_response :success
     assert Creative.find(response.parsed_body["id"]).workflow_rule?

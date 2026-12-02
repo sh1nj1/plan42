@@ -53,7 +53,7 @@ module Collavre
         affected_ids = []
         self.class.transaction do
           affected_ids = targets.pluck(:id)
-          parent_ids = targets.counting_toward_progress.where.not(parent_id: nil).distinct.pluck(:parent_id)
+          parent_ids = progress_parent_ids(targets)
           Creatives::History.record_bulk(targets, operation: operation) do
             targets.update_all(archived_at: archived_at)
           end
@@ -65,6 +65,15 @@ module Collavre
       def archive_targets(archived_at)
         scope = archive_family
         archived_at ? scope.where(archived_at: nil) : scope.where.not(archived_at: nil)
+      end
+
+      # Parents whose rollup the archived targets count toward. A linked shell
+      # takes its origin's type, so shells are resolved in Ruby.
+      def progress_parent_ids(targets)
+        placed = targets.where.not(parent_id: nil)
+        own = placed.where(origin_id: nil).counting_toward_progress.distinct.pluck(:parent_id)
+        shells = placed.where.not(origin_id: nil).includes(:origin).select(&:counts_toward_progress?).map(&:parent_id)
+        own | shells
       end
 
       def refresh_archive_parent_progress(parent_ids)

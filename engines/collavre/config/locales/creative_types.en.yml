@@ -17,4 +17,4 @@ en:
           data_present: This creative contains workflow settings or rules. Preserve or remove them explicitly before changing its type.
           admin_required: Admin permission is required to switch to or from a workflow, or to turn a creative into a workflow rule.
           read_only: The type of an archived or externally managed creative cannot be changed.
-          incompatible: Only a childless, unlinked creative without trigger settings outside an inbox can become a workflow rule.
+          incompatible: Only a childless, unlinked creative without trigger settings directly under an active workflow can become a workflow rule.
