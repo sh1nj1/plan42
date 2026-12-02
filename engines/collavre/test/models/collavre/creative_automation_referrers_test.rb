@@ -11,7 +11,7 @@ module Collavre
     setup do
       @adapter = ActiveJob::Base.queue_adapter
       ActiveJob::Base.queue_adapter = :test
-      @library = create_workflow(description: "Library")
+      @library = create_rule_container(description: "Library")
       @group = create_workflow_creative(description: "Group", parent: @library)
       clear_enqueued_jobs
     end
@@ -56,7 +56,7 @@ module Collavre
 
     test "moving a rule refreshes the old and the new ancestors" do
       rule = create_workflow_rule(parent: @group)
-      other = create_workflow(description: "Other")
+      other = create_rule_container(description: "Other")
       clear_enqueued_jobs
       rule.update!(parent: other)
 
@@ -92,6 +92,44 @@ module Collavre
 
       clear_enqueued_jobs
       parent.update!(data: parent.data.merge("note" => "unrelated"))
+      assert_empty disabled_refresh_args
+    end
+
+    test "moving a branch between chains that disable different contexts refreshes its descendants" do
+      other = create_rule_container(description: "Other")
+      shared = create_rule_container(description: "Shared")
+      disabling = create_workflow_creative(description: "Disabling", data: { "disabled_context_ids" => [ @library.id, shared.id ] })
+      plain = create_workflow_creative(description: "Plain", data: { "disabled_context_ids" => [ other.id, shared.id ] })
+      branch = create_workflow_creative(description: "Branch")
+      create_workflow_creative(description: "Child", parent: branch, data: { "context_ids" => [ @library.id ] })
+      clear_enqueued_jobs
+
+      branch.update!(parent: disabling)
+      assert_equal [ [ [ @library.id, shared.id ].sort, { "within" => branch.id } ] ], disabled_refresh_args.map { |ids, opts| [ ids.sort, opts ] }
+
+      clear_enqueued_jobs
+      branch.update!(parent: plain)
+      assert_equal [ [ [ @library.id, other.id ].sort, { "within" => branch.id } ] ], disabled_refresh_args.map { |ids, opts| [ ids.sort, opts ] }
+
+      clear_enqueued_jobs
+      branch.update!(parent: nil)
+      assert_equal [ [ [ other.id, shared.id ].sort, { "within" => branch.id } ] ], disabled_refresh_args.map { |ids, opts| [ ids.sort, opts ] }
+    end
+
+    test "moving a branch between chains disabling the same contexts enqueues nothing" do
+      first = create_workflow_creative(description: "First", data: { "disabled_context_ids" => [ @library.id ] })
+      second = create_workflow_creative(description: "Second", data: { "disabled_context_ids" => [ @library.id ] })
+      branch = create_workflow_creative(description: "Branch", parent: first)
+      clear_enqueued_jobs
+
+      branch.update!(parent: second)
+      assert_empty disabled_refresh_args
+
+      clear_enqueued_jobs
+      Creative.transaction do
+        branch.update!(parent: nil)
+        branch.update!(parent: second)
+      end
       assert_empty disabled_refresh_args
     end
 

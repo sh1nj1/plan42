@@ -10,7 +10,9 @@ module Collavre
     # their ⚡ badges follow the rule tree without a reload.
     #
     # A creative's disabled contexts also apply to its descendants, so toggling
-    # one re-broadcasts the descendants that link that context themselves.
+    # one re-broadcasts the descendants that link that context themselves. A
+    # move changes the disabled contexts inherited from the ancestor chain, so
+    # it does the same for the contexts disabled by only one of the chains.
     module AutomationReferrers
       extend ActiveSupport::Concern
 
@@ -29,6 +31,7 @@ module Collavre
 
       def capture_automation_referrer_change
         capture_disabled_context_toggles
+        capture_reparent
         return unless automation_rules_changed?
 
         @automation_referrer_nodes = (@automation_referrer_nodes || []) | [ id, saved_change_to_parent_id&.first ].compact
@@ -46,6 +49,14 @@ module Collavre
         refresh_disabled_context_descendants
       end
 
+      # Keeps the parent from before the first move in the transaction.
+      def capture_reparent
+        return unless saved_change_to_parent_id?
+        return if @automation_previous_parent
+
+        @automation_previous_parent = [ saved_change_to_parent_id.first ]
+      end
+
       def capture_disabled_context_toggles
         return unless saved_change_to_data?
 
@@ -54,9 +65,27 @@ module Collavre
       end
 
       def refresh_disabled_context_descendants
-        toggled = Array(@automation_disabled_toggles)
+        toggled = Array(@automation_disabled_toggles) | reparent_disabled_toggles
         @automation_disabled_toggles = nil
         AutomationReferrersRefreshJob.perform_later(toggled, within: id) if toggled.any?
+      end
+
+      # Context ids disabled by exactly one of the old and new ancestor chains.
+      # The moved creative's own row is re-broadcast by its update.
+      def reparent_disabled_toggles
+        previous = @automation_previous_parent
+        @automation_previous_parent = nil
+        return [] if previous.nil? || previous.first == parent_id || destroyed?
+
+        before = inherited_disabled_context_ids(previous.first)
+        after = inherited_disabled_context_ids(parent_id)
+        (before - after) | (after - before)
+      end
+
+      def inherited_disabled_context_ids(parent_id)
+        return [] if parent_id.nil?
+
+        Creative.where(id: self_and_ancestor_id_list(parent_id)).select(:id, :data).flat_map(&:disabled_context_ids).uniq
       end
 
       def automation_rules_changed?
