@@ -249,6 +249,23 @@ module Collavre
       assert_equal "awaiting_user", stored(drop_topic)["state"]
     end
 
+    test "rule loop starts as a rule run and leaves an active loop in the topic alone" do
+      config = LoopState.start_rule!(@creative, topic: @topic, rule_id: 7, agent_id: 9, max_iterations: 3)
+      assert_equal "rule", config["source"]
+      assert LoopState.rule?(@creative, topic: @topic)
+      refute LoopState.keep?(@creative, topic: @topic)
+      run = live_loop_run(@creative, topic: @topic)
+      assert_equal [ "rule", 9, 3 ], [ run.source, run.agent_id, run.max ]
+
+      assert_nil LoopState.start_rule!(@creative, topic: @topic, rule_id: 8)
+      assert_equal run, live_loop_run(@creative, topic: @topic)
+
+      with_loop(source: "keep", state: "completed")
+      assert_equal "rule", LoopState.start_rule!(@creative, topic: @topic, rule_id: 8)["source"]
+      assert_equal 1, LoopRun.live.where(topic_id: @topic.id).count
+      assert_raises(ArgumentError) { LoopState.start_rule!(@creative, topic: nil) }
+    end
+
     test "two topics of one creative loop concurrently" do
       second = other_topic
       first_keep = LoopState.start_keep!(@creative, topic: @topic, current_comment_id: 1)

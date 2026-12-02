@@ -66,6 +66,13 @@ module Collavre
         @snapshots[id]
       end
 
+      # The creative whose own context list linked the start point that
+      # contributed +rule_id+: the target's origin or one of its ancestors.
+      def anchor_for(rule_id)
+        rule_creatives
+        @rule_anchors[rule_id]
+      end
+
       # Effective origins of the active context bar entries, in display order.
       def start_point_ids
         start_points.map(&:id)
@@ -84,17 +91,34 @@ module Collavre
         ids = active_context_ids
         indexed = Creative.active.where(id: ids).index_by(&:id)
         Creatives::OriginChainPreloader.preload(indexed.values)
-        @start_points = ids.filter_map { |id| indexed[id]&.effective_origin(Set.new) }
-          .select { |creative| creative.archived_at.nil? }
-          .reject { |creative| @excluded_context_ids.include?(creative.id) }
-          .uniq(&:id)
+        @start_anchors = {}
+        @start_points = ids.filter_map do |id|
+          start = indexed[id]&.effective_origin(Set.new)
+          next unless start && start.archived_at.nil? && !@excluded_context_ids.include?(start.id)
+          next if @start_anchors.key?(start.id)
+
+          @start_anchors[start.id] = anchor_of(id)
+          start
+        end
+      end
+
+      # Walks the preloaded origin -> ancestor chain to the nearest creative
+      # listing +context_id+ itself.
+      def anchor_of(context_id)
+        node = @origin
+        seen = Set.new
+        while node && seen.add?(node.id)
+          return node.id if node.context_ids.include?(context_id)
+
+          node = node.parent
+        end
       end
 
       def active_context_ids
         creative = Creative.find_by(id: @context.dig("creative", "id"))
         return [] unless creative
 
-        origin = ContextPreloader.preload(creative)
+        @origin = origin = ContextPreloader.preload(creative)
         @excluded_context_ids = [ creative.id, origin.id ]
         origin.ordered_context_ids - origin.effective_disabled_context_ids - @excluded_context_ids
       end
@@ -111,11 +135,13 @@ module Collavre
       def traverse_start_points
         @visited = Set.new
         @rule_ids = []
+        @rule_anchors = {}
         @budget = MAX_NODES
         start_points.each do |start|
           next if @visited.include?(start.id)
           break warn_truncated if @budget.zero?
 
+          @anchor_id = @start_anchors[start.id]
           start.workflow_rule? ? visit_rule_start(start) : walk_subtree(start)
         end
         @rule_ids
@@ -124,7 +150,12 @@ module Collavre
       def visit_rule_start(start)
         @visited << start.id
         @budget -= 1
-        @rule_ids << start.id
+        add_rule(start.id)
+      end
+
+      def add_rule(id)
+        @rule_ids << id
+        @rule_anchors[id] = @anchor_id
       end
 
       # One query per start point returns the subtree already in DFS pre-order,
@@ -144,7 +175,7 @@ module Collavre
 
           @visited << id
           @budget -= 1
-          @rule_ids << id if kind == RULE_KIND
+          add_rule(id) if kind == RULE_KIND
         end
       end
 

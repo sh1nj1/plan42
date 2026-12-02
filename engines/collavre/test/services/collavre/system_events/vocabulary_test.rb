@@ -13,6 +13,16 @@ module Collavre
         assert_includes definition.sources, "a2a"
       end
 
+      test "child_added is a rule-only event about a new child and its parent" do
+        definition = Vocabulary.fetch(:child_added)
+
+        assert_equal %w[creative parent], definition.required_keys
+        assert_equal %w[child_added], definition.sources
+        assert Vocabulary.rule_only?("child_added")
+        assert_not Vocabulary.rule_only?("comment_created")
+        assert_not Vocabulary.rule_only?("deploy_requested")
+      end
+
       test "an unregistered event raises and is not known" do
         error = assert_raises(Vocabulary::UnknownEvent) { Vocabulary.fetch("deploy_requested") }
 

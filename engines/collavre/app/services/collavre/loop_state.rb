@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 module Collavre
-  # The single access point for repeat-loop state (`/keep`, the keep MCP tool
-  # and Drop Trigger). Nothing outside this module touches the storage.
+  # The single access point for repeat-loop state (`/keep`, the keep MCP tool,
+  # Drop Trigger and rule `run: until_done`). Nothing outside this module touches the storage.
   #
   # == Storage
   #
@@ -67,6 +67,10 @@ module Collavre
 
     def keep?(creative, topic:)
       read(creative, topic: topic)&.dig("source") == "keep"
+    end
+
+    def rule?(creative, topic:)
+      read(creative, topic: topic)&.dig("source") == "rule"
     end
 
     def current_comment_id(creative, topic:)
@@ -176,6 +180,17 @@ module Collavre
       run&.archive!
       LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id))
       keep ? :replaced_keep : :started
+    end
+
+    # Starts a rule `run: until_done` loop. An active loop already owning the
+    # topic is left alone (returns nil); an inactive one is superseded.
+    def start_rule!(creative, topic:, **options)
+      id = required_topic_id(topic)
+      live = LoopRun.live.where(topic_id: id)
+      return if live.where(state: ACTIVE_STATES).exists?
+
+      live.find_each(&:archive!)
+      LoopRun.create!(topic_id: id, creative_id: creative.id, config: build(id, source: "rule", **options)).config
     end
 
     # Yields (config, run) on a copy of the topic's loop config and persists

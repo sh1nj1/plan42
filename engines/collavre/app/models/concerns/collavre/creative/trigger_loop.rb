@@ -35,8 +35,13 @@ module Collavre
         LoopState.keep?(self, topic: topic)
       end
 
+      def rule_loop?(topic:)
+        LoopState.rule?(self, topic: topic)
+      end
+
+      # Keep and rule loops continue with the agent they started with.
       def trigger_loop_agent(topic:)
-        if keep_loop?(topic: topic)
+        if keep_loop?(topic: topic) || rule_loop?(topic: topic)
           agent = Collavre.user_class.find_by(id: LoopState.agent_id(self, topic: topic))
           return agent if agent&.supports?(:chat) && Creatives::PermissionChecker.current_allowed?(id, agent, :feedback)
           return nil
@@ -64,7 +69,7 @@ module Collavre
       end
 
       def trigger_loop_enabled?(topic:)
-        keep_loop?(topic: topic) || parent&.drop_trigger_enabled?
+        keep_loop?(topic: topic) || rule_loop?(topic: topic) || parent&.drop_trigger_enabled?
       end
 
       def trigger_loop_context(topic:)

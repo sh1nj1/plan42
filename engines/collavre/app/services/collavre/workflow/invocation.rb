@@ -5,6 +5,8 @@ module Collavre
     # Persist the visible instruction and its dispatch anchor in the admission
     # transaction. Outbox retries reuse this anchor and never repost the message.
     class Invocation
+      ADDED_CHILD_LABEL_LENGTH = 100
+
       def initialize(execution)
         @execution = execution
       end
@@ -18,7 +20,7 @@ module Collavre
         @topic ||= begin
           name = @execution.rule_snapshot["topic_name"]&.strip.presence || Creative::MAIN_TOPIC_NAME
           return if name == Creative::HISTORY_TOPIC_NAME
-          creative.topics.find_or_create_by!(name: name) { |row| row.user = creative.user }
+          creative.topics.find_by(name: name) || create_topic(name)
         rescue ActiveRecord::RecordInvalid => error
           creative.topics.find_by(name: name) || raise(error)
         end
@@ -31,20 +33,65 @@ module Collavre
       def persist!(agents:)
         topic.with_lock do
           next unless self.class.usable_topic?(topic, creative.id) && creative.reload.archived_at.nil?
-          comment = creative.comments.create!(topic: topic, user_id: @execution.context.dig("comment", "user_id"),
+          comment = creative.comments.create!(topic: topic, user_id: author_id,
             content: instruction_content(agents),
             skip_default_user: true, skip_dispatch: true, skip_create_notifications: true)
           payload = comment.dispatch_payload.deep_stringify_keys
           payload["chat"] = chat_context(comment, agents)
           payload["sender"] = SystemEvents::ContextBuilder.sender_context_for(comment.user)
           @execution.update!(context: @execution.context.merge("invocation" => payload))
+          start_loop(comment, agents.first) if until_done?
           comment
         end
       end
       private
 
+      # topic_seed: branch_main seeds a new topic with the Main conversation,
+      # as Drop Trigger does. Main itself cannot be branched into.
+      def create_topic(name)
+        if @execution.rule_snapshot["topic_seed"] == "branch_main" && name != Creative::MAIN_TOPIC_NAME
+          return TopicBranchService.branch_main(creative, name: name)
+        end
+
+        creative.topics.create!(name: name, user: creative.user)
+      end
+
+      # An event without a source comment (child_added) speaks for the owner of
+      # the creative it runs on, as Drop Trigger does.
+      def author_id
+        context = @execution.context
+        context.key?("comment") ? context.dig("comment", "user_id") : creative.user_id
+      end
+
       def instruction_content(agents)
-        "#{agents.map { |agent| "@#{agent.name}:" }.join(" ")} #{@execution.rule_snapshot.fetch("instruction")}"
+        [
+          "#{agents.map { |agent| "@#{agent.name}:" }.join(" ")} #{@execution.rule_snapshot.fetch("instruction")}",
+          (added_child_line if @execution.context.key?("parent")),
+          (I18n.t("collavre.trigger_loop.instructions") if until_done?)
+        ].compact.join("\n\n")
+      end
+
+      def added_child_line
+        label = HtmlText.markdown_label(creative.effective_origin.description, ADDED_CHILD_LABEL_LENGTH)
+        path = Collavre::Engine.routes.url_helpers.creative_path(creative.id)
+        I18n.t("collavre.workflow.runtime.child_added", link: "[#{label}](#{path})")
+      end
+
+      def until_done?
+        @execution.rule_snapshot.dig("run", "mode") == "until_done"
+      end
+
+      # run: until_done keeps the first responder working through the loop
+      # machinery Drop Trigger uses; its continuations mention the agent
+      # explicitly rather than re-entering the rule's chain.
+      def start_loop(comment, agent)
+        run = @execution.rule_snapshot["run"]
+        LoopState.with_lock(creative, topic: topic) do
+          LoopState.start_rule!(creative, topic: topic, rule_id: @execution.rule_id, agent_id: agent.id,
+            start_comment_id: comment.id, goal: HtmlText.plain(@execution.rule_snapshot.fetch("instruction")).presence,
+            max_iterations: run.fetch("max", LoopState::DEFAULT_MAX_ITERATIONS),
+            cooldown_seconds: run.fetch("cooldown", LoopState::DEFAULT_COOLDOWN_SECONDS))
+        end
       end
 
       def chat_context(comment, agents)

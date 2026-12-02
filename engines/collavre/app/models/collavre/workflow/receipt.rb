@@ -5,11 +5,13 @@ module Collavre
     class Receipt < ApplicationRecord
       self.table_name = "workflow_receipts"
       belongs_to :execution, class_name: "Collavre::Workflow::Execution"
+      # Background producers whose retries must recover their first dispatch.
+      PRODUCER_SOURCES = %w[drop_trigger child_added].freeze
 
       def self.identity(invocation, event_name, source)
         return unless invocation
         data = invocation.stringify_keys
-        unless data["source"] == source && source == "drop_trigger" && data["job_id"].present?
+        unless data["source"] == source && PRODUCER_SOURCES.include?(source) && data["job_id"].present?
           raise ArgumentError, "Invalid workflow producer invocation"
         end
         { source: source, event_name: event_name, job_id: data["job_id"] }

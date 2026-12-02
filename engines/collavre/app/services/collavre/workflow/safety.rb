@@ -23,7 +23,7 @@ module Collavre
         topic_id = @context.dig("topic", "id").to_i
         topic = Topic.find_by(id: topic_id) unless topic_id.zero?
         return "scope_changed" unless creative && (topic_id.zero? || (topic && !topic.archived? && topic.creative_id == creative.id))
-        comment_reason(Comment.find_by(id: @context.dig("comment", "id")))
+        comment_reason(Comment.find_by(id: @context.dig("comment", "id"))) if comment_event?
       end
 
       def comment_reason(comment, topic_id: @context.dig("topic", "id").to_i)
@@ -40,8 +40,8 @@ module Collavre
       end
 
       def owner
-        comment = Comment.find_by(id: @context.dig("comment", "id"))
-        owner = comment&.creative&.user
+        source = comment_event? ? Comment.find_by(id: @context.dig("comment", "id"))&.creative : Creative.find_by(id: @chain.creative_id)
+        owner = source&.user
         owner if owner && !owner.ai_user? && permitted?(owner)
       end
 
@@ -50,6 +50,13 @@ module Collavre
       end
 
       private
+
+      # Events without a source comment (child_added) are anchored to their
+      # creative alone. Unknown events keep requiring one.
+      def comment_event?
+        name = @context["event_name"]
+        !SystemEvents::Vocabulary.known?(name) || SystemEvents::Vocabulary.fetch(name).required_keys.include?("comment")
+      end
 
       def rule_reason
         "permission_revoked" unless Resolver.new(@context).reachable_rule?(@execution.rule_id)

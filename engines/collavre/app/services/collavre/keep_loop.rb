@@ -11,6 +11,9 @@ module Collavre
     # Marks the asking turn whose completion the continuation now owns.
     CONTINUED_KEY = "loop_continued"
     TURN_EVENTS = %w[comment_created async_approval claude_channel_approval].freeze
+    # Events whose task opens a loop turn on its own: a comment, or the first
+    # turn of a child_added rule's `run: until_done` loop.
+    LOOP_START_EVENTS = %w[comment_created child_added].freeze
 
     def admit!(creative, topic:, generation:, comment_id:)
       config = LoopState.read(creative, topic: topic) || {}
@@ -30,7 +33,7 @@ module Collavre
 
     # Comment turns and approval continuations that inherited a turn's identity.
     def turn?(task)
-      task.trigger_event_name == "comment_created" ||
+      task.trigger_event_name.in?(LOOP_START_EVENTS) ||
         (task.trigger_event_name.in?(TURN_EVENTS) && (task.trigger_event_payload || {}).key?(CONTINUATION_KEY))
     end
 

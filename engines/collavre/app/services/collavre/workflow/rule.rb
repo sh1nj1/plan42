@@ -5,11 +5,16 @@ module Collavre
     class Rule < Data.define(:creative_id, :event_name, :conditions, :handler_type, :agent_ids, :emits)
       TOPIC_NAME_MAX_LENGTH = 255
       HANDLER_TYPES = %w[agent human none].freeze
+      RUN_MODES = %w[once until_done].freeze
+      TOPIC_SEEDS = %w[branch_main].freeze
+      # Same bounds as `/keep --max --cooldown`.
+      RUN_LIMITS = { "max" => 1..1000, "cooldown" => 0..3600 }.freeze
       CONDITION_TYPES = {
         "source" => ->(value) { value.is_a?(Array) && value.all?(String) },
         "author_agent" => ->(value) { value == true || value == false },
         "body_contains" => ->(value) { value.is_a?(Array) && value.all?(String) },
-        "liquid" => ->(value) { value.is_a?(String) }
+        "liquid" => ->(value) { value.is_a?(String) },
+        "scope" => ->(value) { %w[direct subtree].include?(value) }
       }.freeze
 
       def self.parse(creative, diagnostics: [], validate_liquid: false)
@@ -89,6 +94,24 @@ module Collavre
           parse_conditions
           parse_emits
           parse_topic_name
+          parse_topic_seed
+          parse_run
+        end
+
+        def parse_topic_seed
+          return unless payload.key?("topic_seed")
+
+          add_fatal(:invalid_structure) unless TOPIC_SEEDS.include?(payload["topic_seed"])
+        end
+
+        # run: { mode: once|until_done, max:, cooldown: } within RUN_LIMITS.
+        def parse_run
+          return unless payload.key?("run")
+
+          run = payload["run"]
+          return add_fatal(:invalid_structure) unless run.is_a?(Hash) && RUN_MODES.include?(run.fetch("mode", "once"))
+
+          add_fatal(:invalid_structure) unless RUN_LIMITS.all? { |key, range| !run.key?(key) || (run[key].is_a?(Integer) && range.cover?(run[key])) }
         end
 
         def parse_topic_name
