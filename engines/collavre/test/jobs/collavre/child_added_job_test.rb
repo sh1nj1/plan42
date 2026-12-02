@@ -150,6 +150,36 @@ module Collavre
       end
     end
 
+    test "a failed or stopped until_done turn hands the rule loop back to the user" do
+      child_added_rule("run" => { "mode" => "until_done", "cooldown" => 0 })
+      %w[failed cancelled].each do |status|
+        child = create_workflow_creative(description: "Item #{status}", parent: @parent)
+        execution = perform(child)
+        topic = instruction(execution).topic
+        task = rule_turn(execution, child)
+
+        task.update!(status: status)
+
+        assert_equal "awaiting_user", LoopState.read(child, topic: topic)["state"], status
+        refute LoopState.active_in?(topic), status
+      end
+    end
+
+    test "a rule loop left without an owner is handed back to the user by reconciliation" do
+      child_added_rule("run" => { "mode" => "until_done", "cooldown" => 0 })
+      execution = perform
+      topic = instruction(execution).topic
+      task = rule_turn(execution, @child)
+      clear_enqueued_jobs
+
+      KeepLoopReconcileJob.perform_now
+      assert_equal "running", LoopState.read(@child, topic: topic)["state"]
+      task.update_columns(status: "done")
+      travel(16.minutes) { KeepLoopReconcileJob.perform_now }
+
+      assert_equal "awaiting_user", LoopState.read(@child, topic: topic)["state"]
+    end
+
     test "topic_seed branch_main opens the named topic from the Main conversation" do
       child_added_rule("topic_name" => "Triage", "topic_seed" => "branch_main")
       @child.comments.create!(topic: @child.main_topic, user: @owner, content: "Earlier note", skip_dispatch: true)
@@ -238,6 +268,12 @@ module Collavre
     def perform(child = @child)
       outcome = ChildAddedJob.perform_now(child.id, @parent.id)
       Workflow::Execution.find(outcome.workflow_execution_id)
+    end
+
+    def rule_turn(execution, child)
+      Task.create!(name: "Triage", agent: @agent, creative: child, topic_id: instruction(execution).topic_id,
+        status: "running", trigger_event_name: "child_added", trigger_event_payload: execution.admissions.first!.context,
+        workflow_execution_id: execution.id)
     end
 
     def instruction(execution)

@@ -111,17 +111,19 @@ module Collavre
       refute LoopState.bound_to_topic?(@topic)
     end
 
-    test "each keep loop yields live keep loops in any state" do
+    test "each keep loop yields live keep and rule loops in any state" do
       with_loop(source: "keep", state: "completed")
       other = other_topic
       with_loop(topic: other)
+      rule_topic = other_topic("Rule")
+      with_loop(topic: rule_topic, source: "rule")
       archived = other_topic("Archived")
       with_loop(topic: archived, source: "keep")
       LoopState.clear!(@creative, topic: archived)
 
       yielded = []
       LoopState.each_keep_loop { |creative, topic_id| yielded << [ creative, topic_id ] }
-      assert_equal [ [ @creative, @topic.id ] ], yielded
+      assert_equal [ [ @creative, @topic.id ], [ @creative, rule_topic.id ] ], yielded
     end
 
     test "primary prefers an active loop, then the most recent one" do

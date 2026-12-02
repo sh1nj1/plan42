@@ -132,8 +132,9 @@ module Collavre
     end
 
     # Yields (creative, topic_id) for every live keep loop (any state).
+    # Keep and rule loops, the loops that continue with a saved agent.
     def each_keep_loop
-      LoopRun.live.where(source: "keep").includes(:creative).find_each do |run|
+      LoopRun.live.where(source: %w[keep rule]).includes(:creative).find_each do |run|
         yield run.creative, run.topic_id
       end
     end

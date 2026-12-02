@@ -45,7 +45,7 @@ module Collavre
       end
 
       def tasks
-        @tasks ||= Task.where(creative_id: @creative.id, topic_id: @topic_id, trigger_event_name: KeepLoop::TURN_EVENTS)
+        @tasks ||= Task.where(creative_id: @creative.id, topic_id: @topic_id, trigger_event_name: KeepLoop::TURN_EVENTS | KeepLoop::LOOP_START_EVENTS)
                        .select { |task| KeepLoop.turn?(task) }
       end
 
@@ -134,7 +134,7 @@ module Collavre
 
           generation = context.dig("comment", "keep_loop_generation")
           context.dig("creative", "id") == @creative.id && context.dig("comment", "id") == @comment_id &&
-            KeepLoop.admit!(@creative, topic: @topic_id, generation: generation, comment_id: context.dig("comment", "id"))
+            (@config["source"] == "rule" || KeepLoop.admit!(@creative, topic: @topic_id, generation: generation, comment_id: context.dig("comment", "id")))
         when "Collavre::TriggerLoopCheckJob", "Collavre::TriggerLoopVerifyJob"
           owns_task?(args.first)
         when "Collavre::InlineAgentReplayJob"
