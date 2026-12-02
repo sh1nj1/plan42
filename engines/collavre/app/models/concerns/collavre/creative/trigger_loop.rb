@@ -50,14 +50,20 @@ module Collavre
         parent&.find_ai_agent(:write, capability: :chat)
       end
 
-      def keep_loop_agent_unavailable?(topic:)
-        keep_loop?(topic: topic) && LoopState.agent_id(self, topic: topic).present? && trigger_loop_agent(topic: topic).nil?
+      # A keep or rule loop whose saved agent was deleted or lost access waits
+      # for the user instead of continuing without an agent.
+      def saved_loop_agent_unavailable?(topic:)
+        (keep_loop?(topic: topic) || rule_loop?(topic: topic)) &&
+          LoopState.agent_id(self, topic: topic).present? && trigger_loop_agent(topic: topic).nil?
       end
 
       # Whether +task+ is a turn of the loop in the task's topic.
       def trigger_loop_task?(task)
         loop_data = LoopState.read(self, topic: task.topic_id) || {}
         return Collavre::KeepLoop.task?(self, task) if loop_data["source"] == "keep"
+
+        # A rule loop's turns belong to its own agent only.
+        return false if loop_data["source"] == "rule" && loop_data["agent_id"].present? && task.agent_id != loop_data["agent_id"]
 
         if loop_data.key?("current_comment_id")
           ids = Collavre::KeepLoop.loop_comment_ids(task.trigger_event_payload || {})
@@ -75,7 +81,8 @@ module Collavre
       def trigger_loop_context(topic:)
         return parent if parent&.drop_trigger_enabled?
 
-        keep_loop?(topic: topic) ? self : parent
+        # Keep loops and parentless rule loops evaluate against the creative itself.
+        keep_loop?(topic: topic) || parent.nil? ? self : parent
       end
     end
   end

@@ -112,6 +112,9 @@ module Collavre
           return add_fatal(:invalid_structure) unless run.is_a?(Hash) && RUN_MODES.include?(run.fetch("mode", "once"))
 
           add_fatal(:invalid_structure) unless RUN_LIMITS.all? { |key, range| !run.key?(key) || (run[key].is_a?(Integer) && range.cover?(run[key])) }
+          # A rule settles on its first reply, so an until_done loop would emit
+          # its next step before the loop finishes.
+          add_fatal(:until_done_emits) if run["mode"] == "until_done" && payload.key?("emits")
         end
 
         def parse_topic_name

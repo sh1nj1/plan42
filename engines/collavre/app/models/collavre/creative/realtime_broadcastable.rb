@@ -31,7 +31,9 @@ module Collavre
         # response to update from — WebSocket is the only delivery channel.
         return if progress_only_change? && !Collavre::Current.mcp_request
 
-        enqueue_broadcast(:updated, broadcast_node_payload)
+        payload = broadcast_node_payload
+        payload[:inline_editor_payload][:automation] = broadcast_automation_payload
+        enqueue_broadcast(:updated, payload)
       rescue StandardError => e
         Rails.logger.error "[CreativeBroadcast] ERROR in broadcast_creative_updated: #{e.message}\n#{e.backtrace.first(5).join("\n")}"
       end
@@ -117,6 +119,12 @@ module Collavre
           creative_type: origin.creative_type,
           **CreativeTypes.tree_icon_payload(origin.creative_type)
         }
+      end
+
+      # ⚡ badge and loop indicator of the updated row (loop runs re-broadcast
+      # their creative on every write, see LoopRun).
+      def broadcast_automation_payload
+        Creatives::AutomationIndex.new([ self ]).payload_for(self)
       end
 
       # Returns true when update_parent_progress cascaded a progress-only save.

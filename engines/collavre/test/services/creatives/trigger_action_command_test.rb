@@ -264,6 +264,39 @@ module Collavre
         assert_equal I18n.t("collavre.drop_trigger.not_a_container"), result.error
       end
 
+      test "stop ends the topic's loop in any state and leaves other topics alone" do
+        qa = @child.topics.create!(name: "QA", user: @user)
+        seed_loop!(@child, TriggerLoopConfig.build(qa.id, state: "running"))
+        %w[running paused completed].each do |state|
+          seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: state))
+
+          assert command(action: "stop", topic_id: @child.main_topic.id).call.success?
+          assert_nil loop_config(@child, topic: @child.main_topic)
+        end
+        assert_equal "running", loop_config(@child, topic: qa)["state"]
+      end
+
+      test "stop without a loop is a no-op and a stale stop preserves a replacement" do
+        assert command(action: "stop", topic_id: @child.main_topic.id).call.success?
+
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, source: "keep", state: "running"))
+        operation = command(action: "stop", topic_id: @child.main_topic.id)
+        replacement = loop_config(@child, topic: @child.main_topic).merge("generation" => 2, "current_comment_id" => 7)
+        seed_loop!(@child, replacement)
+
+        assert operation.call.success?
+        assert_equal replacement, loop_config(@child, topic: @child.main_topic)
+      end
+
+      test "stop requires write permission" do
+        seed_loop!(@child, TriggerLoopConfig.build(@child.main_topic.id, state: "running"))
+
+        result = command(action: "stop", user: @other_user).call
+
+        assert_equal :forbidden, result.status
+        assert_equal "running", loop_config(@child, topic: @child.main_topic)["state"]
+      end
+
       test "pause transitions running loop state" do
         set_loop_state("running", "current_iteration" => 2)
 
@@ -381,6 +414,48 @@ module Collavre
           expected = change == "pause" ? "paused" : (change == "permission" ? "awaiting_user" : "running")
           assert_equal expected, loop_config(@child, topic: topic)["state"]
         end
+      end
+
+      test "rule resume and restart keep the rule's agent and restart from its goal" do
+        agent = users(:ai_bot)
+        parent = Creative.create!(user: @user, description: "Plain stage")
+        child = Creative.create!(user: @user, parent: parent, description: "Rule task")
+        CreativeShare.create!(creative: child, user: agent, permission: :feedback)
+        topic = child.main_topic
+        seed_loop!(child, TriggerLoopConfig.build(topic.id, source: "rule", state: "paused", agent_id: agent.id, goal: "Triage it"))
+
+        SystemEvents::Dispatcher.stub(:dispatch, [ agent ]) do
+          assert command(creative: child, action: "resume").call.success?
+          assert_match(/\A@#{Regexp.escape(agent.name)}:/, child.comments.order(:id).last.content)
+
+          LoopState.update!(child, topic: topic) { |config| config["state"] = "completed" }
+          assert command(creative: child, action: "restart").call.success?
+        end
+        restarted = child.comments.order(:id).last.content
+        assert_match(/\A@#{Regexp.escape(agent.name)}: Triage it/, restarted)
+        assert_includes restarted, I18n.t("collavre.trigger_loop.instructions")
+        assert_equal "rule", loop_config(child, topic: topic)["source"]
+      end
+
+      test "rule resume and restart are refused while the saved rule agent is unavailable" do
+        agent = users(:ai_bot)
+        child = Creative.create!(user: @user, parent: Creative.create!(user: @user, description: "Plain stage"),
+          description: "Rule task")
+        topic = child.main_topic
+        seed_loop!(child, TriggerLoopConfig.build(topic.id, source: "rule", state: "awaiting_user", agent_id: agent.id, goal: "Triage it"))
+        assert child.saved_loop_agent_unavailable?(topic: topic)
+
+        SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "must not dispatch" }) do
+          %w[resume restart].each do |action|
+            result = command(creative: child, action: action).call
+            assert_not result.success?
+            assert_equal I18n.t("collavre.comments.keep_command.agent_not_authorized"), result.error
+          end
+        end
+        assert_equal "awaiting_user", loop_config(child, topic: topic)["state"]
+
+        child.comments.create!(topic: topic, user: @user, content: "Go on")
+        assert_equal "awaiting_user", loop_config(child, topic: topic)["state"]
       end
 
       test "keep resume dispatches once under the creative lock" do

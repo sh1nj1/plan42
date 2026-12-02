@@ -5,6 +5,15 @@ class Collavre::CommentsHelperTest < ActionView::TestCase
 
   Stub = Struct.new(:action)
 
+  test "automation_labels exposes the badge, loop state and run chip labels" do
+    labels = I18n.with_locale(:ko) { JSON.parse(automation_labels) }
+
+    assert_equal I18n.t("collavre.automation.badge_title.one", locale: :ko, count: 1),
+                 labels.dig("badge", "one").sub("%{count}", "1")
+    assert_equal "실행 중", labels.dig("states", "running")
+    assert_equal "중지", labels["stop"]
+  end
+
   test "comment_action_markdown returns markdown string when key present" do
     comment = Stub.new({ markdown: "# Hello", raw: { a: 1 } }.to_json)
     assert_equal "# Hello", comment_action_markdown(comment)

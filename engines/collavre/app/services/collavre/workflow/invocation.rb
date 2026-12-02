@@ -88,7 +88,8 @@ module Collavre
         run = @execution.rule_snapshot["run"]
         LoopState.with_lock(creative, topic: topic) do
           LoopState.start_rule!(creative, topic: topic, rule_id: @execution.rule_id, agent_id: agent.id,
-            start_comment_id: comment.id, goal: HtmlText.plain(@execution.rule_snapshot.fetch("instruction")).presence,
+            start_comment_id: comment.id, current_comment_id: comment.id,
+            goal: HtmlText.plain(@execution.rule_snapshot.fetch("instruction")).presence,
             max_iterations: run.fetch("max", LoopState::DEFAULT_MAX_ITERATIONS),
             cooldown_seconds: run.fetch("cooldown", LoopState::DEFAULT_COOLDOWN_SECONDS))
         end

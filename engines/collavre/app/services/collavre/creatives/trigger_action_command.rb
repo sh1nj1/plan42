@@ -4,7 +4,8 @@ module Collavre
   module Creatives
     # Executes one trigger UI command after authorizing its target creative.
     class TriggerActionCommand
-      ACTIONS = %w[toggle_container start pause resume restart].freeze
+      ACTIONS = %w[toggle_container start pause resume restart stop].freeze
+      CONTROLS = %w[pause resume restart stop].freeze
       PAUSABLE_STATES = LoopState::ACTIVE_STATES
       RESUMABLE_STATES = %w[paused idle stuck awaiting_user].freeze
       RESTARTABLE_STATES = %w[completed max_reached stuck].freeze
@@ -19,7 +20,7 @@ module Collavre
       # primary loop (see LoopState.primary) is controlled.
       def initialize(creative:, user:, action:, enabled: nil, topic_id: nil)
         @requested_topic_id = topic_id
-        control = %w[pause resume restart].include?(action)
+        control = CONTROLS.include?(action)
         @creative = control ? creative.trigger_loop_control_target(topic: topic_id) : creative
         @user = user
         @action = action
@@ -33,7 +34,7 @@ module Collavre
         return failure(:unprocessable_entity, "collavre.drop_trigger.unknown_action") unless ACTIONS.include?(action)
         return failure(:forbidden, "collavre.creatives.errors.no_permission") unless target.has_permission?(user, :write)
 
-        if %w[resume restart].include?(action) && creative.keep_loop_agent_unavailable?(topic: loop_topic_id)
+        if %w[resume restart].include?(action) && creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
           return failure(:unprocessable_entity, "collavre.comments.keep_command.agent_not_authorized")
         end
 
@@ -90,6 +91,18 @@ module Collavre
         end
       end
 
+      # Ends the topic's loop in any state: the run is archived, so later turns
+      # and evaluations of it find no loop and stop.
+      def stop
+        topic_id = loop_topic_id
+        Comments::TopicMutation.call(topic_id, creative.id) do
+          LoopState.with_lock(creative, topic: topic_id) do
+            loop_data = LoopState.read(creative, topic: topic_id)
+            LoopState.clear!(creative, topic: topic_id) if loop_data && control_admitted?(loop_data, @snapshot)
+          end
+        end
+      end
+
       def transition_loop(allowed_states)
         topic_id = loop_topic_id
         Comments::TopicMutation.call(topic_id, creative.id) do
@@ -137,7 +150,7 @@ module Collavre
           LoopState.with_lock(creative, topic: topic_id) do
             next unless LoopState.read(creative, topic: topic_id) == @transitioned_loop_data
             next unless @transitioned_loop_data["state"] == "running"
-            if creative.keep_loop_agent_unavailable?(topic: topic_id)
+            if creative.saved_loop_agent_unavailable?(topic: topic_id)
               LoopState.await_user!(creative, topic: topic_id, bump_control: false)
               next
             end
@@ -181,8 +194,9 @@ module Collavre
       end
 
       def restart_message(parent)
-        if @transitioned_loop_data["source"] == "keep"
-          return [ @transitioned_loop_data["goal"], I18n.t("collavre.trigger_loop.instructions") ].join("\n\n")
+        # Keep and rule loops restart from their saved goal (a rule's instruction).
+        if %w[keep rule].include?(@transitioned_loop_data["source"])
+          return [ @transitioned_loop_data["goal"], I18n.t("collavre.trigger_loop.instructions") ].compact.join("\n\n")
         end
 
         trigger_text = I18n.t(
@@ -197,7 +211,8 @@ module Collavre
       def trigger_context
         parent = creative.trigger_loop_context(topic: loop_topic_id)
         topic = creative.topics.find_by(id: loop_topic_id)
-        if creative.keep_loop?(topic: loop_topic_id)
+        # Keep and rule loops continue with the agent they started with.
+        if creative.keep_loop?(topic: loop_topic_id) || creative.rule_loop?(topic: loop_topic_id)
           [ parent, topic, creative.trigger_loop_agent(topic: loop_topic_id) ]
         else
           [ parent, topic, parent&.find_ai_agent(:write, capability: :chat) ]

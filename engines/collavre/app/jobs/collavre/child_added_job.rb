@@ -19,18 +19,28 @@ module Collavre
       # No inherited context means no rule can apply.
       return if Workflow::Resolver.new(context).start_point_ids.empty?
 
-      SystemEvents::Dispatcher.dispatch_with_outcome(
-        "child_added", context, source: SOURCE, invocation: { source: SOURCE, job_id: job_id }
-      )
+      # The new child's permission cache is rebuilt by a separate worker, so
+      # agent eligibility is read from current shares instead of that cache.
+      Current.set(authoritative_permissions: true) do
+        SystemEvents::Dispatcher.dispatch_with_outcome(
+          "child_added", context, source: SOURCE, invocation: { source: SOURCE, job_id: job_id }
+        )
+      end
     end
 
     private
 
+    # The instruction speaks for the child's owner, so the owner's human
+    # principal travels with the event and every step it emits keeps the
+    # owner's workspace.
     def event_context(creative, parent)
-      {
+      context = {
         "creative" => { "id" => creative.id, "description" => creative.description },
         "parent" => { "id" => parent.id, "description" => parent.description }
       }
+      owner = creative.user
+      context["workspace_user_id"] = owner.id if owner && !owner.ai_user?
+      context
     end
   end
 end
