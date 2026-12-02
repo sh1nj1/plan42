@@ -8,6 +8,8 @@ module Collavre
     class ResolverTest < ActiveSupport::TestCase
       include WorkflowCreativeHelper
 
+      LEVEL_QUERY = "WITH frontier"
+
       test "walks each start point depth-first in pre-order, start points in context bar order" do
         first = create_rule_container(description: "First")
         group = create_workflow_creative(description: "Group", parent: first, sequence: 1)
@@ -325,16 +327,17 @@ module Collavre
         assert_nil resolver.snapshot_for(container.id)
       end
 
-      test "uses one subtree query per start point and one rule query" do
+      test "uses one level query per tree level of each start point and one rule query" do
         containers = Array.new(3) { create_rule_container }
         containers.each { |container| 2.times { create_workflow_rule(parent: container) } }
         target = target_with_context(*containers)
 
         sql = capture_selects { assert_equal 6, Resolver.new(context_for(target)).rules.length }
 
-        assert_equal 3, sql.count { |statement| statement.include?("WITH RECURSIVE walk") }
+        assert_equal 3, sql.count { |statement| statement.include?(LEVEL_QUERY) }
       end
 
+      # outer needs two levels (inner, then its rule); inner is not walked again.
       test "does not query subtrees of start points already walked" do
         outer = create_rule_container
         inner = create_workflow_creative(description: "Inner", parent: outer)
@@ -342,7 +345,31 @@ module Collavre
 
         sql = capture_selects { Resolver.new(context_for(target_with_context(outer, inner))).rules }
 
-        assert_equal 1, sql.count { |statement| statement.include?("WITH RECURSIVE walk") }
+        assert_equal 2, sql.count { |statement| statement.include?(LEVEL_QUERY) }
+      end
+
+      # A large document past the node budget must not be expanded: each level
+      # reads at most the budget and the walk stops once the budget is settled.
+      test "bounds subtree expansion by the node budget" do
+        container = create_rule_container
+        rule = create_workflow_rule(parent: container, sequence: 0)
+        large = create_workflow_creative(description: "Large", parent: container, sequence: 1)
+        5.times do |index|
+          child = create_workflow_creative(description: "Child #{index}", parent: large, sequence: index)
+          create_workflow_rule(parent: child)
+        end
+
+        sql = with_node_limit(3) do
+          Rails.logger.stub(:warn, ->(_) { }) do
+            capture_selects do
+              assert_equal [ rule.id ], Resolver.new(context_for(target_with_context(container))).rules.map(&:creative_id)
+            end
+          end
+        end
+
+        levels = sql.select { |statement| statement.include?(LEVEL_QUERY) }
+        assert_equal 2, levels.length
+        assert levels.all? { |statement| statement.end_with?("LIMIT 3") }, levels.inspect
       end
 
       test "memoizes start points and rules without user lookups" do
