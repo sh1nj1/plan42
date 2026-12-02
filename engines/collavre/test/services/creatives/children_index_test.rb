@@ -108,5 +108,105 @@ module Creatives
       index.index([ root ])
       assert_equal [ visible.id, archived.id ], index.child_ids(root)
     end
+    def insert_children(parent, user, count, **attrs)
+      Creative.insert_all!(Array.new(count) do |sequence|
+        { user_id: user.id, parent_id: parent.id, description: "Child", sequence: sequence, **attrs }
+      end).rows.flatten
+    end
+
+    def presence_index(user, **options)
+      Collavre::Creatives::ChildrenIndex.new(user: user, show_archived: false, **options)
+    end
+
+    test "presence probes a bounded number of children regardless of child count" do
+      user = users(:one)
+      root = Creative.create!(user: user, description: "Root")
+      insert_children(root, user, 1_000)
+      empty = Creative.create!(user: user, description: "Empty")
+      rows = 0
+      subscriber = ->(event) { rows += event.payload[:row_count].to_i if event.payload[:sql].include?("presence_probe_") }
+      index = presence_index(user)
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { index.index_presence([ root, empty ]) }
+
+      assert index.has_children?(root)
+      assert_not index.has_children?(empty)
+      assert_operator rows, :<=, Collavre::Creatives::ChildrenIndex::PRESENCE_PROBE_SIZE
+      assert_empty index.child_ids(root), "presence must not materialize the child list"
+    end
+
+    test "presence keeps probing past an unreadable prefix and ends when children run out" do
+      owner = users(:one)
+      stranger = users(:two)
+      root = Creative.create!(user: owner, description: "Root")
+      insert_children(root, stranger, 10)
+      readable = Creative.create!(user: owner, parent: root, description: "Mine")
+      hidden_only = Creative.create!(user: owner, description: "Hidden only")
+      insert_children(hidden_only, stranger, 13)
+
+      index = presence_index(owner)
+      index.index_presence([ root, hidden_only ])
+
+      assert index.has_children?(root)
+      assert_not index.has_children?(hidden_only)
+
+      full = presence_index(owner)
+      full.index([ root ])
+      assert_equal [ readable.id ], full.child_ids(root)
+    end
+
+    test "presence applies the archive filter and the allow-list like the full index" do
+      user = users(:one)
+      root = Creative.create!(user: user, description: "Root")
+      child = Creative.create!(user: user, parent: root, description: "Archived", archived_at: Time.current)
+
+      hidden = presence_index(user)
+      hidden.index_presence([ root ])
+      assert_not hidden.has_children?(root)
+
+      shown = presence_index(user, show_archived: true)
+      shown.index_presence([ root ])
+      assert shown.has_children?(root)
+
+      allowed = Collavre::Creatives::ChildrenIndex.new(user: user, show_archived: true, allowed_creative_ids: Set.new)
+      allowed.index_presence([ root ])
+      assert_not allowed.has_children?(root)
+
+      allowed = Collavre::Creatives::ChildrenIndex.new(user: user, show_archived: true, allowed_creative_ids: Set[child.id.to_s])
+      allowed.index_presence([ root ])
+      assert allowed.has_children?(root)
+    end
+
+    test "presence resolves linked shells to their origin and batches many origins" do
+      user = users(:one)
+      origin = Creative.create!(user: user, description: "Origin")
+      Creative.create!(user: user, parent: origin, description: "Child")
+      shell = Creative.create!(user: user, origin: origin)
+      batch = Collavre::Creatives::ChildrenIndex::PRESENCE_PROBE_BATCH
+      parents = Creative.insert_all!(Array.new(batch + 1) do |sequence|
+        { user_id: user.id, description: "Parent", sequence: sequence }
+      end).rows.flatten
+      Creative.insert_all!(parents.map { |id| { user_id: user.id, parent_id: id, description: "Child", sequence: 0 } })
+      creatives = [ shell, *Creative.where(id: parents).to_a ]
+
+      index = presence_index(user)
+      index.index_presence(creatives)
+
+      assert creatives.all? { |creative| index.has_children?(creative) }
+    end
+
+    test "full index answers take precedence and unknown nodes have no children" do
+      user = users(:one)
+      root = Creative.create!(user: user, description: "Root")
+      child = Creative.create!(user: user, parent: root, description: "Child")
+      index = presence_index(user)
+      index.index([ root ])
+      PermissionFilter.stub(:new, ->(**) { flunk "already indexed nodes must not be probed" }) do
+        index.index_presence([ root ])
+      end
+
+      assert index.has_children?(root)
+      assert_equal [ child.id ], index.child_ids(root)
+      assert_not index.has_children?(child)
+    end
   end
 end

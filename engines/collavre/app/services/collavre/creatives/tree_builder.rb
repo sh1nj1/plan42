@@ -52,9 +52,12 @@ module Creatives
 
       return if children_suppressed?
 
-      children_index.index(creatives)
-      expanding = creatives.select { |creative| load_children_now?(creative) }
-      children_index.load(expanding) if expanding.any?
+      expanding, collapsed = creatives.partition { |creative| load_children_now?(creative) }
+      children_index.index_presence(collapsed)
+      return if expanding.empty?
+
+      children_index.index(expanding)
+      children_index.load(expanding)
     end
 
     # Batch effective-origin permission ranks via the single PermissionFilter
