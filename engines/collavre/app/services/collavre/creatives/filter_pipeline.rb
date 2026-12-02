@@ -38,7 +38,7 @@ module Creatives
       # O(1) 권한 필터링
       allowed_ids = filter_by_permission(allowed_ids)
 
-      progress_map, overall = calculate_progress(allowed_ids, matched_ids)
+      progress_map, overall = calculate_progress(allowed_ids, progress_counted_ids(matched_ids))
 
       Result.new(
         matched_ids: matched_ids.to_set,
@@ -123,8 +123,6 @@ module Creatives
 
     def calculate_progress(allowed_ids, matched_ids)
       return [ {}, 0.0 ] if allowed_ids.empty?
-
-      matched_ids = progress_counted_ids(matched_ids)
 
       # Find "leaf-most" nodes: nodes that are NOT ancestors of other nodes in matched_ids
       # These are the relevant nodes for overall progress calculation

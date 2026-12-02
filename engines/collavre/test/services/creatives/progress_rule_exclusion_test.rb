@@ -103,12 +103,12 @@ module Creatives
 
     test "filtered progress ignores matched rules" do
       rule = create(description: "Rule", progress: 0.0, parent: @parent, data: rule_data)
-      matched = [ @done.id, rule.id ]
-      pipeline = FilterPipeline.new(user: @user, params: {}, scope: Creative.all)
-      progress_map, overall = pipeline.send(:calculate_progress, [ @parent.id, *matched ], matched)
-      assert_in_delta 1.0, overall
-      assert_in_delta 1.0, progress_map[@parent.id.to_s]
-      assert_nil progress_map[rule.id.to_s]
+      scope = Creative.where(id: [ @done.id, rule.id ])
+      result = FilterPipeline.new(user: @user, params: {}, scope: scope).call
+      assert_includes result.allowed_ids, rule.id.to_s
+      assert_in_delta 1.0, result.overall_progress
+      assert_in_delta 1.0, result.progress_map[@parent.id.to_s]
+      assert_nil result.progress_map[rule.id.to_s]
     end
 
     private
