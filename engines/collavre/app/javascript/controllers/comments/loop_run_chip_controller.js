@@ -45,7 +45,9 @@ export default class extends Controller {
 
     creativeUpdated({ creativeId, originId }) {
         if (!this.topicId) return
-        const watched = [this.creativeId, this.loop?.creative_id].filter(Boolean).map(String)
+        // A linked chat's loops run on its origin (resolved by comments--topics).
+        const origin = this.element.dataset.effectiveCreativeId
+        const watched = [this.creativeId, origin, this.loop?.creative_id].filter(Boolean).map(String)
         if ([creativeId, originId].some((id) => id != null && watched.includes(String(id)))) this.refresh()
     }
 

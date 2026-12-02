@@ -220,6 +220,19 @@ describe('comments--loop-run-chip', () => {
     expect(global.fetch).toHaveBeenCalledTimes(3)
   })
 
+  test('a linked chat refreshes when its origin is re-broadcast before any loop exists', async () => {
+    popup.dataset.effectiveCreativeId = '9'
+    global.fetch.mockResolvedValueOnce(jsonResponse({ loop: null }))
+    await switchTopic('11')
+    expect(chip().hidden).toBe(true)
+
+    document.dispatchEvent(new CustomEvent('creative:updated', { detail: { creativeId: 9, originId: null } }))
+    await tick()
+
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(chip().hidden).toBe(false)
+  })
+
   test('closing the popup hides the chip', async () => {
     await switchTopic('11')
     popup.dispatchEvent(new CustomEvent('comments-popup:closed'))
