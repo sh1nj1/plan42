@@ -192,6 +192,27 @@ module Creatives
       Creative.read_only_source_types.delete(source_type)
     end
 
+    test "collapsed nodes report children from a presence probe without loading them" do
+      collapsed = Creative.create!(user: @user, description: "Collapsed")
+      Creative.create!(user: @user, parent: collapsed, description: "Hidden child")
+      expanded = Creative.create!(user: @user, description: "Expanded")
+      child = Creative.create!(user: @user, parent: expanded, description: "Shown child")
+      leaf = Creative.create!(user: @user, description: "Leaf")
+      builder = Creatives::TreeBuilder.new(
+        user: @user, params: ActionController::Parameters.new({}), view_context: @view_context,
+        expanded_state_map: { expanded.id.to_s => true }, select_mode: false, max_level: 6
+      )
+
+      nodes = builder.build([ collapsed, expanded, leaf ]).index_by { |node| node[:id] }
+
+      assert nodes[collapsed.id][:has_children]
+      assert_not nodes[collapsed.id][:children_container][:loaded]
+      assert_empty nodes[collapsed.id][:children_container][:nodes]
+      assert_equal [ child.id ], nodes[expanded.id][:children_container][:nodes].pluck(:id)
+      assert_not nodes[leaf.id][:has_children]
+      assert_nil nodes[leaf.id][:children_container]
+    end
+
     private
 
     def build_tree_builder(allowed_creative_ids: nil, params: {})
