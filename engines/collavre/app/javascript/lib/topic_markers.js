@@ -31,6 +31,20 @@ export function unchangedLoopUpdate(topic, update) {
     return (a?.state || null) === (b?.state || null) && (a?.source || null) === (b?.source || null)
 }
 
+// Merges a topic broadcast into whichever list (active or archived) holds the
+// topic. False when no list holds it or the update changes nothing on screen.
+export function mergeListedTopic(lists, update) {
+    for (const list of lists) {
+        const index = list.findIndex(t => String(t.id) === String(update.id))
+        if (index === -1) continue
+        if (unchangedLoopUpdate(list[index], update)) return false
+
+        list[index] = { ...list[index], ...update }
+        return true
+    }
+    return false
+}
+
 export function topicUnreadBadgeHtml(topic) {
     return topic.unread_count > 0 ? `<span class="topic-unread-badge">${topic.unread_count}</span>` : ''
 }

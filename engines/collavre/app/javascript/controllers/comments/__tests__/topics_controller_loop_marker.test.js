@@ -62,6 +62,13 @@ describe('TopicsController loop marker', () => {
         expect(refresh).toHaveBeenCalledTimes(2)
     })
 
+    test('a loop broadcast for an archived topic updates its chip', () => {
+        render()
+        controller.handleTopicMessage({ action: 'updated', topic: { id: 3, loop: null } })
+        expect(chip(3).textContent.trim()).toBe('#Old')
+        expect(controller.archivedTopics[0].loop).toBeNull()
+    })
+
     test('a broadcast that keeps the loop state, or names an unknown topic, re-renders nothing', () => {
         render()
         const renderSpy = jest.spyOn(controller, 'renderTopics')

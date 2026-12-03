@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { topicMarkerHtml, unchangedLoopUpdate, topicUnreadBadgeHtml } from '../topic_markers'
+import { topicMarkerHtml, unchangedLoopUpdate, topicUnreadBadgeHtml, mergeListedTopic } from '../topic_markers'
 
 describe('topic_markers', () => {
     let element
@@ -50,6 +50,17 @@ describe('topic_markers', () => {
         expect(unchangedLoopUpdate(topic, { id: 1, loop: null })).toBe(false)
         expect(unchangedLoopUpdate(topic, { id: 1, name: 'QA', loop: topic.loop })).toBe(false)
         expect(unchangedLoopUpdate(topic, { id: 1, name: 'QA' })).toBe(false)
+    })
+
+    test('a broadcast merges into the list that holds the topic', () => {
+        const active = [{ id: 1, name: 'A' }]
+        const archived = [{ id: 2, name: 'B', loop: { state: 'running' } }]
+        expect(mergeListedTopic([active, archived], { id: 2, loop: null })).toBe(true)
+        expect(archived[0]).toEqual({ id: 2, name: 'B', loop: null })
+        expect(mergeListedTopic([active, archived], { id: 1, name: 'A2' })).toBe(true)
+        expect(active[0].name).toBe('A2')
+        expect(mergeListedTopic([active, archived], { id: 2, loop: null })).toBe(false)
+        expect(mergeListedTopic([active, archived], { id: 9, loop: null })).toBe(false)
     })
 
     test('the unread badge shows only a positive count', () => {
