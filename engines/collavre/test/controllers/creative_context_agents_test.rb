@@ -96,6 +96,38 @@ class CreativeContextAgentsTest < ActionDispatch::IntegrationTest
     assert_equal 1, CreativeShare.where(creative: @stage, user: @agent).count
   end
 
+  test "agents denied on an ancestor are neither reported nor granted" do
+    parent = create_workflow_creative(description: "Restricted area")
+    @stage.update!(parent: parent)
+    share(parent, @agent, :no_access)
+
+    add_contexts(@stage, [ @workflow.id ])
+    assert_empty missing_agent_ids
+
+    post grant_context_agents_creative_path(@stage), params: { agent_ids: [ @agent.id ] }, as: :json
+    assert_empty response.parsed_body.fetch("granted_ids")
+    assert_nil CreativeShare.find_by(creative: @stage, user: @agent)
+
+    # A closer feedback share lifts the denial, so the agent is no longer missing either.
+    middle = create_workflow_creative(description: "Shared area", parent: parent)
+    @stage.update!(parent: middle)
+    share(middle, @agent, :feedback)
+    patch update_contexts_creative_path(@stage), params: { context_ids: [] }, as: :json
+    add_contexts(@stage, [ @workflow.id ])
+    assert_empty missing_agent_ids
+  end
+
+  test "an ancestor share that is not a denial does not block the grant" do
+    parent = create_workflow_creative(description: "Shared area")
+    @stage.update!(parent: parent)
+    share(parent, @agent, :read)
+    share(parent, users(:three), :no_access)
+
+    add_contexts(@stage, [ @workflow.id ])
+
+    assert_equal [ @agent.id ], missing_agent_ids
+  end
+
   test "granting requires admin on the creative" do
     @stage.update!(data: { "context_ids" => [ @workflow.id ] })
     share(@stage, users(:two), :write)

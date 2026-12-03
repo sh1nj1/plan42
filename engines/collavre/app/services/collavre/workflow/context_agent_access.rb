@@ -18,8 +18,9 @@ module Collavre
         ids = rule_agent_ids
         return [] if ids.empty?
 
+        blocked = denied_by_ancestor(ids)
         User.accessible_ai_agents_for(@user).where(id: ids)
-            .reject { |agent| @creative.has_permission?(agent, :feedback) }
+            .reject { |agent| blocked.include?(agent.id) || @creative.has_permission?(agent, :feedback) }
       end
 
       def summaries
@@ -37,6 +38,17 @@ module Collavre
       end
 
       private
+
+      # Agents whose closest relevant ancestor share is no_access cannot be
+      # shared here, as in CreativeSharesController#create.
+      def denied_by_ancestor(agent_ids)
+        ancestor_ids = @creative.ancestors.pluck(:id)
+        relevant = CreativeShare.where(creative_id: ancestor_ids, user_id: agent_ids)
+                                .where("permission >= ? or permission = ?", CreativeShare.permissions[:feedback], CreativeShare.permissions[:no_access])
+        relevant.group_by(&:user_id).filter_map do |user_id, shares|
+          user_id if CreativeShare.closest_parent_share(ancestor_ids, shares).no_access?
+        end
+      end
 
       def rule_agent_ids
         return [] if @context_ids&.empty?
