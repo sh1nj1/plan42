@@ -67,6 +67,12 @@ module Collavre
       result
     end
 
+    # A keep or rule loop turn owns its anchor and its admission fence, so it
+    # is never folded into other work nor re-anchored onto a newer comment.
+    def fenced_turn?(context)
+      dispatch?(context) || Orchestration::RuleTurnAdmission.turn?(context)
+    end
+
     def dispatch?(context)
       return true if context&.fetch("comment", {})&.key?("keep_loop_generation")
 
