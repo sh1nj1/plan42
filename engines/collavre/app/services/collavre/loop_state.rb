@@ -74,6 +74,15 @@ module Collavre
       read(creative, topic: topic)&.dig("source") == "rule"
     end
 
+    # +payload+ for a loop continuation: a rule loop keeps the human
+    # principal it started for (Workflow::Invocation#loop_principal), even
+    # when that is nil, rather than its author's (the creative owner's).
+    def continuation_payload(payload, config)
+      return payload unless config&.key?("workspace_user_id")
+
+      payload.merge(workspace_user_id: config["workspace_user_id"])
+    end
+
     def current_comment_id(creative, topic:)
       read(creative, topic: topic)&.dig("current_comment_id")
     end

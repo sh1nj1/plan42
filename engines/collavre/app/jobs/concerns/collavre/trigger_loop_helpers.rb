@@ -141,13 +141,14 @@ module Collavre
     def post_loop_instruction(creative, **attributes)
       Comments::TopicMutation.call(attributes.fetch(:topic_id), creative.id) do
         LoopState.with_lock(creative, topic: attributes.fetch(:topic_id)) do
-          validate_loop_snapshot!(LoopState.read(creative, topic: loop_topic_id) || {}, creative)
+          loop_data = LoopState.read(creative, topic: loop_topic_id) || {}
+          validate_loop_snapshot!(loop_data, creative)
           goal = LoopState.goal(creative, topic: loop_topic_id)
           if creative.keep_loop?(topic: loop_topic_id) && goal.present?
             attributes[:content] = "#{attributes.fetch(:content)}\n\n#{I18n.t('collavre.comments.keep_command.goal_context', goal: goal)}"
           end
           comment = creative.comments.create!(**attributes, loop_continuation: true, skip_dispatch: true)
-          agents = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
+          agents = SystemEvents::Dispatcher.dispatch("comment_created", LoopState.continuation_payload(comment.dispatch_payload, loop_data),
             source: "comment_callback", require_enqueue_ack: creative.keep_loop?(topic: loop_topic_id))
           comment.send(:reconcile_loop_dispatch, agents)
         end

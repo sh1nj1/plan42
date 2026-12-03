@@ -43,7 +43,9 @@ module Collavre
         "parent" => { "id" => parent.id, "description" => parent.description }
       }
       context["placement"] = { "id" => creative.id, "user_id" => creative.user_id } unless target.id == creative.id
-      owner = creative.user
+      # Linkable#user answers the origin's owner, so the placement's own
+      # persisted owner is read instead, matching the instruction's author.
+      owner = User.find_by(id: creative.user_id)
       context["workspace_user_id"] = owner.id if owner && !owner.ai_user?
       context
     end

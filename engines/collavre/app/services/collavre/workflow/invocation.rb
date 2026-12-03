@@ -112,11 +112,22 @@ module Collavre
         run = @execution.rule_snapshot["run"]
         LoopState.with_lock(creative, topic: topic) do
           LoopState.start_rule!(creative, topic: topic, rule_id: @execution.rule_id, agent_id: agent.id,
-            start_comment_id: comment.id, current_comment_id: comment.id,
+            start_comment_id: comment.id, current_comment_id: comment.id, workspace_user_id: loop_principal,
             goal: HtmlText.plain(@execution.rule_snapshot.fetch("instruction")).presence,
             max_iterations: run.fetch("max", LoopState::DEFAULT_MAX_ITERATIONS),
             cooldown_seconds: run.fetch("cooldown", LoopState::DEFAULT_COOLDOWN_SECONDS))
         end
+      end
+
+      # Later iterations are authored by the creative's owner, so the human
+      # principal the rule first ran for is saved with the loop and carried
+      # into every continuation (see LoopState.continuation_payload).
+      def loop_principal
+        context = @execution.context
+        return context["workspace_user_id"] if context.key?("workspace_user_id")
+
+        user = User.find_by(id: author_id)
+        user.id if user && !user.ai_user?
       end
 
       def chat_context(comment, agents)

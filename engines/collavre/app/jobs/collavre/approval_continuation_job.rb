@@ -65,8 +65,10 @@ module Collavre
     # The decision answers the loop turn that asked for it, so the continuation
     # inherits that turn's identity and owns its completion check. A loop paused
     # by that turn's BLOCKED reply resumes without waiting for another comment.
-    # Only keep loops release or reconcile an abandoned continuation, so drop
-    # loops leave the asking turn's own check in charge. A loop in verification
+    # Keep and rule loops (saved-agent loops) release or reconcile an abandoned
+    # continuation; legacy drop loops leave the asking turn's own check in
+    # charge. A rule loop has no generation, so only the comment identity is
+    # handed over. A loop in verification
     # (or already stopped) belongs to its verifier, so it is left untouched.
     HANDOFF_STATES = %w[running awaiting_user].freeze
 
@@ -74,7 +76,7 @@ module Collavre
       LoopState.with_lock(creative, topic: origin.topic_id) do
         config = LoopState.read(creative, topic: origin.topic_id)
         next unless config && HANDOFF_STATES.include?(config["state"])
-        next unless creative.keep_loop?(topic: origin.topic_id) && creative.trigger_loop_task?(origin)
+        next unless %w[keep rule].include?(config["source"]) && creative.trigger_loop_task?(origin)
         next unless config["trigger_topic_id"].nil? || config["trigger_topic_id"] == origin.topic_id
 
         comment_id = config["current_comment_id"] || origin.trigger_event_payload&.dig("comment", "id")

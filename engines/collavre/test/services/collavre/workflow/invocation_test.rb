@@ -51,6 +51,23 @@ module Collavre
         assert_equal @owner, AiAgent::TaskWorkspaceUser.resolve(task)
       end
 
+      test "an until_done rule loop saves the human it first ran for and no AI principal" do
+        @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "run" => { "mode" => "until_done" } }))
+        collaborator, ai_author = users(:two), users(:three)
+        ai_author.update_columns(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+        [ [ collaborator, collaborator.id ], [ ai_author, nil ] ].each do |author, principal|
+          LoopRun.where(creative_id: @creative.id).find_each(&:archive!)
+          @source.update_column(:user_id, author.id)
+          @context = @source.reload.dispatch_payload.deep_stringify_keys.merge("event_name" => "comment_created",
+            "event" => SystemEvents::Envelope.root("comment_created", source: "comment_callback").to_h)
+
+          message = invocation(execute)
+          config = LoopState.read(@creative, topic: message.topic)
+
+          assert_equal [ "rule", true, principal ], [ config["source"], config.key?("workspace_user_id"), config["workspace_user_id"] ]
+        end
+      end
+
       test "mentions use admitted identities even with duplicate names and partial rejection" do
         other = users(:two)
         other.update!(name: @agent.name, llm_vendor: @agent.llm_vendor, llm_model: @agent.llm_model)

@@ -779,6 +779,32 @@ module Collavre
       end
     end
 
+    test "a rule continuation carries the principal the rule loop started for" do
+      collaborator = users(:two)
+      seed_child_loop!(TriggerLoopConfig.build(@topic.id, source: "rule", current_comment_id: 999,
+        agent_id: @ai_bot.id, cooldown_seconds: 0, workspace_user_id: collaborator.id))
+      @child.comments.create!(content: "[STATUS: CONTINUE]", user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
+      payloads = []
+      dispatch = ->(_name, payload, **) { payloads << payload; [ @ai_bot ] }
+
+      SystemEvents::Dispatcher.stub(:dispatch, dispatch) { TriggerLoopCheckJob.perform_now(@task.id) }
+
+      assert_equal [ collaborator.id ], payloads.map { |payload| payload[:workspace_user_id] }
+      assert_equal @human.id, payloads.first.dig(:comment, :user_id), "the continuation is still authored by the owner"
+    end
+
+    test "a loop without a saved principal dispatches its continuation unchanged" do
+      merge_child_loop!("source" => "keep", "generation" => 1, "current_comment_id" => 999)
+      @child.comments.create!(content: "[STATUS: CONTINUE]", user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
+      payloads = []
+      dispatch = ->(_name, payload, **) { payloads << payload; [ @ai_bot ] }
+
+      SystemEvents::Dispatcher.stub(:dispatch, dispatch) { TriggerLoopCheckJob.perform_now(@task.id) }
+
+      assert_equal 1, payloads.size
+      assert_not payloads.first.key?(:workspace_user_id)
+    end
+
     test "a rule continuation that reaches no agent hands the loop back to the user" do
       seed_child_loop!(TriggerLoopConfig.build(
         @topic.id, source: "rule", current_comment_id: 999, agent_id: @ai_bot.id, cooldown_seconds: 0

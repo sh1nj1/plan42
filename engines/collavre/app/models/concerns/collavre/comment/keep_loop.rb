@@ -49,13 +49,15 @@ module Collavre
         (creative.inbox? && inbox_system_topic?) || blocked_keep_reply?
       end
 
+      # A reply to a keep or rule loop awaiting the user resumes that loop's
+      # saved agent (TriggerLoopResume), so it is not routed ordinarily too.
       def blocked_keep_reply?
         @keep_reply_dispatch_checked = true
         @blocked_keep_reply_snapshot = nil
         config = LoopState.fetch(creative_id, topic: topic_id)
         @blocked_keep_reply_snapshot = config.deep_dup if config && config["state"] == "awaiting_user"
         config && config["state"] == "awaiting_user" && config["trigger_topic_id"] == topic_id &&
-          config["source"] == "keep"
+          %w[keep rule].include?(config["source"])
       end
 
       # Keep and rule loops advance their exact turn to each continuation, so
@@ -128,7 +130,8 @@ module Collavre
           user: creative.user,
           loop_continuation: true, skip_dispatch: true
         )
-        agents = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
+        payload = LoopState.continuation_payload(comment.dispatch_payload, LoopState.read(creative, topic: topic_id))
+        agents = SystemEvents::Dispatcher.dispatch("comment_created", payload,
           source: "comment_callback", records: Orchestration::DispatchRecords.for_comment(comment), require_enqueue_ack: creative.keep_loop?(topic: topic_id))
         comment.send(:reconcile_loop_dispatch, agents)
         comment

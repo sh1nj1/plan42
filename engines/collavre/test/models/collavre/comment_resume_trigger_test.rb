@@ -77,6 +77,39 @@ module Collavre
       assert_equal previous, loop_snapshot
     end
 
+    test "a reply to an awaiting rule loop dispatches only the loop continuation" do
+      collaborator = users(:two)
+      CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
+      update_loop do |config|
+        config.merge!("source" => "rule", "agent_id" => @ai_bot.id, "current_comment_id" => 999,
+          "workspace_user_id" => collaborator.id)
+      end
+      payloads = []
+
+      SystemEvents::Dispatcher.stub(:dispatch, ->(_name, payload, **) { payloads << payload; [ @ai_bot ] }) do
+        @child.comments.create!(content: "@Someone else: go ahead", topic_id: @topic.id, user: @human)
+      end
+
+      resume = @child.comments.order(:id).last
+      assert_equal [ resume.id ], payloads.map { |payload| payload.dig(:comment, :id) }
+      assert_equal collaborator.id, payloads.first[:workspace_user_id]
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "a rule loop reply is not resumed again after the loop moved on" do
+      CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
+      update_loop { |config| config.merge!("source" => "rule", "agent_id" => @ai_bot.id) }
+      reply = @child.comments.build(content: "Continue", topic_id: @topic.id, user: @human)
+      test = self
+      # The loop moves on after the reply's dispatch check saw it awaiting.
+      reply.define_singleton_method(:blocked_keep_reply?) do
+        super().tap { |blocked| test.send(:update_loop) { |config| config["control_version"] = 5 } if blocked }
+      end
+
+      SystemEvents::Dispatcher.stub(:dispatch, ->(*) { test.flunk "a blocked rule reply must not dispatch" }) { reply.save! }
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
+    end
+
     test "human comment in trigger topic resumes awaiting_user loop" do
       SystemEvents::Dispatcher.stub(:dispatch, ->(*_args) { [ @ai_bot ] }) do
         assert_difference -> { @child.comments.count }, 2 do

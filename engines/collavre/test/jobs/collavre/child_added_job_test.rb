@@ -120,6 +120,7 @@ module Collavre
       message = instruction(execution)
       assert_equal origin, message.creative
       assert_equal [ users(:two).id, users(:two).id ], [ message.user_id, execution.context.dig("placement", "user_id") ]
+      assert_equal users(:two).id, execution.context["workspace_user_id"], "the link's owner, not the origin's, is the principal"
       helpers = Collavre::Engine.routes.url_helpers
       stage = I18n.t("collavre.workflow.runtime.child_added_stage", link: "[Inbox stage](#{helpers.creative_path(@parent.id)})")
       assert_equal "#{I18n.t('collavre.workflow.runtime.child_added', link: "[Origin elsewhere](#{helpers.creative_path(origin.id)})")}\n#{stage}",
@@ -138,6 +139,7 @@ module Collavre
       assert_equal [ "rule", "running", rule.id, @agent.id, 3, 0, message.id ],
         config.values_at("source", "state", "rule_id", "agent_id", "max_iterations", "cooldown_seconds", "start_comment_id")
       assert_equal "Triage it", config["goal"]
+      assert_equal @owner.id, config["workspace_user_id"], "the child's owner is the loop's principal"
       assert_equal message.id, config["current_comment_id"]
       assert @child.rule_loop?(topic: topic)
       assert @child.trigger_loop_enabled?(topic: topic)

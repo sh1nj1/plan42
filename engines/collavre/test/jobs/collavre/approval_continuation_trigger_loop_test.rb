@@ -75,6 +75,25 @@ module Collavre
       assert_equal "running", loop_config["state"]
     end
 
+    test "a rule loop turn hands its BLOCKED approval to the continuation too" do
+      seed_loop!(@creative, TriggerLoopConfig.build(
+        @topic.id, source: "rule", agent_id: @agent.id, start_comment_id: @turn.id,
+                   current_comment_id: @turn.id, cooldown_seconds: 0, control_version: 1
+      ))
+      TriggerLoopCheckJob.perform_now(@task.id)
+      assert_equal "awaiting_user", loop_config["state"]
+
+      decide_and_resume
+      assert_equal "running", loop_config["state"]
+      assert_equal({ "comment_id" => @turn.id }, continuation.trigger_event_payload[KeepLoop::CONTINUATION_KEY])
+      assert @task.reload.trigger_event_payload[KeepLoop::CONTINUED_KEY]
+      assert @creative.trigger_loop_task?(continuation)
+
+      assert_enqueued_with(job: TriggerLoopCheckJob, args: [ continuation.id ]) { finish_continuation("Started [STATUS: CONTINUE]") }
+      TriggerLoopCheckJob.perform_now(continuation.id)
+      assert_equal [ 1, "running" ], loop_config.values_at("current_iteration", "state")
+    end
+
     test "decision before the asking turn's check keeps the loop running" do
       decide_and_resume
       assert @task.reload.trigger_event_payload[KeepLoop::CONTINUED_KEY]
