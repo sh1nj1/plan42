@@ -34,8 +34,11 @@ module Collavre
         LIMIT :limit
       SQL
 
-      def initialize(context)
+      # +context_ids+ limits the start points to those context entries, e.g.
+      # contexts just added to the creative.
+      def initialize(context, context_ids = nil)
         @context = context
+        @only_context_ids = context_ids
       end
 
       def rules
@@ -116,7 +119,8 @@ module Collavre
 
         @origin = origin = ContextPreloader.preload(creative, placement: @context.key?("parent"))
         @excluded_context_ids = [ creative.id, origin.id, target_id ].uniq
-        origin.ordered_context_ids - origin.effective_disabled_context_ids - @excluded_context_ids
+        ids = origin.ordered_context_ids - origin.effective_disabled_context_ids - @excluded_context_ids
+        @only_context_ids ? ids & @only_context_ids : ids
       end
 
       def rule_creatives

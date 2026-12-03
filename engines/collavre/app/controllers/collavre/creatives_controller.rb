@@ -363,9 +363,9 @@ module Collavre
         return
       end
 
-      settings = params.slice(:context_ids, :context_order, :disabled_context_ids, :disabled_self_context).to_unsafe_h
-      if creative.update_context_settings(settings)
-        head :ok
+      previous_ids = creative.context_ids
+      if creative.update_context_settings(params.slice(:context_ids, :context_order, :disabled_context_ids, :disabled_self_context).to_unsafe_h)
+        render json: { missing_agents: Workflow::ContextAgentAccess.new(creative, Current.user, context_ids: creative.context_ids - previous_ids).summaries }
       else
         render json: { errors: creative.errors.full_messages }, status: :unprocessable_entity
       end
