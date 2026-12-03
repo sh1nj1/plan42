@@ -2,7 +2,6 @@ en:
   collavre:
     workflow:
       editor:
-        agent_cannot_respond_here: "This agent cannot respond under this rule because it lacks feedback permission on the rule."
         agent_unavailable: "A selected agent is unavailable or is not visible to you."
         errors:
           not_direct_rule: "Only an active workflow rule placed under an active document can be edited here."

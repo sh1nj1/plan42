@@ -6,6 +6,7 @@ import { alertDialog } from '../../lib/utils/dialog'
 import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
+import { offerContextAgentAccess } from '../../lib/context_agent_access'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
 const SELF_CONTEXT_ID = 'self'
@@ -483,11 +484,7 @@ export default class extends Controller {
         try {
             const response = await fetch(`/creatives/${creativeId}/update_contexts`, {
                 method: 'PATCH',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || ''
-                },
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
                 body: JSON.stringify(params)
             })
 
@@ -496,6 +493,7 @@ export default class extends Controller {
                 return false
             }
             this.dispatch('changed', { detail: { creativeId } })
+            this.agentAccessPrompt = offerContextAgentAccess(this.element, creativeId, response)
             return true
         } catch (e) {
             console.error('Error updating contexts', e)

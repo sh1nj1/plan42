@@ -36,14 +36,12 @@ module Collavre
         return [ I18n.t("collavre.workflow.runtime.non_emitting") ] if rule&.emits.present? && !rule.responder?
         return [] unless rule&.responder?
 
-        visible = visible_agents(rule.agent_ids).index_by(&:id)
-        rule.agent_ids.flat_map do |id|
-          agent = visible[id]
-          next [ I18n.t("collavre.workflow.editor.agent_unavailable") ] unless agent
-          next [] if @rule.has_permission?(agent, :feedback)
+        # Where the rule applies is only known once a creative uses it as a
+        # context, so agent permissions are checked there (ContextAgentAccess).
+        visible = visible_agents(rule.agent_ids).pluck(:id)
+        return [] if (rule.agent_ids - visible).empty?
 
-          [ I18n.t("collavre.workflow.editor.agent_cannot_respond_here") ]
-        end.uniq
+        [ I18n.t("collavre.workflow.editor.agent_unavailable") ]
       end
 
       def visible_agents(ids = nil)

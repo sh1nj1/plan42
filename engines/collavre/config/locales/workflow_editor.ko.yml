@@ -2,7 +2,6 @@ ko:
   collavre:
     workflow:
       editor:
-        agent_cannot_respond_here: "이 에이전트는 규칙에 대한 피드백 권한이 없어 이 규칙으로 응답할 수 없습니다."
         agent_unavailable: "선택된 에이전트를 사용할 수 없거나 볼 수 있는 권한이 없습니다."
         errors:
           not_direct_rule: "활성 문서 아래에 있는 활성 워크플로 규칙만 여기서 편집할 수 있습니다."

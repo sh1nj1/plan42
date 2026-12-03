@@ -259,7 +259,7 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "agent warnings flag unavailable agents and agents without feedback on the rule" do
+  test "agent warnings flag only unavailable agents, not permissions on the rule" do
     visible = users(:ai_bot)
     visible.update!(created_by_id: @user.id)
     private_agent = users(:three)
@@ -269,11 +269,11 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     patch rule_path(@rule), params: { workflow_rule: payload }, as: :json
 
     assert_response :success
-    assert_equal [ I18n.t("collavre.workflow.editor.agent_cannot_respond_here"),
-                   I18n.t("collavre.workflow.editor.agent_unavailable") ], response.parsed_body.fetch("warnings")
+    assert_equal [ I18n.t("collavre.workflow.editor.agent_unavailable") ], response.parsed_body.fetch("warnings")
     assert_not_includes response.body, "Private agent secret"
 
-    share(@workflow, visible, :feedback)
+    # The visible agent has no permission on the rule; where the rule applies
+    # is checked when a creative adds it as a context instead.
     payload["handler"]["agent_ids"] = [ visible.id ]
     patch rule_path(@rule), params: { workflow_rule: payload }, as: :json
     assert_empty response.parsed_body.fetch("warnings")
