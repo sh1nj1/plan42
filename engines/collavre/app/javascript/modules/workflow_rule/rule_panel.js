@@ -36,6 +36,7 @@ export class WorkflowRulePanel {
     this.request?.abort()
     this.id = null
     this.record = null
+    this.pending = false
     this.root.hidden = true
   }
 
@@ -103,6 +104,9 @@ export class WorkflowRulePanel {
   }
 
   // One request at a time; changes made meanwhile are sent once it settles.
+  // Opening another rule resets `pending`, so whatever is queued when the
+  // request settles belongs to the rule that is open now, even if the request
+  // was for a previous one.
   async save() {
     if (this.saving) {
       this.pending = true
@@ -114,7 +118,7 @@ export class WorkflowRulePanel {
     this.saving = this.persist(id, this.record.id ?? id, copyRule(this.draft))
     await this.saving
     this.saving = null
-    if (this.pending && this.id === id) {
+    if (this.pending) {
       this.pending = false
       return this.save()
     }

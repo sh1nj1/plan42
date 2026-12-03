@@ -224,6 +224,39 @@ test('changes made during a save are sent once it settles', async () => {
   expect(lastBody().topic_name).toBe('Three')
 })
 
+test('edits to a newly opened rule are saved after the previous rule\'s save settles', async () => {
+  await openRule()
+  let resolveFirst
+  csrfFetch.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+  change(field('topic_name'), 'Rule A')
+  csrfFetch.mockResolvedValueOnce(respond(record({ id: 10 })))
+  panel.sync(10, 'workflow_rule')
+  await flush()
+  csrfFetch.mockResolvedValue(respond(record({ id: 10 })))
+  change(field('topic_name'), 'Rule B')
+  expect(csrfFetch).toHaveBeenCalledTimes(3)
+  resolveFirst(respond(record()))
+  await flush()
+  await flush()
+  expect(csrfFetch).toHaveBeenCalledTimes(4)
+  expect(csrfFetch.mock.calls.at(-1)[0]).toBe('/creatives/10/workflow_rule')
+  expect(lastBody().topic_name).toBe('Rule B')
+  expect(text('status')).toBe('Saved')
+})
+
+test('hiding the panel drops changes queued behind an in-flight save', async () => {
+  await openRule()
+  let resolveFirst
+  csrfFetch.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+  change(field('topic_name'), 'One')
+  change(field('topic_name'), 'Two')
+  panel.hide()
+  resolveFirst(respond(record()))
+  await flush()
+  await flush()
+  expect(csrfFetch).toHaveBeenCalledTimes(2)
+})
+
 test('invalid saves show parser errors inline and keep the draft', async () => {
   await openRule()
   csrfFetch.mockResolvedValueOnce(respond({ errors: ['Liquid is invalid'] }, { ok: false, status: 422 }))

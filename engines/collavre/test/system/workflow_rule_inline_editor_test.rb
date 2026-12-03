@@ -23,8 +23,11 @@ class WorkflowRuleInlineEditorTest < ApplicationSystemTestCase
 
     # The type change rides the inline editor's autosave debounce.
     within find("[data-workflow-rule-panel]", wait: 10) do
+      assert_selector "[data-template]", minimum: 1
+      assert_no_selector "[data-role=controls]", visible: true
       click_button I18n.t("collavre.workflow.editor.panel.templates.child_added.title")
       assert_text I18n.t("collavre.workflow.editor.panel.saved")
+      assert_selector "[data-role=controls]", visible: true
     end
     rule = @item.reload.data.fetch("workflow_rule")
     assert_equal "workflow_rule", @item.creative_type

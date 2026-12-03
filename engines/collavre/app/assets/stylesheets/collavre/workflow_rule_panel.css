@@ -10,7 +10,7 @@
   overflow-wrap: anywhere;
 }
 
-.workflow-rule-controls,
+.workflow-rule-controls:not([hidden]),
 .workflow-rule-group {
   display: grid;
   gap: var(--space-2);
