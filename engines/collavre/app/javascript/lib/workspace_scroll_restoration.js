@@ -17,8 +17,9 @@
 // cached snapshot the tree fetches its rows asynchronously, and the workspace
 // may reload its content frame to match the URL. Until those land, the target
 // is clamped to the loading content. So after a restore render the target
-// stays armed and is re-applied whenever the DOM changes, until the user takes
-// over (wheel, touch, pointer, key), another visit starts, or it times out.
+// stays armed and is re-applied when the DOM changes or a late programmatic
+// scroll moves either scroller. It is released when the user takes over
+// (wheel, touch, pointer, key), another visit starts, or it times out.
 
 export const WORKSPACE_SCROLL_SELECTOR = '.creative-workspace-shell > main'
 export const RESTORE_TIMEOUT_MS = 5000
@@ -93,7 +94,12 @@ export function createWorkspaceScrollRestoration({
   const handlers = {
     // Scroll events do not bubble, so this listens in the capture phase.
     scroll: (event) => {
-      if (event.target === doc || event.target === workspaceScrollContainer(doc)) save()
+      if (event.target !== doc && event.target !== workspaceScrollContainer(doc)) return
+
+      // A tree reload can write scrollTop after its DOM mutations are done.
+      // Keep the history target authoritative until the hold is released.
+      if (active) active.apply()
+      else save()
     },
     'turbo:before-visit': save,
     'turbo:visit': (event) => {
