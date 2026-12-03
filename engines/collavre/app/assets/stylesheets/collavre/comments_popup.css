@@ -2108,6 +2108,15 @@ body.chat-fullscreen {
 .topic-branch-icon:hover {
     opacity: 1;
 }
+/* ⚡ in place of "#": a loop is in progress in this topic. Dimmed while it
+   waits (paused, awaiting the user, stuck). */
+.topic-loop-marker {
+    margin-right: 1px;
+    opacity: 0.55;
+}
+.topic-loop-marker--active {
+    opacity: 1;
+}
 .archive-topic-btn,
 .unarchive-topic-btn {
     background: none;

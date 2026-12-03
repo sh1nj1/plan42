@@ -4,6 +4,8 @@ require "test_helper"
 
 module Collavre
   class LoopRunTest < ActiveSupport::TestCase
+    include ActionCable::TestHelper
+
     setup do
       @creative = creatives(:tshirt)
       @topic = @creative.main_topic
@@ -41,6 +43,36 @@ module Collavre
 
       LoopRun.live.find_by!(topic: @topic).archive!
       assert LoopRun.create!(topic: @topic, creative: @creative, config: {})
+    end
+
+    test "every committed loop change sends the topic's current loop to the topic sidebar" do
+      stream = TopicsChannel.broadcasting_for(@creative)
+
+      run = nil
+      broadcasts = capture_broadcasts(stream) do
+        run = LoopRun.create!(topic: @topic, creative: @creative, config: { "source" => "rule", "state" => "running" })
+      end
+      assert_equal [ { "action" => "updated", "topic" => { "id" => @topic.id, "loop" => { "state" => "running", "source" => "rule" } } } ],
+                   broadcasts
+
+      # Superseding archives the old run and creates the new one in one
+      # transaction; both callbacks report the run that is live afterwards.
+      broadcasts = capture_broadcasts(stream) do
+        LoopRun.transaction do
+          run.archive!
+          LoopRun.create!(topic: @topic, creative: @creative, config: { "source" => "keep", "state" => "paused" })
+        end
+      end
+      assert_equal [ { "state" => "paused", "source" => "keep" } ] * 2, broadcasts.map { |b| b.dig("topic", "loop") }
+
+      broadcasts = capture_broadcasts(stream) { LoopRun.live.find_by!(topic: @topic).archive! }
+      assert_equal [ nil ], broadcasts.map { |b| b.dig("topic", "loop") }
+    end
+
+    test "a loop whose topic is gone broadcasts nothing to the sidebar" do
+      run = LoopRun.create!(topic: @topic, creative: @creative, config: {})
+      run.topic_id = 0
+      assert_no_broadcasts(TopicsChannel.broadcasting_for(@creative)) { run.send(:broadcast_topic_loop) }
     end
 
     test "every committed loop change broadcasts the creative update" do
