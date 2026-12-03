@@ -1515,6 +1515,14 @@ body.chat-fullscreen {
     flex-shrink: 0;
 }
 
+/* A context holding workflow rules shows ⚡ in place of the link icon. */
+.context-rule-icon,
+.entity-list-item-icon-rule {
+    font-size: 12px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
 .context-chip:hover {
     background: var(--surface-hover);
 }

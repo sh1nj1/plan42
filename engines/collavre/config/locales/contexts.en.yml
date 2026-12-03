@@ -2,6 +2,7 @@
 en:
   collavre:
     contexts:
+      rule_context_label: "Automation rules apply from this context"
       inherited_label: "Inherited from parent"
       toggle_label: "Contexts"
       self_context_label: "Current creative context"

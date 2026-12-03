@@ -163,6 +163,12 @@ describe('EntityListController', () => {
         expect(controller.listTarget.querySelector('img').getAttribute('onerror')).toBeNull()
     })
 
+    test('a rule context renders ⚡ as its icon', () => {
+        controller.openForItems([{ id: 1, label: 'Automation', iconKey: 'rule' }], RECT, () => {})
+        expect(controller.listTarget.querySelector('.entity-list-item-icon-rule').textContent).toBe('\u26A1')
+        expect(controller.listTarget.querySelector('svg')).toBeNull()
+    })
+
     test('unknown icon keys render nothing rather than raw markup', () => {
         controller.openForItems([{ id: 1, label: 'Alpha', iconKey: '<script>x</script>' }], RECT, () => {})
         expect(controller.listTarget.querySelector('svg')).toBeNull()

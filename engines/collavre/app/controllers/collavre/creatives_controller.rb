@@ -334,26 +334,7 @@ module Collavre
         render json: { error: t("collavre.creatives.errors.no_permission") }, status: :forbidden and return
       end
 
-      creative = @creative.effective_origin(Set.new)
-      own_ids = creative.context_ids
-      ordered_ids = creative.ordered_context_ids
-      locked_ids = creative.inherited_ordered_context_ids
-      creatives_by_id = Creative.where(id: ordered_ids).index_by(&:id)
-      disabled_ids = creative.effective_disabled_context_ids
-
-      contexts = ordered_ids.filter_map do |cid|
-        c = creatives_by_id[cid]
-        next unless c
-
-        { id: c.id, description: c.creative_snippet, inherited: !own_ids.include?(cid),
-          order_locked: locked_ids.include?(cid), disabled: disabled_ids.include?(cid) }
-      end
-
-      render json: {
-        contexts: contexts,
-        can_manage: creative.has_permission?(Current.user, :admin),
-        disabled_self_context: creative.data&.dig("disabled_self_context") == true
-      }
+      render json: Creatives::ContextList.new(@creative, Current.user)
     end
 
     def update_contexts
