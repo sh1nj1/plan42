@@ -26,8 +26,9 @@ usage limit." or "... limit - resets tomorrow.") is trusted only from the
 `cli_proxy` vendor; the `AMBIGUOUS_SESSION_CAPS` corpus pins that split. All
 three messages are scanned before deciding, so a parseable reset time in any of
 them wins over an untimed match in an earlier one.
-Explicit billing, credit-balance and account-disabled errors retain the normal
-failure path. General OpenAI API quota failures do not enter session recovery.
+Explicit billing, credit-balance and account-disabled errors in any of the
+three messages retain the normal failure path, even when they also carry
+session-cap wording. General OpenAI API quota failures do not enter session recovery.
 
 Non-streaming responses carry HTTP 429 and a `Retry-After` delta in seconds.
 The installed proxy's streaming path already flushed HTTP 200 and sends an SSE

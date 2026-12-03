@@ -172,6 +172,28 @@ class QuotaExceededErrorTest < ActiveSupport::TestCase
     end
   end
 
+  test "explicit billing or account errors in any message win over session-cap wording" do
+    travel_to(Time.utc(2026, 12, 2, 16, 52)) do
+      [ "Claude run failed: You have reached your usage limit. Account disabled. Check billing.",
+        "You've hit your 5-hour limit · resets 4:10am (Asia/Seoul). Your credit balance is too low." ].each do |message|
+        [ true, false ].each do |session_cap_only|
+          [ "insufficient_quota", "rate_limit_exceeded", "server_error" ].each do |code|
+            assert_nil classify(code: code, message: message, session_cap_only: session_cap_only), "#{message} #{code}"
+          end
+          [ RubyLLM::RateLimitError.new(message), RubyLLM::RateLimitError.new(provider_message: message, redact: true),
+            StandardError.new(message) ].each do |bare|
+            assert_nil Collavre::Quota::ExceededError.from_response(bare, session_cap_only: session_cap_only), message
+          end
+        end
+      end
+      # Billing text only in the exception message still vetoes a session cap in the body.
+      body = { "error" => { "code" => "insufficient_quota",
+                            "message" => "You've hit your 5-hour limit · resets 4:10am (Asia/Seoul)" } }
+      error = RubyLLM::Error.new("Account disabled. Check billing.", response: Faraday::Response.new(status: 429, body: body.to_json))
+      assert_nil Collavre::Quota::ExceededError.from_response(error)
+    end
+  end
+
   test "session-cap-only classification rejects provider quota rate limits and lookalikes" do
     assert_nil classify(session_cap_only: true)
     assert_nil classify(code: "rate_limit_exceeded", session_cap_only: true)

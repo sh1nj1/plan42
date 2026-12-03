@@ -44,10 +44,14 @@ module Collavre
         header_reset = RetryTime.parse(retry_header(headers))
 
         provider_message = error.provider_message if error.respond_to?(:provider_message)
-        cap = claude_session_cap([ detail&.dig("message"), provider_message, error.message ],
-                                 trust_bare_wording: !session_cap_only)
+        messages = [ detail&.dig("message"), provider_message, error.message ]
+        # An explicit billing or account error in any message is terminal, even
+        # when it also carries session-cap wording.
+        return if messages.any? { |text| text.to_s.match?(BILLING) }
+
+        cap = claude_session_cap(messages, trust_bare_wording: !session_cap_only)
         return new(reset_at: header_reset || cap[:reset_at]) if cap
-        return if session_cap_only || detail.nil? || detail["message"].to_s.match?(BILLING)
+        return if session_cap_only || detail.nil?
 
         new(reset_at: header_reset) if (detail["code"] || detail["type"]) == "insufficient_quota"
       end
