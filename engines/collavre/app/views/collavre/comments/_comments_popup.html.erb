@@ -3,7 +3,7 @@
 <% auto_fullscreen = local_assigns.fetch(:auto_fullscreen, false) %>
 <% docked = local_assigns.fetch(:docked, false) %>
 <% creative = local_assigns[:creative] %>
-<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--loop-status comments--loop-run-chip share-modal" class="popup-box"
+<div id="comments-popup" data-automation-labels="<%= automation_labels %>" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--loop-status comments--loop-run-chip share-modal" class="popup-box"
      data-fullscreen="<%= fullscreen %>"
      data-comments--loop-status-labels-value="<%= t('collavre.trigger_loop.status').to_json %>"
      data-docked="<%= docked %>"

@@ -52,6 +52,19 @@ describe('TopicListController', () => {
         expect(labels).toEqual(['#Main', '#Alpha', '📋 All Messages', '#Zeta'])
     })
 
+    test('a topic whose loop is in progress lists with ⚡ but still matches "#" searches', () => {
+        controller.openForTopics({
+            ...DATA,
+            topics: [{ id: 1, name: 'Main' }, { id: 2, name: 'Alpha', loop: { state: 'running', source: 'rule' } }]
+        }, RECT, () => {})
+        expect(items().map((li) => li.textContent.trim())).toEqual(['#Main', '⚡Alpha', '📋 All Messages', '#Zeta'])
+        expect(items()[1].querySelector('.topic-loop-marker').title).toBe('running')
+
+        controller.inputTarget.value = '#alp'
+        controller._onInput()
+        expect(items().map((li) => li.textContent.trim())).toEqual(['⚡Alpha'])
+    })
+
     test('marks archived items with the distinguishing class', () => {
         controller.openForTopics(DATA, RECT, () => {})
         const archived = items().filter((li) => li.querySelector('.topic-list-item--archived'))
