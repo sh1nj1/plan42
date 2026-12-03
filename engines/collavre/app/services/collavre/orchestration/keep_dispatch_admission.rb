@@ -12,13 +12,14 @@ module Collavre
         dispatch = comment.dispatch_payload.slice(:comment).deep_stringify_keys
         return dispatch unless payload.dig("comment", "id").to_i == comment.id
 
-        identity = payload.fetch("comment", {}).slice("keep_loop_generation", "keep_restore_task_id")
+        identity = payload.fetch("comment", {}).slice("keep_loop_generation", "keep_restore_task_id", RuleTurnAdmission::KEY)
         dispatch["comment"].merge!(identity)
         dispatch
       end
 
       def call(context, agent)
         generation = context&.dig("comment", "keep_loop_generation")
+        return RuleTurnAdmission.call(context) { yield } if RuleTurnAdmission.turn?(context)
         return yield unless KeepLoop.dispatch?(context)
 
         result = :rejected

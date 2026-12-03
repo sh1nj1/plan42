@@ -25,8 +25,12 @@ module Collavre
         end
       end
 
-      def dispatch_loop_generation
-        LoopState.keep_turn_generation(LoopState.read(creative, topic: topic_id), id)
+      # Marks a comment that is the current turn of a keep loop (its
+      # generation) or a running rule loop, so job admission can fence it.
+      def dispatch_loop_identity
+        config = LoopState.read(creative, topic: topic_id)
+        { keep_loop_generation: LoopState.keep_turn_generation(config, id),
+          Orchestration::RuleTurnAdmission::KEY.to_sym => (true if LoopState.rule_turn?(config, id)) }
       end
 
       def loop_dispatch_chat

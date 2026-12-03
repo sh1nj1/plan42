@@ -124,6 +124,14 @@ module Collavre
       config["generation"] || 0
     end
 
+    # A rule loop's comment turn: the comment is the running rule loop's
+    # current turn. A queued turn runs only while this still holds, so Stop
+    # or a later turn fences it.
+    def rule_turn?(config, comment_id)
+      config.present? && config["source"] == "rule" && config["state"] == "running" &&
+        config["current_comment_id"] == comment_id
+    end
+
     def iteration(config)
       config&.dig("current_iteration") || 0
     end

@@ -231,7 +231,7 @@ module Collavre
           user_id: user_id,
           from_ai: user&.searchable? || false,
           quoted_comment_id: quoted_comment_id,
-          keep_loop_generation: dispatch_loop_generation
+          **dispatch_loop_identity
         }.compact,
         creative: {
           id: creative_id,

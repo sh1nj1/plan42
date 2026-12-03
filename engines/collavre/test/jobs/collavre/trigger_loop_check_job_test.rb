@@ -793,6 +793,43 @@ module Collavre
       assert_equal @human.id, payloads.first.dig(:comment, :user_id), "the continuation is still authored by the owner"
     end
 
+    test "a queued rule continuation is fenced once its loop is stopped or moves on" do
+      seed_child_loop!(TriggerLoopConfig.build(@topic.id, source: "rule", current_comment_id: 999,
+        agent_id: @ai_bot.id, cooldown_seconds: 0))
+      @child.comments.create!(content: "[STATUS: CONTINUE]", user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
+      payloads = []
+      dispatch = ->(_name, payload, **) { payloads << payload.deep_stringify_keys; [ @ai_bot ] }
+      SystemEvents::Dispatcher.stub(:dispatch, dispatch) { TriggerLoopCheckJob.perform_now(@task.id) }
+      context = payloads.sole
+      admit = -> { Orchestration::KeepDispatchAdmission.call(context, @ai_bot) { :ran } }
+
+      assert_equal true, context.dig("comment", "rule_loop_turn")
+      assert_equal :ran, admit.call, "the current turn of a running rule loop is admitted"
+
+      merge_child_loop!("current_comment_id" => context.dig("comment", "id") + 1)
+      assert_equal :rejected, admit.call, "a turn superseded by a later one is fenced"
+
+      merge_child_loop!("current_comment_id" => context.dig("comment", "id"))
+      Creatives::TriggerActionCommand.new(creative: @child, user: @human, action: "stop", topic_id: @topic.id).call
+      assert_nil child_loop
+      assert_equal :rejected, admit.call, "Stop prevents the queued turn from running"
+    end
+
+    test "a rule turn keeps its identity when its comment is reanchored" do
+      comment = @child.comments.create!(content: "go", user: @human, topic: @topic, skip_dispatch: true)
+      payload = { "comment" => { "id" => comment.id, "rule_loop_turn" => true } }
+
+      dispatch = Orchestration::KeepDispatchAdmission.reanchor_comment(payload, comment)
+
+      assert_equal true, dispatch.dig("comment", "rule_loop_turn")
+    end
+
+    test "a rule turn for a deleted creative is rejected" do
+      context = { "comment" => { "id" => 1, "rule_loop_turn" => true }, "creative" => { "id" => -1 }, "topic" => { "id" => @topic.id } }
+
+      assert_equal :rejected, Orchestration::KeepDispatchAdmission.call(context, @ai_bot) { :ran }
+    end
+
     test "a loop without a saved principal dispatches its continuation unchanged" do
       merge_child_loop!("source" => "keep", "generation" => 1, "current_comment_id" => 999)
       @child.comments.create!(content: "[STATUS: CONTINUE]", user: @ai_bot, task: @task, topic: @topic, skip_dispatch: true)
