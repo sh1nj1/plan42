@@ -12,6 +12,7 @@ export class WorkflowRulePanel {
     this.root = form?.querySelector('[data-workflow-rule-panel]')
     if (!this.root) return
     this.labels = JSON.parse(this.root.dataset.labels || '{}')
+    this.queue = new Map()
     this.root.addEventListener('change', event => this.change(event.target))
     this.root.addEventListener('click', event => this.pickTemplate(event.target.closest('[data-template]')))
     // Enter in a text field must not submit the creative form.
@@ -36,7 +37,6 @@ export class WorkflowRulePanel {
     this.request?.abort()
     this.id = null
     this.record = null
-    this.pending = false
     this.root.hidden = true
   }
 
@@ -45,7 +45,7 @@ export class WorkflowRulePanel {
   async open(id) {
     this.request?.abort()
     const request = this.request = new AbortController()
-    Object.assign(this, { id, record: null, pending: false })
+    Object.assign(this, { id, record: null })
     this.root.hidden = false
     this.role('templates').hidden = true
     this.role('controls').hidden = true
@@ -103,24 +103,22 @@ export class WorkflowRulePanel {
     this.save()
   }
 
-  // One request at a time; changes made meanwhile are sent once it settles.
-  // Opening another rule resets `pending`, so whatever is queued when the
-  // request settles belongs to the rule that is open now, even if the request
-  // was for a previous one.
+  // One request at a time. Each change queues a snapshot of its rule (the
+  // latest per rule wins); queued snapshots are sent once the request
+  // settles, even after another rule was opened or the panel was hidden.
   async save() {
-    if (this.saving) {
-      this.pending = true
-      return this.saving
-    }
-    const id = this.id
-    this.status(this.labels.saving)
     // A link row edits the rule it points to (the loaded record's id).
-    this.saving = this.persist(id, this.record.id ?? id, copyRule(this.draft))
-    await this.saving
-    this.saving = null
-    if (this.pending) {
-      this.pending = false
-      return this.save()
+    const ruleId = this.record.id ?? this.id
+    this.queue.set(String(ruleId), { id: this.id, ruleId, rule: copyRule(this.draft) })
+    if (!this.saving) this.saving = this.drain().finally(() => { this.saving = null })
+    return this.saving
+  }
+
+  async drain() {
+    for (const [key, { id, ruleId, rule }] of this.queue) {
+      this.queue.delete(key)
+      if (this.id === id) this.status(this.labels.saving)
+      await this.persist(id, ruleId, rule)
     }
   }
 

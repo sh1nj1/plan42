@@ -244,17 +244,41 @@ test('edits to a newly opened rule are saved after the previous rule\'s save set
   expect(text('status')).toBe('Saved')
 })
 
-test('hiding the panel drops changes queued behind an in-flight save', async () => {
+test('hiding the panel still saves changes queued behind an in-flight save', async () => {
   await openRule()
   let resolveFirst
   csrfFetch.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
   change(field('topic_name'), 'One')
   change(field('topic_name'), 'Two')
   panel.hide()
+  csrfFetch.mockResolvedValue(respond(record()))
   resolveFirst(respond(record()))
   await flush()
   await flush()
-  expect(csrfFetch).toHaveBeenCalledTimes(2)
+  expect(csrfFetch).toHaveBeenCalledTimes(3)
+  expect(csrfFetch.mock.calls.at(-1)[0]).toBe('/creatives/9/workflow_rule')
+  expect(lastBody().topic_name).toBe('Two')
+})
+
+test('switching rows keeps the outgoing rule\'s queued edits and saves both rules', async () => {
+  await openRule()
+  let resolveFirst
+  csrfFetch.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+  change(field('topic_name'), 'A1')
+  change(field('topic_name'), 'A2')
+  csrfFetch.mockResolvedValueOnce(respond(record({ id: 10 })))
+  panel.sync(10, 'workflow_rule')
+  await flush()
+  csrfFetch.mockResolvedValue(respond(record({ id: 10 })))
+  change(field('topic_name'), 'B1')
+  resolveFirst(respond(record()))
+  for (let i = 0; i < 4; i++) await flush()
+  const saves = csrfFetch.mock.calls.filter(([, options]) => options?.method === 'PATCH')
+    .map(([url, options]) => [url, JSON.parse(options.body).workflow_rule.topic_name])
+  expect(saves).toEqual([
+    ['/creatives/9/workflow_rule', 'A1'], ['/creatives/9/workflow_rule', 'A2'], ['/creatives/10/workflow_rule', 'B1']
+  ])
+  expect(text('status')).toBe('Saved')
 })
 
 test('invalid saves show parser errors inline and keep the draft', async () => {
