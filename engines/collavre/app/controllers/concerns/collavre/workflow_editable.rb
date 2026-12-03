@@ -7,6 +7,16 @@ module Collavre
   module WorkflowEditable
     extend ActiveSupport::Concern
 
+    # Settings and vocabulary for the inline rule panel. A link row shows the
+    # rule it points to; the returned id is where settings are saved.
+    def workflow_rule
+      rule = @creative.workflow_rule? ? @creative : @creative.effective_origin(Set.new)
+      return unless workflow_access?(@creative, :read) && workflow_access?(rule, :read)
+      return workflow_error(:not_direct_rule) unless rule.workflow_rule?
+
+      render json: Workflow::Editor.new(rule, Current.user).as_json
+    end
+
     def update_workflow_rule
       return unless workflow_access?(@creative, :admin)
       return workflow_error(:not_direct_rule) unless editable_workflow_rule?

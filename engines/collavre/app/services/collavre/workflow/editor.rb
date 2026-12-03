@@ -19,6 +19,17 @@ module Collavre
         }
       end
 
+      # The rule plus what the inline panel offers: events with their sources
+      # and the agents this user may pick.
+      def as_json(*)
+        rule_json.merge(
+          events: SystemEvents::Vocabulary.names.map do |name|
+            { name: name, sources: SystemEvents::Vocabulary.fetch(name).sources }
+          end,
+          agents: visible_agents.order(:name, :id).map { |agent| { id: agent.id, name: agent.name } }
+        )
+      end
+
       private
 
       def rule_warnings(rule)
@@ -35,10 +46,11 @@ module Collavre
         end.uniq
       end
 
-      def visible_agents(ids)
+      def visible_agents(ids = nil)
         owned_or_searchable = User.accessible_ai_agents_for(@user)
         shared = User.mentionable_for(@rule).ai_agents
-        owned_or_searchable.or(shared).chat_capable.where(id: ids)
+        agents = owned_or_searchable.or(shared).chat_capable
+        ids ? agents.where(id: ids) : agents
       end
 
       # Saving needs admin on the rule and on the document that holds it.

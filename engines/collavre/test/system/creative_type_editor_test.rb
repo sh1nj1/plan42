@@ -19,7 +19,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     find(".lexical-content-editable").set("Edited body and type")
     fill_in "inline-creative-type", with: "Work"
     find("#inline-creative-type").send_keys(:enter)
-    assert_field "inline-creative-type", with: I18n.t("collavre.creatives.types.workflow_rule")
+    assert_field "inline-creative-type", with: "⚡ #{I18n.t("collavre.creatives.types.workflow_rule")}"
     find("#inline-close").click
     assert_selector "[role=alert]", text: I18n.t("collavre.creatives.types.errors.incompatible")
     assert_selector ".lexical-content-editable", text: "Edited body and type"

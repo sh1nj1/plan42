@@ -11,6 +11,9 @@ new row is not created; independent body edits still save. If a request is alrea
 in flight, the restored type remains pending for a follow-up save. Failed saves
 retain both inputs for correction and retry.
 
+Once a type change to Workflow rule is saved, the rule settings panel appears
+below the rich text (see [Workflow rules](workflow_rule_editor.md)).
+
 ## Storage and authorization
 
 `creative[creative_type]` is a dedicated virtual attribute on create/update;

@@ -36,6 +36,7 @@ module Collavre
       collavre/agent_connections
       collavre/agent_gateways
       collavre/notice_bar
+      collavre/workflow_rule_panel
     ].freeze
 
     COLLAVRE_PRINT_STYLESHEETS = %w[

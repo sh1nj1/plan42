@@ -24,7 +24,7 @@ module Collavre
     # tracked separately and intentionally deferred.
     allow_unauthenticated_access only: %i[ index children export_markdown show slide_view public_page ]
     before_action :enforce_creatives_login_policy, only: %i[ index children export_markdown show slide_view public_page ]
-    before_action :set_creative, only: %i[ show edit update destroy slide_view request_permission unconvert contexts update_contexts update_workflow_rule update_metadata archive unarchive trigger_action remember_last_visited ]
+    before_action :set_creative, only: %i[ show edit update destroy slide_view request_permission unconvert contexts update_contexts workflow_rule update_workflow_rule update_metadata archive unarchive trigger_action remember_last_visited ]
     before_action :require_creative_write!, only: %i[archive unarchive]
     include Collavre::CreativeTypeEditable
     include Collavre::Concerns::CreativeHistoryTrackable

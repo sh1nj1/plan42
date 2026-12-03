@@ -46,6 +46,79 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     assert_redirected_to "/creatives/#{@workflow.id}"
   end
 
+  test "the inline editor renders the rule settings panel" do
+    get "/creatives"
+
+    assert_response :success
+    assert_select "#inline-edit-form [data-workflow-rule-panel][hidden]" do |panel|
+      assert_equal "/creatives/RULE_ID/workflow_rule", panel.first["data-url-template"]
+      assert_equal I18n.t("collavre.workflow.editor.panel.auto"), JSON.parse(panel.first["data-labels"]).fetch("auto")
+    end
+    assert_select "[data-workflow-rule-panel] [data-template]", count: 3
+    assert_select "[data-workflow-rule-panel] [name]", count: 0
+  end
+
+  test "rule settings load with events, selectable agents and manage permission" do
+    visible = users(:ai_bot)
+    visible.update!(created_by_id: @user.id)
+    users(:three).update!(llm_vendor: "google", searchable: false, name: "Private agent secret")
+    @rule.update!(data: @rule.data.merge("workflow_rule" => { "on" => "child_added", "handler" => { "type" => "agent", "agent_ids" => [] } }))
+
+    get rule_path(@rule), as: :json
+
+    assert_response :success
+    body = response.parsed_body
+    assert_equal @rule.id, body.fetch("id")
+    assert_equal "child_added", body.dig("rule", "on")
+    assert_equal true, body.fetch("valid")
+    assert_equal true, body.fetch("can_manage")
+    assert_equal Collavre::SystemEvents::Vocabulary.names, body.fetch("events").map { |event| event.fetch("name") }
+    assert_equal [ "child_added" ], body.fetch("events").find { |event| event["name"] == "child_added" }.fetch("sources")
+    assert_includes body.fetch("agents"), { "id" => visible.id, "name" => visible.name }
+    assert_not_includes response.body, "Private agent secret"
+  end
+
+  test "a new rule without settings loads as invalid so the panel offers templates" do
+    rule = create_workflow_creative(description: "Fresh", parent: @workflow, data: { "kind" => "workflow_rule" })
+
+    get rule_path(rule), as: :json
+
+    assert_response :success
+    assert_nil response.parsed_body.fetch("rule")
+    assert_equal false, response.parsed_body.fetch("valid")
+  end
+
+  test "a link row loads the rule it points to" do
+    linked = create_workflow_creative(description: "Rule link", parent: @workflow, origin: @rule)
+
+    get rule_path(linked), as: :json
+
+    assert_response :success
+    assert_equal @rule.id, response.parsed_body.fetch("id")
+  end
+
+  test "rule settings need read access and a rule" do
+    plain = create_workflow_creative(description: "Plain", parent: @workflow)
+    get rule_path(plain), as: :json
+    assert_response :unprocessable_entity
+    assert_equal I18n.t("collavre.workflow.editor.errors.not_direct_rule"), response.parsed_body.fetch("error")
+
+    sign_in_as users(:two), password: "password"
+    get rule_path(@rule), as: :json
+    assert_response :forbidden
+  end
+
+  test "readers see rule settings without manage permission" do
+    reader = users(:two)
+    share(@workflow, reader, :write)
+    sign_in_as reader, password: "password"
+
+    get rule_path(@rule), as: :json
+
+    assert_response :success
+    assert_equal false, response.parsed_body.fetch("can_manage")
+  end
+
   test "rules under any ordinary document can be updated, including nested documents" do
     folder = create_workflow_creative(description: "Plain folder", parent: @workflow, data: { "kind" => "project" })
     nested = create_workflow_rule(parent: folder)
