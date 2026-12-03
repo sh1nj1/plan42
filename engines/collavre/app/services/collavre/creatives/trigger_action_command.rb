@@ -4,7 +4,9 @@ module Collavre
   module Creatives
     # Executes one trigger UI command after authorizing its target creative.
     class TriggerActionCommand
-      ACTIONS = %w[pause resume restart stop].freeze
+      # Maps each accepted action to its handler, so the method called never
+      # comes from the request itself.
+      ACTIONS = { "pause" => :pause, "resume" => :resume, "restart" => :restart, "stop" => :stop }.freeze
       PAUSABLE_STATES = LoopState::ACTIVE_STATES
       RESUMABLE_STATES = %w[paused idle stuck awaiting_user].freeze
       RESTARTABLE_STATES = %w[completed max_reached stuck].freeze
@@ -28,7 +30,7 @@ module Collavre
       end
 
       def call
-        return failure(:unprocessable_entity, "collavre.trigger_loop.unknown_action") unless ACTIONS.include?(action)
+        return failure(:unprocessable_entity, "collavre.trigger_loop.unknown_action") unless ACTIONS.key?(action)
         return failure(:forbidden, "collavre.creatives.errors.no_permission") unless creative.has_permission?(user, :write)
 
         if %w[resume restart].include?(action) && creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
@@ -36,7 +38,7 @@ module Collavre
         end
 
         @transitioned_loop_data = nil
-        send(action)
+        send(ACTIONS.fetch(action))
         Result.new
       end
 
