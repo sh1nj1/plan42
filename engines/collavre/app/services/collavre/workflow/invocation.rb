@@ -79,9 +79,23 @@ module Collavre
       end
 
       def added_child_line
-        label = HtmlText.markdown_label(creative.effective_origin.description, ADDED_CHILD_LABEL_LENGTH)
-        path = Collavre::Engine.routes.url_helpers.creative_path(creative.id)
-        I18n.t("collavre.workflow.runtime.child_added", link: "[#{label}](#{path})")
+        line = I18n.t("collavre.workflow.runtime.child_added", link: markdown_link(creative.effective_origin.description, creative.id))
+        placement_stage = placement_stage_line
+        placement_stage ? "#{line}\n#{placement_stage}" : line
+      end
+
+      # A linked child runs on its origin, whose parent is not the stage it was
+      # added to, so the instruction names that stage (its placement parent).
+      def placement_stage_line
+        return unless @execution.context.key?("placement")
+
+        parent = @execution.context["parent"]
+        I18n.t("collavre.workflow.runtime.child_added_stage", link: markdown_link(parent["description"], parent["id"]))
+      end
+
+      def markdown_link(description, id)
+        label = HtmlText.markdown_label(description, ADDED_CHILD_LABEL_LENGTH)
+        "[#{label}](#{Collavre::Engine.routes.url_helpers.creative_path(id)})"
       end
 
       def until_done?

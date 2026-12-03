@@ -117,7 +117,12 @@ module Collavre
       assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id), execution.reason
       assert_equal origin.id, execution.chain.creative_id
       assert_equal link.id, execution.context.dig("placement", "id")
-      assert_equal origin, instruction(execution).creative
+      message = instruction(execution)
+      assert_equal origin, message.creative
+      helpers = Collavre::Engine.routes.url_helpers
+      stage = I18n.t("collavre.workflow.runtime.child_added_stage", link: "[Inbox stage](#{helpers.creative_path(@parent.id)})")
+      assert_equal "#{I18n.t('collavre.workflow.runtime.child_added', link: "[Origin elsewhere](#{helpers.creative_path(origin.id)})")}\n#{stage}",
+        message.content.split("\n\n").second
     end
 
     test "until_done starts a rule loop on the instruction that later turns continue" do
