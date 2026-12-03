@@ -54,11 +54,20 @@ export default class extends Controller {
     // Main is the topic of the "all messages" view: comments posted there,
     // /keep included, land in Main.
     // The previous topic's run is dropped first, so its controls cannot act
-    // while the new topic loads (or after its load fails).
+    // while the new topic loads (or after its load fails). The same topic
+    // announced again (comments--topics re-selects it once its topics reload
+    // after the chat opens) keeps its run on screen while it refreshes, so the
+    // chip does not blink.
     topicChanged({ topicId, mainTopicId }) {
-        this.topicId = topicId || mainTopicId || null
-        this.show(null)
+        const nextTopicId = topicId || mainTopicId || null
+        if (!this.showingTopic(nextTopicId)) this.show(null)
+        this.topicId = nextTopicId
         this.refresh()
+    }
+
+    showingTopic(topicId) {
+        return topicId != null && String(topicId) === String(this.topicId) &&
+            String(this.creativeId) === String(this.creativeIdShown)
     }
 
     creativeUpdated({ creativeId, originId }) {

@@ -244,6 +244,37 @@ describe('comments--loop-run-chip', () => {
     expect(csrfFetch).not.toHaveBeenCalled()
   })
 
+  test('the same topic announced again keeps its run on screen while it refreshes', async () => {
+    await switchTopic('11')
+    let finishLoad
+    global.fetch.mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve }))
+    popup.dispatchEvent(new CustomEvent('comments--topics:change', { detail: { topicId: '11' } }))
+
+    expect(chip().hidden).toBe(false)
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    finishLoad(jsonResponse({ loop: { ...RUNNING, iteration: 4 } }))
+    await tick()
+    expect(chip().hidden).toBe(false)
+    expect(status().textContent).toBe('🔄 4/10 · @Claude')
+  })
+
+  test('the all-messages view and its Main topic are the same topic', async () => {
+    await switchTopic('', '5')
+    global.fetch.mockImplementationOnce(() => new Promise(() => {}))
+    popup.dispatchEvent(new CustomEvent('comments--topics:change', { detail: { topicId: '5' } }))
+
+    expect(chip().hidden).toBe(false)
+  })
+
+  test('the same topic id read for another creative drops the shown run', async () => {
+    await switchTopic('11')
+    controller().creativeIdShown = '8'
+    global.fetch.mockImplementationOnce(() => new Promise(() => {}))
+    popup.dispatchEvent(new CustomEvent('comments--topics:change', { detail: { topicId: '11' } }))
+
+    expect(chip().hidden).toBe(true)
+  })
+
   test('opening a different chat drops the previous run and its pending load', async () => {
     await switchTopic('11')
     let finishLoad
