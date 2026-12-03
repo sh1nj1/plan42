@@ -32,12 +32,16 @@ module Collavre
 
     # The instruction speaks for the child's owner, so the owner's human
     # principal travels with the event and every step it emits keeps the
-    # owner's workspace.
+    # owner's workspace. A linked child's conversation lives on its origin, so
+    # the rule runs there, while rules still resolve from where the link was
+    # placed (+placement+), as Drop Trigger did.
     def event_context(creative, parent)
+      target = creative.effective_origin(Set.new)
       context = {
-        "creative" => { "id" => creative.id, "description" => creative.description },
+        "creative" => { "id" => target.id, "description" => creative.description },
         "parent" => { "id" => parent.id, "description" => parent.description }
       }
+      context["placement"] = { "id" => creative.id } unless target.id == creative.id
       owner = creative.user
       context["workspace_user_id"] = owner.id if owner && !owner.ai_user?
       context

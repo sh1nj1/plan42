@@ -4,9 +4,12 @@ module Collavre
   module Workflow
     # Keeps target inheritance reads independent of origin and ancestor depth.
     class ContextPreloader
-      def self.preload(creative)
-        preload_origins(creative) if creative.origin_id
-        origin = creative.effective_origin(Set.new)
+      # Returns the creative whose ancestor chain supplies inherited contexts:
+      # the effective origin, or with +placement+ the creative itself, so a
+      # linked creative inherits from where it is placed.
+      def self.preload(creative, placement: false)
+        preload_origins(creative) if creative.origin_id && !placement
+        origin = placement ? creative : creative.effective_origin(Set.new)
         preload_ancestors(origin) if origin.parent_id
         origin
       end

@@ -71,11 +71,11 @@ class ConvertDropTriggersToChildAddedRulesTest < ActiveSupport::TestCase
       Collavre::CreativeShare.create!(creative: container, user: @agent, shared_by: @owner, permission: :write)
     end
     migrate
+    # Creating the child enqueues ChildAddedJob, which the inline test adapter
+    # runs once, as the queue does in production.
     child = create(description: "Incoming", parent: container)
 
-    outcome = Collavre::ChildAddedJob.perform_now(child.id, container.id)
-
-    execution = Collavre::Workflow::Execution.find(outcome.workflow_execution_id)
+    execution = Collavre::Workflow::Execution.where(rule_id: container.reload.context_ids.last).sole
     assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id), execution.reason
     message = Collavre::Comment.find(execution.context.dig("invocation", "comment", "id"))
     assert_equal [ "Drop Trigger", child.id ], [ message.topic.name, message.creative_id ]
