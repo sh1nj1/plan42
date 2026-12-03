@@ -44,6 +44,13 @@ module Collavre
         }
       end
 
+      # context id => number of workflow rules the resolver reaches from that
+      # context (the chat context bar marks such contexts with ⚡). Contexts
+      # that are archived or reach no rule are left out.
+      def self.context_rule_counts(context_ids)
+        new([]).context_rule_counts(context_ids)
+      end
+
       def initialize(creatives)
         @creatives = Array(creatives)
         @origins = @creatives.to_h { |creative| [ creative.id, creative.effective_origin(Set.new) ] }
@@ -56,6 +63,12 @@ module Collavre
         return if rule_count.zero? && run.nil?
 
         { rule_count: rule_count, loop: run && self.class.loop_summary(run) }
+      end
+
+      def context_rule_counts(context_ids)
+        starts = context_start_ids(Array(context_ids).uniq)
+        rules = rules_by_start(starts.values.uniq)
+        starts.filter_map { |id, start| [ id, rules[start].size ] if rules.key?(start) }.to_h
       end
 
       private

@@ -7,6 +7,7 @@ import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
 import { offerContextAgentAccess } from '../../lib/context_agent_access'
+import { CONTEXT_LINK_ICON, DEFAULT_INHERITED_LABEL, hasRules, contextChip } from '../../lib/context_chip'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
 const SELF_CONTEXT_ID = 'self'
@@ -14,7 +15,6 @@ const SELF_CONTEXT_ID = 'self'
 export default class extends Controller {
     static targets = ["list", "toggleButton", "bar", "addButton", "listButton"]
 
-    static ICON_CONTEXT_LINK = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
     static ICON_CONTEXT_PIN = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>'
 
     connect() {
@@ -145,9 +145,9 @@ export default class extends Controller {
             const activeLinked = this.contexts.filter(c => !c.disabled).length
             const selfActive = this.selfContextDisabled ? 0 : 1
             const total = activeLinked + selfActive
-            this.toggleButtonTarget.innerHTML = `${this.constructor.ICON_CONTEXT_LINK} ${total}`
+            this.toggleButtonTarget.innerHTML = `${CONTEXT_LINK_ICON} ${total}`
         } else {
-            this.toggleButtonTarget.innerHTML = this.constructor.ICON_CONTEXT_LINK
+            this.toggleButtonTarget.innerHTML = CONTEXT_LINK_ICON
         }
 
         // Auto-show if linked contexts exist, otherwise keep hidden
@@ -177,15 +177,14 @@ export default class extends Controller {
                  </span>`
 
         this.contexts.forEach(ctx => {
-            const disabledClass = ctx.disabled ? 'context-disabled' : ''
-            const inheritedClass = ctx.inherited ? 'context-inherited' : ''
             const draggable = this.canManage && !ctx.inherited && !ctx.order_locked ? 'draggable="true"' : ''
+            const { icon, title, classes } = contextChip(ctx, this.listTarget.dataset)
 
-            html += `<span class="context-chip ${disabledClass} ${inheritedClass}" ${draggable}
+            html += `<span class="context-chip ${classes}" ${draggable}
                           data-action="click->comments--contexts#toggleContext"
                           data-context-id="${ctx.id}"
-                          title="${ctx.inherited ? this.inheritedLabel : ''}">
-                        ${this.constructor.ICON_CONTEXT_LINK} ${this._escapeHtml(ctx.description)}`
+                          title="${this._escapeHtml(title)}">
+                        ${icon} ${this._escapeHtml(ctx.description)}`
 
             html += `<button class="navigate-context-btn" data-action="click->comments--contexts#navigateToContext" data-context-id="${ctx.id}" title="${this.navigateLabel}">\u2192</button>`
 
@@ -273,7 +272,7 @@ export default class extends Controller {
         this.contexts.forEach(ctx => items.push({
             id: ctx.id,
             label: ctx.description,
-            iconKey: 'context',
+            iconKey: hasRules(ctx) ? 'rule' : 'context',
             muted: Boolean(ctx.disabled),
             selected: !ctx.disabled,
             actionable: this.canManage,
@@ -311,7 +310,7 @@ export default class extends Controller {
     }
 
     get inheritedLabel() {
-        return this.listTarget.dataset.inheritedLabel || 'Inherited from parent'
+        return this.listTarget.dataset.inheritedLabel || DEFAULT_INHERITED_LABEL
     }
 
     get selfContextLabel() {

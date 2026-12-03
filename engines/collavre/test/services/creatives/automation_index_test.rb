@@ -42,6 +42,19 @@ module Collavre
                      "nothing below a linked rule counts"
       end
 
+      test "context_rule_counts counts the rules each context reaches" do
+        doc = create_creative("Plain doc")
+        archived = create_creative("Archived library", archived_at: Time.current)
+        create_rule("Hidden", parent: archived)
+        shell = create_creative("Shell", origin: @library)
+
+        counts = AutomationIndex.context_rule_counts([ @library.id, @rule.id, shell.id, doc.id, archived.id ])
+
+        assert_equal({ @library.id => 3, @rule.id => 1, shell.id => 3 }, counts,
+                     "contexts without rules and archived ones are left out")
+        assert_equal({}, AutomationIndex.context_rule_counts([]))
+      end
+
       test "disabled contexts, archived contexts and the row itself are left out" do
         archived = create_creative("Archived library", archived_at: Time.current)
         create_rule("Hidden", parent: archived)
