@@ -4,8 +4,7 @@ module Collavre
   module Creatives
     # Executes one trigger UI command after authorizing its target creative.
     class TriggerActionCommand
-      ACTIONS = %w[toggle_container start pause resume restart stop].freeze
-      CONTROLS = %w[pause resume restart stop].freeze
+      ACTIONS = %w[pause resume restart stop].freeze
       PAUSABLE_STATES = LoopState::ACTIVE_STATES
       RESUMABLE_STATES = %w[paused idle stuck awaiting_user].freeze
       RESTARTABLE_STATES = %w[completed max_reached stuck].freeze
@@ -18,63 +17,37 @@ module Collavre
 
       # +topic_id+ picks the loop to control; without it the creative's
       # primary loop (see LoopState.primary) is controlled.
-      def initialize(creative:, user:, action:, enabled: nil, topic_id: nil)
+      def initialize(creative:, user:, action:, topic_id: nil)
         @requested_topic_id = topic_id
-        control = CONTROLS.include?(action)
-        @creative = control ? creative.trigger_loop_control_target(topic: topic_id) : creative
+        @creative = creative.trigger_loop_control_target(topic: topic_id)
         @user = user
         @action = action
-        @enabled = enabled
         # The loop as the command was issued: a control is refused once a
         # later control or turn superseded it.
-        @snapshot = LoopState.snapshot(@creative, topic: loop_topic_id) if control
+        @snapshot = LoopState.snapshot(@creative, topic: loop_topic_id)
       end
 
       def call
-        return failure(:unprocessable_entity, "collavre.drop_trigger.unknown_action") unless ACTIONS.include?(action)
-        return failure(:forbidden, "collavre.creatives.errors.no_permission") unless target.has_permission?(user, :write)
+        return failure(:unprocessable_entity, "collavre.trigger_loop.unknown_action") unless ACTIONS.include?(action)
+        return failure(:forbidden, "collavre.creatives.errors.no_permission") unless creative.has_permission?(user, :write)
 
         if %w[resume restart].include?(action) && creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
           return failure(:unprocessable_entity, "collavre.comments.keep_command.agent_not_authorized")
         end
 
         @transitioned_loop_data = nil
-        outcome = send(action)
-        outcome.is_a?(Result) ? outcome : Result.new
+        send(action)
+        Result.new
       end
 
       private
 
-      attr_reader :creative, :user, :action, :enabled
+      attr_reader :creative, :user, :action
 
       def loop_topic_id
         return @loop_topic_id if defined?(@loop_topic_id)
 
-        @loop_topic_id = @requested_topic_id || LoopState.primary_topic_id(creative) ||
-          creative.topics.find_by(name: "Drop Trigger")&.id
-      end
-
-      def target
-        @target ||= action == "toggle_container" ? creative.effective_origin(Set.new) : creative
-      end
-
-      def toggle_container
-        previous_enabled = nil
-        target.with_lock do
-          previous_enabled = target.drop_trigger_enabled?
-          data = (target.data || {}).deep_dup
-          data["trigger"] ||= {}
-          data["trigger"]["on_child_enter"] = ActiveModel::Type::Boolean.new.cast(enabled)
-          target.update!(data: data)
-        end
-        notify_missing_agent if !previous_enabled && target.drop_trigger_enabled?
-      end
-
-      def start
-        parent = creative.parent
-        return failure(:unprocessable_entity, "collavre.drop_trigger.not_a_container") unless parent&.drop_trigger_enabled?
-
-        DropTriggerJob.perform_later(parent.id, creative.id)
+        @loop_topic_id = @requested_topic_id || LoopState.primary_topic_id(creative)
       end
 
       def pause
@@ -193,19 +166,21 @@ module Collavre
         Rails.logger.info("[TriggerAction] restart: posted trigger comment #{comment.id}, dispatched to #{scheduled&.size || 0} agents")
       end
 
+      # Keep and rule loops restart from their saved goal (a rule's
+      # instruction). Loops the former Drop Trigger started restate the added
+      # child.
       def restart_message(parent)
-        # Keep and rule loops restart from their saved goal (a rule's instruction).
-        if %w[keep rule].include?(@transitioned_loop_data["source"])
-          return [ @transitioned_loop_data["goal"], I18n.t("collavre.trigger_loop.instructions") ].compact.join("\n\n")
-        end
+        goal = %w[keep rule].include?(@transitioned_loop_data["source"]) ? @transitioned_loop_data["goal"] : legacy_drop_goal(parent)
+        [ goal, I18n.t("collavre.trigger_loop.instructions") ].compact.join("\n\n")
+      end
 
-        trigger_text = I18n.t(
-          "collavre.drop_trigger.child_entered",
+      def legacy_drop_goal(parent)
+        I18n.t(
+          "collavre.trigger_loop.child_entered",
           child_description: creative.creative_snippet,
           child_id: creative.id,
           parent_description: parent.creative_snippet
         )
-        "#{trigger_text}\n\n#{I18n.t('collavre.trigger_loop.instructions')}"
       end
 
       def trigger_context
@@ -231,10 +206,6 @@ module Collavre
 
       def log_missing_context(operation, topic)
         Rails.logger.warn("[TriggerAction] #{operation}: missing topic=#{topic&.id} or agent for creative #{creative.id}")
-      end
-
-      def notify_missing_agent
-        DropTriggerMissingAgentNotifier.new(creative: target).call
       end
 
       def failure(status, key)

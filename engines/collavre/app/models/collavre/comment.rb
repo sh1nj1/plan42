@@ -221,8 +221,8 @@ module Collavre
     end
 
     # Build the dispatch payload for comment_created events.
-    # Used by both after_create_commit callback and DropTriggerJob
-    # to ensure a single source of truth (no payload drift).
+    # Used by the after_create_commit callback and explicit dispatchers (loop
+    # resumes, restarts) to ensure a single source of truth (no payload drift).
     def dispatch_payload
       {
         comment: {
@@ -553,7 +553,7 @@ module Collavre
         "[Comment#dispatch_to_orchestration] Failed for comment #{id}: " \
         "#{e.class} #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
       )
-      raise  # re-raise so calling jobs (e.g. DropTriggerJob) can retry
+      raise  # re-raise so calling jobs can retry
     end
 
     # The inbox System topic is the alarm/notification stream and must never

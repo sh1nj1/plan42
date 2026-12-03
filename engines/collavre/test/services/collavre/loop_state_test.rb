@@ -183,7 +183,7 @@ module Collavre
 
     test "starting a loop needs a topic" do
       assert_raises(ArgumentError) { LoopState.start_keep!(@creative, topic: nil) }
-      assert_raises(ArgumentError) { LoopState.start_drop_trigger!(@creative, topic: nil) }
+      assert_raises(ArgumentError) { LoopState.start_rule!(@creative, topic: nil) }
       assert_raises(ArgumentError) { LoopState.update!(@creative, topic: nil, create: true) { nil } }
     end
 
@@ -202,48 +202,12 @@ module Collavre
       assert_equal 3, LoopState.next_generation!(run)
     end
 
-    test "drop trigger starts a loop when the topic has none" do
-      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: @topic)
-      assert_equal "running", stored["state"]
-      assert_nil stored["source"]
-      assert_equal "drop_trigger", live_loop_run(@creative).source
-    end
-
-    test "drop trigger treats an empty loop config as absent" do
-      seed_loop!(@creative, {}, topic: @topic)
-      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: @topic)
-      assert_equal "running", stored["state"]
-    end
-
-    test "drop trigger keeps an initialized drop loop" do
-      config = with_loop(state: "paused")
-      assert_equal :kept, LoopState.start_drop_trigger!(@creative, topic: @topic)
-      assert_equal config, stored
-    end
-
-    test "drop trigger preserves an active keep loop in the same topic" do
-      %w[running pending_verification].each do |state|
-        config = with_loop(source: "keep", state: state)
-        assert_equal :preserved_keep, LoopState.start_drop_trigger!(@creative, topic: @topic)
-        assert_equal config, stored
-      end
-    end
-
-    test "drop trigger replaces an inactive keep loop in the same topic" do
-      with_loop(source: "keep", state: "completed", goal: "Old")
-      assert_equal :replaced_keep, LoopState.start_drop_trigger!(@creative, topic: @topic)
-      assert_nil stored["goal"]
-      assert_nil stored["source"]
-      assert_equal "running", stored["state"]
-    end
-
-    test "drop trigger and keep in different topics of one creative run independently" do
+    test "rule and keep loops in different topics of one creative run independently" do
       keep = with_loop(source: "keep", state: "running", goal: "Keep going")
       drop_topic = other_topic("Drop Trigger")
-      assert_equal :started, LoopState.start_drop_trigger!(@creative, topic: drop_topic)
+      LoopState.start_rule!(@creative, topic: drop_topic, rule_id: 7)
       assert_equal keep, stored
-      assert_equal "running", stored(drop_topic)["state"]
-      assert_nil stored(drop_topic)["source"]
+      assert_equal [ "running", "rule" ], stored(drop_topic).values_at("state", "source")
 
       LoopState.await_user!(@creative, topic: drop_topic)
       assert_equal "running", stored["state"]

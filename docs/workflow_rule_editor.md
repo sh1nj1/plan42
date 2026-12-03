@@ -74,6 +74,48 @@ routing finds nobody (for example an event without a topic and no agent with a
 matching routing expression), no instruction is posted and the execution is sealed
 with reason `no_eligible_agent`; the event does not fall through to another rule.
 
+## Child-added rules (formerly Drop Trigger)
+
+`child_added` fires when a creative is created under, or moved into, a parent.
+Rules, inboxes and bulk imports never fire it. The rule runs on the new child:
+its instruction is posted in the child's execution topic, followed by a link to
+the added child. Only rules answer this event; without a matching rule nothing
+runs.
+
+- `when.scope: direct` matches only when the new child's parent is the creative
+  whose context bar links the rule (or the document holding it); `subtree`
+  (the default) matches anywhere below it.
+- An Auto handler (empty `agent_ids`) falls back to the parent's writable AI
+  agent when ordinary routing finds nobody.
+- `run: { mode: until_done, max:, cooldown: }` keeps the first responder working
+  through the repeat loop (`[STATUS: DONE/CONTINUE/BLOCKED]`, verification,
+  Pause/Resume/Restart in the chat header) instead of answering once. `max` is
+  1-1000 and `cooldown` 0-3600 seconds, like `/keep`.
+- `topic_seed: branch_main` creates a missing named execution topic as a branch
+  of the child's Main conversation.
+
+Drop Trigger, the former per-container "on child enter" toggle, is now exactly
+such a rule. To make a stage that processes everything dropped into it, add a
+rule under the stage, link it in the stage's context bar, and configure:
+
+```json
+{
+  "on": "child_added",
+  "when": { "scope": "direct" },
+  "handler": { "type": "agent", "agent_ids": [] },
+  "run": { "mode": "until_done", "max": 10, "cooldown": 10 },
+  "topic_name": "Drop Trigger",
+  "topic_seed": "branch_main"
+}
+```
+
+The upgrade converts every enabled Drop Trigger container this way: it adds the
+rule above under the container (owned by the container's owner, with a default
+instruction to process the added creative according to the stage's purpose),
+links it in the container's context bar and removes `data.trigger.on_child_enter`.
+Edit the rule's instruction to describe the stage. Loops that Drop Trigger
+already started keep running and can still be paused, resumed or restarted.
+
 ## Execution and recovery
 
 Each admitted agent rule posts `@Agent name: rule content` as a public instruction
@@ -141,7 +183,7 @@ handoff notice.
 
 Executions freeze their rule and admitted responders. Durable outboxes and a
 recurring workflow sweep recover scheduling/publication gaps with at most three
-attempts. Drop Trigger redelivery preserves its serialized job ID receipt; new
+attempts. `child_added` redelivery preserves its serialized job ID receipt; new
 jobs, cron invocations and deliberate restarts can create separate handoffs.
 Current scope and permissions are rechecked. A topic move can stop pending
 work without transferring its chain, and access restoration does not reopen it.

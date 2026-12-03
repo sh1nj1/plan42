@@ -1510,7 +1510,7 @@ body.chat-fullscreen {
 
 .context-chip svg,
 .context-toggle-btn svg,
-.drop-trigger-toggle-btn svg {
+.loop-status-btn svg {
     vertical-align: middle;
     flex-shrink: 0;
 }
@@ -1610,8 +1610,8 @@ body.chat-fullscreen {
     border-color: var(--color-secondary-active);
 }
 
-/* Drop trigger toggle button */
-.drop-trigger-toggle-btn {
+/* Repeat loop status button */
+.loop-status-btn {
     font-size: 0.75em;
     padding: 0.15em 0.4em;
     border-radius: 8px;
@@ -1622,20 +1622,8 @@ body.chat-fullscreen {
     white-space: nowrap;
 }
 
-.drop-trigger-toggle-btn:hover {
+.loop-status-btn:hover {
     background: var(--color-secondary-background);
-}
-
-.drop-trigger-toggle-btn.drop-trigger-active {
-    background: color-mix(in srgb, var(--color-warning) 20%, transparent);
-    color: var(--color-warning);
-    border-color: var(--color-warning);
-}
-
-.drop-trigger-toggle-btn.drop-trigger-active svg {
-    stroke: var(--color-warning);
-    fill: var(--color-warning);
-    fill-opacity: 0.2;
 }
 
 .topic-tag {

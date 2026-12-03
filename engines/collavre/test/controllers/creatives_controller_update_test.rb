@@ -115,27 +115,6 @@ class CreativesControllerUpdateTest < ActionDispatch::IntegrationTest
     assert_equal 0, first.reload.revision
   end
 
-  test "update_metadata posts drop trigger warning when enabling without write-permission AI agent" do
-    creative = Creative.create!(description: "Documentation", user: @user, data: {})
-    feedback_ai = users(:ai_bot)
-    CreativeShare.create!(creative: creative, user: feedback_ai, permission: :feedback)
-
-    assert_difference -> { creative.comments.count }, 1 do
-      patch update_metadata_creative_url(creative), params: {
-        data: {
-          trigger: { on_child_enter: true }
-        }.to_json
-      }
-    end
-
-    assert_response :success
-    comment = creative.comments.order(:id).last
-    assert_nil comment.user_id
-    assert_includes comment.content, "⚠️"
-    assert_includes comment.content, creative.creative_snippet
-    assert_equal "Drop Trigger", comment.topic.name
-  end
-
   test "update_metadata preserves markdown_source and content_type against stale payload" do
     creative = Creative.create!(
       description: "<p>html</p>",
@@ -325,22 +304,6 @@ class CreativesControllerUpdateTest < ActionDispatch::IntegrationTest
     assert_not json.key?("markdown_source"),
       "read-only recipient must not receive origin markdown_source via parent-only PATCH"
     assert_equal new_parent.id, linked.reload.parent_id
-  end
-
-  test "update_metadata does not post duplicate warning when already enabled" do
-    creative = Creative.create!(description: "Documentation", user: @user, data: { "trigger" => { "on_child_enter" => true } })
-    feedback_ai = users(:ai_bot)
-    CreativeShare.create!(creative: creative, user: feedback_ai, permission: :feedback)
-
-    assert_no_difference -> { creative.comments.count } do
-      patch update_metadata_creative_url(creative), params: {
-        data: {
-          trigger: { on_child_enter: true }
-        }.to_json
-      }
-    end
-
-    assert_response :success
   end
 
   test "update_metadata preserves registered reserved key when payload omits it" do

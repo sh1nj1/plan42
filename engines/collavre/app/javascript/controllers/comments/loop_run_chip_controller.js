@@ -21,7 +21,8 @@ export default class extends Controller {
         // automation badge refreshes from the loop_run response instead.
         this.onContextsChanged = () => this.refresh()
         this.element.addEventListener("comments--contexts:changed", this.onContextsChanged)
-        // Loop actions from the header ⚡ control are not broadcast back either.
+        // Loop actions from the header ⚡ loop status button are not broadcast
+        // back either; it announces them (source "status-button").
         this.onLoopChanged = (event) => { if (event.detail?.source !== "run-chip") this.refresh() }
         this.element.addEventListener("collavre:loop-changed", this.onLoopChanged)
         this.element.addEventListener("comments--topics:change", this.onTopicChange)

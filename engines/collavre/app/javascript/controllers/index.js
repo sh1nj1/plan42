@@ -26,7 +26,7 @@ import CommentsPresenceController from "./comments/presence_controller"
 import CommentsMentionMenuController from "./comments/mention_menu_controller"
 import CommentsTopicsController from "./comments/topics_controller"
 import CommentsContextsController from "./comments/contexts_controller"
-import CommentsDropTriggerController from "./comments/drop_trigger_controller"
+import CommentsLoopStatusController from "./comments/loop_status_controller"
 import CommentsLoopRunChipController from "./comments/loop_run_chip_controller"
 import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
@@ -90,7 +90,7 @@ export {
   CommentsPresenceController,
   CommentsMentionMenuController,
   CommentsTopicsController,
-  CommentsDropTriggerController,
+  CommentsLoopStatusController,
   CommentsPopupController,
   ClickTargetController,
   TabsController,
@@ -153,9 +153,9 @@ function registerCreativeControllers(application) {
   application.register("creatives--write-access-request", CreativesWriteAccessRequestController)
 }
 
-// Chat header loop controls: the Drop Trigger toggle and the topic run chip.
+// Chat header loop controls: the loop status button and the topic run chip.
 function registerLoopControlControllers(application) {
-  application.register("comments--drop-trigger", CommentsDropTriggerController)
+  application.register("comments--loop-status", CommentsLoopStatusController)
   application.register("comments--loop-run-chip", CommentsLoopRunChipController)
 }
 

@@ -125,6 +125,20 @@ module Collavre
         end
       end
 
+      test "child_added resolves a linked creative's contexts from where it is placed" do
+        container = create_rule_container
+        rule = create_workflow_rule(parent: container)
+        stage = create_workflow_creative(description: "Stage", data: { "context_ids" => [ container.id ] })
+        origin = create_workflow_creative(description: "Origin elsewhere")
+        link = create_workflow_creative(description: "Link", parent: stage, origin:)
+
+        assert_empty Resolver.new(context_for(link)).rules
+        assert_empty Resolver.new(context_for(origin).merge("parent" => { "id" => stage.id })).rules
+        resolver = Resolver.new(context_for(origin).merge("parent" => { "id" => stage.id }, "placement" => { "id" => link.id }))
+        assert_equal [ rule.id ], resolver.rules.map(&:creative_id)
+        assert_equal stage.id, resolver.anchor_for(rule.id)
+      end
+
       test "a disabled inherited entry turns its rules off for that item only" do
         container = create_rule_container
         rule = create_workflow_rule(parent: container)
