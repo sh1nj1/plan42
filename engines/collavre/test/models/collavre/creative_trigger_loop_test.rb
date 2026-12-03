@@ -3,12 +3,12 @@
 require "test_helper"
 
 module Collavre
-  # Loops run per topic: a keep loop in one topic and a Drop Trigger loop in
-  # another topic of the same creative are independent.
+  # Loops run per topic: a keep loop in one topic and a (legacy) Drop Trigger
+  # loop in another topic of the same creative are independent.
   class CreativeTriggerLoopTest < ActiveSupport::TestCase
     setup do
       @user = users(:one)
-      @parent = Creative.create!(user: @user, description: "Container", data: { "trigger" => { "on_child_enter" => true } })
+      @parent = Creative.create!(user: @user, description: "Container")
       @child = Creative.create!(user: @user, description: "Child")
       Creative.where(id: @child.id).update_all(parent_id: @parent.id)
       @child.reload
@@ -23,7 +23,9 @@ module Collavre
       assert_not @child.keep_loop?(topic: @drop)
       assert_not @child.keep_loop?(topic: nil)
       assert @child.trigger_loop_enabled?(topic: @drop)
-      assert_equal @parent, @child.trigger_loop_context(topic: @main)
+      assert_not @child.trigger_loop_enabled?(topic: @child.topics.create!(name: "Quiet", user: @user))
+      assert_equal @child, @child.trigger_loop_context(topic: @main)
+      assert_equal @parent, @child.trigger_loop_context(topic: @drop)
     end
 
     test "a parentless rule loop evaluates against the creative itself" do

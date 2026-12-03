@@ -6,7 +6,9 @@ module Collavre
     #
     # Start points are the creative's chat context bar entries in display order
     # (disabled entries and the creative itself excluded), each resolved to its
-    # effective origin. Each start point's subtree is walked depth-first in
+    # effective origin. Contexts are inherited along the creative's effective
+    # origin, or for child_added along its placement. Each start point's
+    # subtree is walked depth-first in
     # pre-order (node, then children by sequence and id), one start point after
     # another, so evaluation order equals the top-to-bottom visual order. A
     # start point that is itself a rule contributes just that rule, and the walk
@@ -106,11 +108,14 @@ module Collavre
       end
 
       def active_context_ids
-        creative = Creative.find_by(id: @context.dig("creative", "id"))
+        target_id = @context.dig("creative", "id")
+        # child_added is about where the creative was placed, so a linked
+        # child resolves rules from its placement, as Drop Trigger did.
+        creative = Creative.find_by(id: @context.dig("placement", "id") || target_id)
         return [] unless creative
 
-        @origin = origin = ContextPreloader.preload(creative)
-        @excluded_context_ids = [ creative.id, origin.id ]
+        @origin = origin = ContextPreloader.preload(creative, placement: @context.key?("parent"))
+        @excluded_context_ids = [ creative.id, origin.id, target_id ].uniq
         origin.ordered_context_ids - origin.effective_disabled_context_ids - @excluded_context_ids
       end
 

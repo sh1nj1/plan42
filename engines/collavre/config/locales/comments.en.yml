@@ -27,7 +27,7 @@ en:
         active_tasks: This topic has active agent work. Wait for it to finish or cancel it before moving the topic.
         pending_deliveries: This topic still has agent messages waiting to be restored. Wait for restoration to finish before moving the topic.
         recurring_tasks: This topic has a recurring cron job. Cancel it with cron_cancel and recreate it after moving the topic.
-        trigger_loop: This topic controls a Drop Trigger loop and cannot move while that loop configuration references it.
+        trigger_loop: This topic controls a repeat loop and cannot move while that loop configuration references it.
         duplicate_name: A topic named '%{name}' already exists in the target creative.
         session_topic_locked: This topic belongs to a live agent session and cannot be moved.
         primary_agent_released: '@%{agent} was released as primary agent because it has no feedback access in "%{creative}". Share that creative with the agent and assign it again to keep it on this topic.'
@@ -333,7 +333,7 @@ en:
             description: Link another Creative as context so agents can reference it here.
           automation_trigger:
             title: Automation triggers
-            description: Drop actions and agent triggers can react automatically to new messages.
+            description: Workflow rules and agent triggers can react automatically to new items and messages.
           topic_management:
             title: Topics
             description: Split this chat into topics to keep conversations organized.

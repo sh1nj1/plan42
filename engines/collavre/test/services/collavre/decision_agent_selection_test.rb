@@ -124,14 +124,6 @@ module Collavre
       assert_equal @chat.id, topic.reload.primary_agent_id
     end
 
-    test "missing-agent translations require chat support and write permission" do
-      en = I18n.t("collavre.drop_trigger.no_agent", locale: :en, parent_description: "Stage")
-      ko = I18n.t("collavre.drop_trigger.no_agent", locale: :ko, parent_description: "Stage")
-      assert_includes en, "chat-capable AI agent with write permission"
-      assert_includes ko, "대화 가능한 AI 에이전트"
-      assert_includes ko, "쓰기 권한"
-    end
-
     test "loop evaluators omit topic session routing while retaining usage attribution" do
       task = Task.new(creative: @child, agent: @chat, topic_id: @child.main_topic.id)
       sessions = []
@@ -216,7 +208,6 @@ module Collavre
     test "trigger execution ignores judgment-only agents with write permission" do
       @judge_share.update!(permission: :write)
       assert_equal @chat, @child.trigger_loop_agent(topic: @child.main_topic)
-      assert_equal @chat, DropTriggerJob.new.send(:find_trigger_agent, @child)
     end
 
     test "queued judgment-only agent is rejected at execution" do
@@ -253,14 +244,6 @@ module Collavre
       end
     end
 
-    test "missing-agent notice requires a writable chat agent" do
-      CreativeShare.where(creative: @parent, user: @chat).destroy_all
-      @judge_share.update!(permission: :write)
-      assert_difference -> { @parent.comments.count }, 1 do
-        Creatives::DropTriggerMissingAgentNotifier.new(creative: @parent).call
-      end
-    end
-
     test "manual restart context selects chat rather than judgment-only agent" do
       @judge_share.update!(permission: :write)
       command = Creatives::TriggerActionCommand.new(creative: @child, user: @human, action: "resume")
@@ -268,7 +251,6 @@ module Collavre
     end
 
     test "human reply resumes loop with a chat agent" do
-      @parent.update!(data: { "trigger" => { "on_child_enter" => true } })
       @judge_share.update!(permission: :write)
       topic = @child.topics.create!(name: "Drop Trigger", user: @human)
       seed_loop!(@child, { "state" => "awaiting_user", "trigger_topic_id" => topic.id })

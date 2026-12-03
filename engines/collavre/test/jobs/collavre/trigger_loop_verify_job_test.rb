@@ -19,7 +19,7 @@ module Collavre
       )
       CreativeShare.create!(creative: @parent, user: @ai_bot, permission: :write)
 
-      # Create child without parent, then move it to avoid DropTriggerJob
+      # Create child without parent, then move it under the parent
       @child = Creative.create!(
         description: "Child task",
         user: @human
@@ -293,12 +293,12 @@ module Collavre
       assert_equal "running", loop_config(@child, topic: @topic)["state"]
     end
 
-    test "keep without a goal inherits the drop container instructions in both evaluators" do
+    test "keep without a goal inherits the parent context instructions in both evaluators" do
       instruction = Creative.create!(description: "Stage acceptance instructions", user: @human)
       CreativeShare.create!(creative: instruction, user: @ai_bot, permission: :read)
       @parent.update!(data: @parent.data.merge("context_ids" => [ instruction.id ]))
       update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "") }
-      assert_equal @parent, @child.trigger_loop_context(topic: @topic)
+      assert_equal @child, @child.trigger_loop_context(topic: @topic)
       verifier = TriggerLoopVerifyJob.new
       verifier.stub(:verify_completion, ->(_agent, instructions, *_args) {
         assert_includes instructions, instruction.description

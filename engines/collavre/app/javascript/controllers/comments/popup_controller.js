@@ -225,8 +225,8 @@ export default class extends Controller {
     return this.application.getControllerForElementAndIdentifier(this.element, 'comments--contexts')
   }
 
-  get dropTriggerController() {
-    return this.application.getControllerForElementAndIdentifier(this.element, 'comments--drop-trigger')
+  get loopStatusController() {
+    return this.application.getControllerForElementAndIdentifier(this.element, 'comments--loop-status')
   }
 
   handleCreativeClick(event) {
@@ -458,9 +458,7 @@ export default class extends Controller {
     if (this.contextsController) {
       this.contextsController.onPopupOpened({ creativeId })
     }
-    if (this.dropTriggerController) {
-      this.dropTriggerController.onPopupOpened({ creativeId })
-    }
+    this.loopStatusController?.onPopupOpened({ creativeId })
     return true
   }
 
@@ -503,7 +501,7 @@ export default class extends Controller {
     this.listController?.onPopupClosed()
     this.topicsController?.onPopupClosed()
     this.contextsController?.onPopupClosed()
-    this.dropTriggerController?.onPopupClosed()
+    this.loopStatusController?.onPopupClosed()
   }
 
   dispatchPopupClosed() {

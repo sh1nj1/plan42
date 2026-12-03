@@ -3,8 +3,9 @@
 <% auto_fullscreen = local_assigns.fetch(:auto_fullscreen, false) %>
 <% docked = local_assigns.fetch(:docked, false) %>
 <% creative = local_assigns[:creative] %>
-<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--drop-trigger comments--loop-run-chip share-modal" class="popup-box"
+<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--loop-status comments--loop-run-chip share-modal" class="popup-box"
      data-fullscreen="<%= fullscreen %>"
+     data-comments--loop-status-labels-value="<%= t('collavre.trigger_loop.status').to_json %>"
      data-docked="<%= docked %>"
      data-docked-empty-text="<%= t('collavre.creatives.workspace.select_chat') %>"
      data-default-title="<%= t('collavre.comments.comments') %>"
@@ -116,10 +117,10 @@
     <h3 id="comments-popup-title" data-translation-label data-translation-length="24" data-creative-id="<%= fullscreen && creative.present? ? creative.id : nil %>" data-original-label="<%= fullscreen && creative.present? ? creative.creative_snippet : nil %>" data-comments--popup-target="title"><%= fullscreen && creative.present? ? creative.creative_snippet : t('collavre.comments.comments') %></h3>
     <span data-integration-badges class="integration-badges"></span>
     <div class="comments-popup-actions">
-      <%# Trigger: unified zap button for both container and task %>
-      <button class="comments-popup-action drop-trigger-toggle-btn"
-              data-comments--drop-trigger-target="triggerButton"
-              data-action="click->comments--drop-trigger#triggerClick"
+      <%# Repeat loop status and pause/resume/restart control %>
+      <button class="comments-popup-action loop-status-btn"
+              data-comments--loop-status-target="button"
+              data-action="click->comments--loop-status#click"
               type="button"
               title=""
               style="display:none;"><%= svg_tag "zap.svg", class: "comments-popup-action-icon trigger-zap-icon", width: 16, height: 16 %></button>

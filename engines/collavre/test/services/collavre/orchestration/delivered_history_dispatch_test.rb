@@ -737,8 +737,8 @@ module Collavre
       # returns the agents that will answer — a :deferred decision returns its
       # agent although only a queued row exists — and a drop says this agent is
       # already answering that comment inside an in-flight turn. Returning
-      # nothing instead makes DropTriggerJob#dispatch_trigger raise
-      # DispatchFailedError and retry a trigger that was correctly covered.
+      # nothing instead would tell a caller that retries on an empty result to
+      # retry a comment that was correctly covered.
       test "a dropped dispatch reports its agent rather than an empty result" do
         anchor = comment("@#{@agent.name}: first")
         late = comment("@#{@agent.name}: second")
@@ -750,7 +750,7 @@ module Collavre
 
       # Control: "handled" must not swallow the real empty result. A :rejected
       # decision — the agent is out of quota, or the loop breaker stopped it —
-      # schedules nothing and answers nothing, and DropTriggerJob's retry is the
+      # schedules nothing and answers nothing, and a caller's retry is the
       # right response to that.
       test "a rejected decision still reports an empty result" do
         OrchestratorPolicy.create!(

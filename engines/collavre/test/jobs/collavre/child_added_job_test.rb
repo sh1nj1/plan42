@@ -104,6 +104,28 @@ module Collavre
       assert ChildAddedJob.perform_now(grandchild.id, @child.id).workflow_execution_id
     end
 
+    test "a linked creative placed under the parent runs the parent's rule, as Drop Trigger did" do
+      child_added_rule("when" => { "scope" => "direct" })
+      origin = create_workflow_creative(description: "Origin elsewhere")
+      perform_enqueued_jobs(only: PermissionCacheJob) do
+        CreativeShare.create!(creative: origin, user: @agent, shared_by: @owner, permission: :write)
+      end
+      link = create_workflow_creative(description: "Link", parent: @parent, origin:, user: users(:two))
+
+      execution = perform(link)
+
+      assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id), execution.reason
+      assert_equal origin.id, execution.chain.creative_id
+      assert_equal link.id, execution.context.dig("placement", "id")
+      message = instruction(execution)
+      assert_equal origin, message.creative
+      assert_equal [ users(:two).id, users(:two).id ], [ message.user_id, execution.context.dig("placement", "user_id") ]
+      helpers = Collavre::Engine.routes.url_helpers
+      stage = I18n.t("collavre.workflow.runtime.child_added_stage", link: "[Inbox stage](#{helpers.creative_path(@parent.id)})")
+      assert_equal "#{I18n.t('collavre.workflow.runtime.child_added', link: "[Origin elsewhere](#{helpers.creative_path(origin.id)})")}\n#{stage}",
+        message.content.split("\n\n").second
+    end
+
     test "until_done starts a rule loop on the instruction that later turns continue" do
       rule = child_added_rule("run" => { "mode" => "until_done", "max" => 3, "cooldown" => 0 })
 
