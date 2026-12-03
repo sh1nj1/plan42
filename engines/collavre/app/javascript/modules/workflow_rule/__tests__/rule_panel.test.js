@@ -430,3 +430,29 @@ test('a link row saves onto the rule it points to', async () => {
   await flush()
   expect(csrfFetch).toHaveBeenLastCalledWith('/creatives/9/workflow_rule', expect.objectContaining({ method: 'PATCH' }))
 })
+
+test('committing a text field keeps the checkboxes so a pending click still lands', async () => {
+  await openRule()
+  csrfFetch.mockResolvedValue(respond({}))
+  const codex = $('[data-agent="2"]')
+  const cron = $('[data-source="cron"]')
+  codex.focus()
+
+  // The text field's blur fires `change` before the checkbox click completes.
+  change(field('topic_name'), 'Ops')
+  expect($('[data-agent="2"]')).toBe(codex)
+  expect($('[data-source="cron"]')).toBe(cron)
+  expect(document.activeElement).toBe(codex)
+
+  codex.click()
+  await flush()
+  expect(codex.checked).toBe(true)
+  expect($('[data-agent=""]').checked).toBe(false)
+  expect(lastBody()).toMatchObject({ topic_name: 'Ops', handler: { agent_ids: [2] } })
+
+  // A different event shows other sources, so that list is rebuilt.
+  change(field('on'), 'child_added')
+  expect($('[data-source="cron"]')).toBeNull()
+  expect($('[data-source="child_added"]')).not.toBeNull()
+  expect($('[data-agent="2"]')).toBe(codex)
+})

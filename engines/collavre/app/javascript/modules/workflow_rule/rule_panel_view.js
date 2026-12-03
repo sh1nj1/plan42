@@ -15,6 +15,28 @@ function choice(text, attributes, checked) {
   return label
 }
 
+const choiceKey = attributes => JSON.stringify(attributes)
+
+// Keeps the existing checkboxes when the same choices are shown again, so a
+// re-render triggered by another field's change (e.g. a text field's blur)
+// does not remove the checkbox being clicked or drop its focus.
+function renderChoices(container, items) {
+  const current = [...container.children]
+  const same = current.length === items.length &&
+    current.every((label, index) => label.dataset.choiceKey === choiceKey(items[index].attributes))
+  if (!same) {
+    return container.replaceChildren(...items.map(({ text, attributes, checked }) => {
+      const label = choice(text, attributes, checked)
+      label.dataset.choiceKey = choiceKey(attributes)
+      return label
+    }))
+  }
+  current.forEach((label, index) => {
+    label.querySelector('input').checked = items[index].checked
+    label.lastChild.textContent = items[index].text
+  })
+}
+
 export function renderEvents(select, events, selected, labels) {
   const names = events.map(event => event.name)
   if (typeof selected === 'string' && !names.includes(selected)) names.push(selected)
@@ -31,14 +53,16 @@ export function renderEvents(select, events, selected, labels) {
 export function renderAgents(container, agents, ids, labels) {
   const names = new Map(agents.map(agent => [agent.id, agent.name]))
   ids.forEach(id => { if (!names.has(id)) names.set(id, `${labels.agent_unavailable} (${id})`) })
-  const auto = choice(labels.auto, { agent: '' }, ids.length === 0)
-  const options = [...names].map(([id, name]) => choice(name, { agent: String(id) }, ids.includes(id)))
-  container.replaceChildren(auto, ...options)
+  const auto = { text: labels.auto, attributes: { agent: '' }, checked: ids.length === 0 }
+  const options = [...names].map(([id, name]) => ({ text: name, attributes: { agent: String(id) }, checked: ids.includes(id) }))
+  renderChoices(container, [auto, ...options])
 }
 
 export function renderSources(container, sources, selected, labels) {
   const all = [...new Set([...sources, ...selected])]
-  container.replaceChildren(...all.map(source => choice(labelFor(labels.source_labels, source), { source }, selected.includes(source))))
+  renderChoices(container, all.map(source => ({
+    text: labelFor(labels.source_labels, source), attributes: { source }, checked: selected.includes(source)
+  })))
 }
 
 function authorValue(value) {
