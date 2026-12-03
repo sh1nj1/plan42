@@ -28,6 +28,8 @@ module Collavre
     # Loop state used to live in creative data, so every loop write broadcast
     # `creative:updated`; open loop controls refresh on that event.
     after_commit :broadcast_creative_updated
+    # The topic sidebar marks a topic whose loop is in progress (⚡ for "#").
+    after_commit :broadcast_topic_loop
     validates :source, inclusion: { in: SOURCES }
     validates :state, presence: true
 
@@ -39,6 +41,18 @@ module Collavre
 
     def broadcast_creative_updated
       Creative.find_by(id: creative_id)&.broadcast_creative_updated
+    end
+
+    # Sends the topic's current live run rather than this row: superseding a run
+    # archives one row and creates another in the same transaction, and their
+    # callbacks run in no particular order.
+    def broadcast_topic_loop
+      topic = Topic.find_by(id: topic_id)
+      return unless topic
+
+      current = LoopRun.live.find_by(topic_id: topic_id)
+      TopicsChannel.broadcast_to(topic.creative.effective_origin,
+        action: "updated", topic: { id: topic_id, loop: Topics::Serializer.loop_json(current) })
     end
 
     def mirror_config

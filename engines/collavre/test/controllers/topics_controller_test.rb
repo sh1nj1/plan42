@@ -20,6 +20,20 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_nil @topic.reload.primary_agent_id
   end
 
+  test "index marks the topics whose loop is in progress" do
+    Collavre::LoopRun.create!(topic: @topic, creative: @creative, config: { "source" => "rule", "state" => "running" })
+    done = @creative.topics.create!(name: "Done Topic", user: @user)
+    Collavre::LoopRun.create!(topic: done, creative: @creative, config: { "source" => "keep", "state" => "completed" })
+
+    get collavre.creative_topics_url(@creative), as: :json
+
+    assert_response :success
+    loops = JSON.parse(response.body)["topics"].to_h { |t| [ t["name"], t.fetch("loop") ] }
+    assert_equal({ "state" => "running", "source" => "rule" }, loops["Existing Topic"])
+    assert_nil loops["Done Topic"]
+    assert_nil loops[Collavre::Creative::MAIN_TOPIC_NAME]
+  end
+
   test "index returns effective_creative_id for non-linked creative" do
     get collavre.creative_topics_url(@creative), as: :json
     assert_response :success
