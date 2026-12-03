@@ -110,7 +110,7 @@ module Collavre
       perform_enqueued_jobs(only: PermissionCacheJob) do
         CreativeShare.create!(creative: origin, user: @agent, shared_by: @owner, permission: :write)
       end
-      link = create_workflow_creative(description: "Link", parent: @parent, origin:)
+      link = create_workflow_creative(description: "Link", parent: @parent, origin:, user: users(:two))
 
       execution = perform(link)
 
@@ -119,6 +119,7 @@ module Collavre
       assert_equal link.id, execution.context.dig("placement", "id")
       message = instruction(execution)
       assert_equal origin, message.creative
+      assert_equal [ users(:two).id, users(:two).id ], [ message.user_id, execution.context.dig("placement", "user_id") ]
       helpers = Collavre::Engine.routes.url_helpers
       stage = I18n.t("collavre.workflow.runtime.child_added_stage", link: "[Inbox stage](#{helpers.creative_path(@parent.id)})")
       assert_equal "#{I18n.t('collavre.workflow.runtime.child_added', link: "[Origin elsewhere](#{helpers.creative_path(origin.id)})")}\n#{stage}",

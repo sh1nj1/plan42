@@ -64,10 +64,13 @@ module Collavre
       end
 
       # An event without a source comment (child_added) speaks for the owner of
-      # the creative it runs on, as Drop Trigger does.
+      # the added creative (a linked child's own owner, not its origin's), as
+      # Drop Trigger does.
       def author_id
         context = @execution.context
-        context.key?("comment") ? context.dig("comment", "user_id") : creative.user_id
+        return context.dig("comment", "user_id") if context.key?("comment")
+
+        context.dig("placement", "user_id") || creative.user_id
       end
 
       def instruction_content(agents)
