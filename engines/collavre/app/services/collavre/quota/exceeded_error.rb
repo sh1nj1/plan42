@@ -38,23 +38,26 @@ module Collavre
       # counts only for the cli_proxy vendor (session_cap_only: false), whose
       # proxy maps provider_quota to it; elsewhere it is ordinary API billing.
       def self.from_response(error, session_cap_only: false)
-        response = error.response if error.respond_to?(:response)
-        detail = error_detail(response&.body)
-        headers = response.respond_to?(:headers) ? response.headers : {}
-        header_reset = RetryTime.parse(retry_header(headers))
-
-        provider_message = error.provider_message if error.respond_to?(:provider_message)
-        messages = [ detail&.dig("message"), provider_message, error.message ]
+        response = error.try(:response)
+        detail = error_detail(response.try(:body))
+        messages = error_messages(error, detail)
         # An explicit billing or account error in any message is terminal, even
         # when it also carries session-cap wording.
-        return if messages.any? { |text| text.to_s.match?(BILLING) }
+        return if messages.any? { |text| BILLING.match?(text.to_s) }
 
-        cap = claude_session_cap(messages, trust_bare_wording: !session_cap_only)
-        return new(reset_at: header_reset || cap[:reset_at]) if cap
+        cap = claude_session_cap(messages, trust_bare_wording: !session_cap_only) ||
+          structured_quota(detail, session_cap_only)
+        new(reset_at: RetryTime.parse(retry_header(response)) || cap[:reset_at]) if cap
+      end
+
+      # A structured insufficient_quota without session-cap wording; only the
+      # cli_proxy vendor maps provider_quota to it.
+      def self.structured_quota(detail, session_cap_only)
         return if session_cap_only || detail.nil?
 
-        new(reset_at: header_reset) if (detail["code"] || detail["type"]) == "insufficient_quota"
+        { reset_at: nil } if (detail["code"] || detail["type"]) == "insufficient_quota"
       end
+      private_class_method :structured_quota
 
       # Scans every message before deciding, so a timed reset in one message
       # wins over an untimed match in an earlier one. Outside cli_proxy a reset
@@ -84,7 +87,16 @@ module Collavre
       end
       private_class_method :error_detail
 
-      def self.retry_header(headers)
+      # Body message, RubyLLM's provider_message (kept even when messages are
+      # redacted) and the exception message, in that order.
+      def self.error_messages(error, detail)
+        provider_message = error.provider_message if error.respond_to?(:provider_message)
+        [ detail&.dig("message"), provider_message, error.message ]
+      end
+      private_class_method :error_messages
+
+      def self.retry_header(response)
+        headers = response.headers if response.respond_to?(:headers)
         headers&.find { |key, _| key.to_s.downcase == "retry-after" }&.last
       end
     end
