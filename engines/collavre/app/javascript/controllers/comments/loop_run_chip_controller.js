@@ -159,8 +159,8 @@ export default class extends Controller {
         this.chipTarget.dataset.state = loop.state
         this.statusTarget.textContent = `${loopIcon(loop.state)} ${loop.iteration}/${loop.max}${agent}`
         this.statusTarget.title = loopStateLabel(labels, loop.state)
-        this.detailTarget.textContent = [loop.creative_title, loop.rule_title && `⚡ ${loop.rule_title}`]
-            .filter(Boolean).join(" · ")
+        // The chat header already names the creative; only the rule is added.
+        this.detailTarget.textContent = loop.rule_title ? `⚡ ${loop.rule_title}` : ""
         const actions = loop.actions || []
         this.actionTargets.forEach((button) => {
             button.hidden = !actions.includes(button.dataset.loopAction)

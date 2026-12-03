@@ -79,7 +79,7 @@ describe('comments--loop-run-chip', () => {
     expect(chip().dataset.state).toBe('running')
     expect(status().textContent).toBe('🔄 3/10 · @Claude')
     expect(status().title).toBe('Running')
-    expect(detail().textContent).toBe('Login bug · ⚡ Auto handle')
+    expect(detail().textContent).toBe('⚡ Auto handle')
     expect(['pause', 'resume', 'restart', 'stop'].map((action) => button(action).hidden)).toEqual([false, true, true, false])
     expect(JSON.parse(document.querySelector('creative-tree-row').dataset.automation).loop.state).toBe('running')
   })
@@ -92,7 +92,7 @@ describe('comments--loop-run-chip', () => {
 
     expect(global.fetch.mock.calls[0][0]).toBe('/creatives/7/loop_run?topic_id=5')
     expect(status().textContent).toBe('⏸ 3/10')
-    expect(detail().textContent).toBe('Login bug')
+    expect(detail().textContent).toBe('')
     expect(popup.querySelectorAll('[data-loop-action]:not([hidden])')).toHaveLength(0)
   })
 
