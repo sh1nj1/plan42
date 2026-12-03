@@ -27,8 +27,8 @@ function panelHtml(labels = LABELS) {
       <select data-field="handler.type"><option value="agent"></option><option value="human"></option><option value="none"></option></select>
       <label data-role="scope-row"><select data-field="when.scope"><option value="direct"></option><option value="subtree"></option></select></label>
       <div data-role="sources"></div>
-      <select data-field="when.author_agent"><option value="any"></option><option value="yes"></option><option value="no"></option></select>
-      <textarea data-field="when.body_contains"></textarea>
+      <label data-role="comment-condition"><select data-field="when.author_agent"><option value="any"></option><option value="yes"></option><option value="no"></option></select></label>
+      <label data-role="comment-condition"><textarea data-field="when.body_contains"></textarea></label>
       <textarea data-field="when.liquid"></textarea>
       <input type="text" data-field="topic_name">
       <input type="checkbox" data-field="topic_seed">
@@ -111,6 +111,7 @@ test('shows only for saved rules and loads their settings once', async () => {
     .toEqual([['Auto', false], ['Claude', false], ['Codex', true], ['Unavailable agent (7)', true]])
   expect(field('when.scope').value).toBe('direct')
   expect($('[data-role="scope-row"]').hidden).toBe(false)
+  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([true, true])
   expect($('[data-source="child_added"]').checked).toBe(true)
   expect(field('topic_name').value).toBe('QA')
   expect(field('topic_seed').checked).toBe(true)
@@ -130,6 +131,7 @@ test('renders defaults for sparse or malformed rules and shows stored diagnostic
   expect(field('handler.type').value).toBe('agent')
   expect(field('when.scope').value).toBe('subtree')
   expect($('[data-role="scope-row"]').hidden).toBe(true)
+  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([false, false])
   expect(field('when.author_agent').value).toBe('no')
   expect(field('when.body_contains').value).toBe('a\nb')
   expect(field('when.liquid').value).toBe('x')

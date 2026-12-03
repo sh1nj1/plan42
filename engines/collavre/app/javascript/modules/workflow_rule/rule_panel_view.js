@@ -86,6 +86,7 @@ function fillFields(root, rule) {
   field('run.max').value = Number.isInteger(run.max) ? run.max : ''
   field('run.cooldown').value = Number.isInteger(run.cooldown) ? run.cooldown : ''
   root.querySelector('[data-role="scope-row"]').hidden = rule.on !== 'child_added'
+  root.querySelectorAll('[data-role="comment-condition"]').forEach(row => { row.hidden = rule.on === 'child_added' })
   root.querySelector('[data-role="who-row"]').hidden = (handlerType || 'agent') !== 'agent'
 }
 

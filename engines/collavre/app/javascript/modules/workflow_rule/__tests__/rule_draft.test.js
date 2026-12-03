@@ -72,6 +72,17 @@ test('changing away from child_added drops the scope condition', () => {
   expect(rule).toEqual({ on: 'comment_created', when: { liquid: 'x' } })
 })
 
+test('changing to child_added drops the comment conditions it can never match', () => {
+  const rule = templateRule('comment')
+  rule.when.author_agent = true
+  rule.when.liquid = 'x'
+  setEvent(rule, 'child_added')
+  expect(rule.when).toEqual({ liquid: 'x' })
+  setEvent(rule, 'workflow_step_completed')
+  setEvent(rule, 'child_added')
+  expect(rule).toEqual({ on: 'child_added', handler: { type: 'agent', agent_ids: [] }, when: { liquid: 'x' } })
+})
+
 test('applyField reads each control into the payload', () => {
   const rule = {}
   expect(applyField(rule, 'on', 'child_added')).toBe(true)

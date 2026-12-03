@@ -42,14 +42,14 @@
       <fieldset class="workflow-rule-group">
         <legend><%= t("#{panel}.conditions") %></legend>
         <div class="workflow-rule-row"><span><%= t("#{panel}.sources") %></span><div class="workflow-rule-choices" data-role="sources"></div></div>
-        <label class="workflow-rule-row"><span><%= t("#{panel}.author") %></span>
+        <label class="workflow-rule-row" data-role="comment-condition"><span><%= t("#{panel}.author") %></span>
           <select data-field="when.author_agent">
             <% %w[any yes no].each do |option| %>
               <option value="<%= option %>"><%= t("#{panel}.author_options.#{option}") %></option>
             <% end %>
           </select>
         </label>
-        <label class="workflow-rule-row"><span><%= t("#{panel}.body_contains") %></span><textarea data-field="when.body_contains" rows="2"></textarea></label>
+        <label class="workflow-rule-row" data-role="comment-condition"><span><%= t("#{panel}.body_contains") %></span><textarea data-field="when.body_contains" rows="2"></textarea></label>
         <label class="workflow-rule-row"><span><%= t("#{panel}.liquid") %></span><textarea data-field="when.liquid" rows="2" spellcheck="false"></textarea></label>
       </fieldset>
       <label class="workflow-rule-row"><span><%= t("#{panel}.topic_name") %></span>

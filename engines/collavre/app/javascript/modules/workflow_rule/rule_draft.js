@@ -53,10 +53,15 @@ export function setHandlerType(rule, type) {
   return rule
 }
 
-// Scope only applies to child_added; other events drop it.
+// child_added carries no comment, so conditions on the comment never match it.
+export const COMMENT_CONDITIONS = ['when.author_agent', 'when.body_contains']
+
+// Scope only applies to child_added; other events drop it, and child_added
+// drops the comment conditions.
 export function setEvent(rule, event) {
   rule.on = event
-  if (event !== 'child_added') setPath(rule, 'when.scope', undefined)
+  const dropped = event === 'child_added' ? COMMENT_CONDITIONS : ['when.scope']
+  dropped.forEach(path => setPath(rule, path, undefined))
   return rule
 }
 
