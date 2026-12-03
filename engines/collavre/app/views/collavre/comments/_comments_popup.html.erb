@@ -214,13 +214,13 @@
     <span class="loop-run-chip-status" data-comments--loop-run-chip-target="status"></span>
     <span class="loop-run-chip-detail" data-comments--loop-run-chip-target="detail"></span>
     <span class="loop-run-chip-actions">
-      <% [%w[pause ⏸], %w[resume ▶], %w[restart ↻], %w[stop ■]].each do |action, icon| %>
+      <% Collavre::CommentsHelper::LOOP_RUN_CHIP_ICONS.each_key do |action| %>
         <button type="button" class="loop-run-chip-action" hidden
                 data-comments--loop-run-chip-target="action"
                 data-loop-action="<%= action %>"
                 data-action="click->comments--loop-run-chip#control"
                 title="<%= t("collavre.automation.run_chip.#{action}") %>"
-                aria-label="<%= t("collavre.automation.run_chip.#{action}") %>"><%= icon %></button>
+                aria-label="<%= t("collavre.automation.run_chip.#{action}") %>"><%= loop_run_chip_icon(action) %></button>
       <% end %>
     </span>
   </div>
