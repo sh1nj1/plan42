@@ -13,6 +13,9 @@ export class WorkflowRulePanel {
     if (!this.root) return
     this.labels = JSON.parse(this.root.dataset.labels || '{}')
     this.queue = new Map()
+    // Latest snapshot per rule until its save settles, so a rule reopened
+    // meanwhile shows it instead of the settings stored before the save.
+    this.unsaved = new Map()
     this.root.addEventListener('change', event => this.change(event.target))
     this.root.addEventListener('click', event => this.pickTemplate(event.target.closest('[data-template]')))
     // Enter in a text field must not submit the creative form.
@@ -63,8 +66,9 @@ export class WorkflowRulePanel {
     }
   }
 
-  show(record) {
-    this.record = record
+  show(loaded) {
+    const unsaved = this.unsaved.get(String(loaded.id ?? this.id))
+    const record = this.record = unsaved ? { ...loaded, rule: unsaved } : loaded
     this.draft = copyRule(record.rule)
     this.render()
     if (record.rule == null) return this.messages()
@@ -109,7 +113,9 @@ export class WorkflowRulePanel {
   async save() {
     // A link row edits the rule it points to (the loaded record's id).
     const ruleId = this.record.id ?? this.id
-    this.queue.set(String(ruleId), { id: this.id, ruleId, rule: copyRule(this.draft) })
+    const rule = copyRule(this.draft)
+    this.queue.set(String(ruleId), { id: this.id, ruleId, rule })
+    this.unsaved.set(String(ruleId), rule)
     if (!this.saving) this.saving = this.drain().finally(() => { this.saving = null })
     return this.saving
   }
@@ -119,6 +125,7 @@ export class WorkflowRulePanel {
       this.queue.delete(key)
       if (this.id === id) this.status(this.labels.saving)
       await this.persist(id, ruleId, rule)
+      if (this.unsaved.get(key) === rule) this.unsaved.delete(key)
     }
   }
 

@@ -281,6 +281,30 @@ test('switching rows keeps the outgoing rule\'s queued edits and saves both rule
   expect(text('status')).toBe('Saved')
 })
 
+test('reopening a rule while its save is in flight keeps the edited settings', async () => {
+  await openRule()
+  let resolveSave
+  csrfFetch.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve }))
+  change(field('topic_name'), 'Edited')
+  panel.hide()
+  csrfFetch.mockResolvedValueOnce(respond(record()))
+  panel.sync(9, 'workflow_rule')
+  await flush()
+  expect(field('topic_name').value).toBe('Edited')
+  resolveSave(respond(record()))
+  await flush()
+  csrfFetch.mockResolvedValue(respond(record()))
+  change(field('run.until_done'), true)
+  await flush()
+  expect(lastBody().topic_name).toBe('Edited')
+
+  panel.hide()
+  csrfFetch.mockResolvedValueOnce(respond(record({ rule: { on: 'child_added', handler: { type: 'human' } } })))
+  panel.sync(9, 'workflow_rule')
+  await flush()
+  expect(field('topic_name').value).toBe('')
+})
+
 test('invalid saves show parser errors inline and keep the draft', async () => {
   await openRule()
   csrfFetch.mockResolvedValueOnce(respond({ errors: ['Liquid is invalid'] }, { ok: false, status: 422 }))
