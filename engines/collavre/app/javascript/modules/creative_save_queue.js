@@ -51,10 +51,8 @@ export class CreativeSaveQueue {
 
   runImmediately(flush, onError) {
     this.cancelTimer();
-    const save = Promise.resolve(this.inFlight).then(result => {
-      if (!isFailedSaveResult(result)) return flush();
-      return result;
-    });
+    // An earlier failure must not cancel a save requested by a newer edit.
+    const save = Promise.resolve(this.inFlight).then(flush, flush);
     this._immediate = save;
     const clear = () => { if (this._immediate === save) this._immediate = null; };
     save.then(clear, () => {
