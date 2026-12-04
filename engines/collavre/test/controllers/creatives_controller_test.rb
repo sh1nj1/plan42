@@ -973,4 +973,18 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     get creatives_path
     assert_redirected_to new_session_path
   end
+
+  test "create returns the row markup with the chat button so a new row can open chat at once" do
+    parent = Creative.create!(user: users(:one), description: "Parent")
+
+    post creatives_path, params: { creative: { parent_id: parent.id, description: "Fresh" } }, as: :json
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    created = Creative.find(body["id"])
+    fragment = Nokogiri::HTML.fragment(body["progress_html"])
+    button = fragment.at_css('button[name="show-comments-btn"]')
+    assert button, "expected the chat button in the create response"
+    assert_equal created.id.to_s, button["data-creative-id"]
+  end
 end

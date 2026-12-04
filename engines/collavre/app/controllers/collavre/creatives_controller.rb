@@ -256,7 +256,11 @@ module Collavre
           creative_type: @creative.creative_type,
           content_type: @creative.data&.dig("content_type"),
           markdown_editor: @creative.data&.dig("editor"),
-          markdown_source: @creative.data&.dig("markdown_source")
+          markdown_source: @creative.data&.dig("markdown_source"),
+          # The row's chat button lives in this markup. Sending it with the id
+          # lets the client show the button as soon as the create returns,
+          # instead of waiting on a follow-up fetch that may be skipped.
+          progress_html: view_context.render_creative_progress(@creative)
         }
       else
         render json: { errors: result.errors }, status: :unprocessable_entity
