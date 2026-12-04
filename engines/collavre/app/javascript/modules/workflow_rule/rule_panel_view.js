@@ -1,5 +1,5 @@
 // Renders a workflow rule payload into the server-rendered panel controls.
-import { ruleArray, HOOK_EVENTS } from './rule_draft'
+import { ruleArray, HOOK_EVENTS, DIRECTIVE_TYPES } from './rule_draft'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const labelFor = (labels, key) => (typeof labels?.[key] === 'string' ? labels[key] : String(key))
@@ -79,6 +79,8 @@ function fillHookFields(field, rule, when) {
   field('when.judge').value = jsonText(when.judge)
   field('handler.name').value = stringOr(handler.name)
   field('handler.arguments').value = jsonText(handler.arguments)
+  field('handler.reason').value = stringOr(handler.reason)
+  field('handler.content').value = stringOr(handler.content)
 }
 
 // Rows that only make sense for some events or handlers.
@@ -89,6 +91,8 @@ function toggleRows(root, rule, handlerType) {
   toggle('comment-condition', rule.on === 'child_added')
   toggle('who-row', handlerType !== 'agent')
   toggle('tool-row', handlerType !== 'tool')
+  toggle('directive-row', !DIRECTIVE_TYPES.includes(handlerType))
+  toggle('context-row', handlerType !== 'context')
   toggle('hook-only', !hook)
   toggle('routing-option', hook)
 }

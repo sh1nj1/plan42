@@ -13,6 +13,16 @@ module Collavre
         assert_equal "block", HookResult.new(decision: :block, additional_context: "ctx").decision
       end
 
+      test "ranks results by how strongly they hold a turn back" do
+        ranks = [
+          HookResult.new(decision: "block"), HookResult.new(decision: "ask"),
+          HookResult.new(decision: "allow", additional_context: "ctx"), HookResult.allow,
+          HookResult.skip("no"), HookResult.error("boom")
+        ].map(&:strictness)
+
+        assert_equal [ 3, 2, 1, 0, -1, -1 ], ranks
+      end
+
       test "rejects an unknown decision" do
         assert_raises(ArgumentError) { HookResult.new(decision: "maybe") }
       end

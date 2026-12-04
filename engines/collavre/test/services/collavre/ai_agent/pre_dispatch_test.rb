@@ -1,0 +1,155 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "../screening/screening_test_support"
+require_relative "../../../support/workflow_creative_helper"
+
+module Collavre
+  # pre_dispatch rules run once per turn, before screening, on both the LLM
+  # and the Claude Channel path.
+  class AiAgentPreDispatchTest < ActiveSupport::TestCase
+    include ScreeningTestSupport
+    include WorkflowCreativeHelper
+    include ActiveJob::TestHelper
+
+    setup do
+      @previous_adapter = ActiveJob::Base.queue_adapter
+      ActiveJob::Base.queue_adapter = :test
+      @owner = users(:one)
+      @container = create_rule_container(user: @owner)
+      @creative = Creative.create!(description: "Project", user: @owner, data: { "context_ids" => [ @container.id ] })
+      @topic = @creative.topics.create!(name: "Shared", user: @owner)
+      @agent = create_agent(@owner, name: "Owner Gemini")
+      perform_enqueued_jobs(only: PermissionCacheJob) do
+        CreativeShare.create!(creative: @creative, user: @agent, permission: :feedback)
+      end
+      @comment = @creative.comments.create!(topic_id: @topic.id, user: @owner, content: "Drop the database",
+                                            skip_dispatch: true)
+      @context = { "comment" => { "id" => @comment.id, "content" => @comment.content, "user_id" => @owner.id },
+                   "creative" => { "id" => @creative.id }, "topic" => { "id" => @topic.id } }
+      @task = Task.create!(name: "Turn", status: "running", agent: @agent, creative: @creative, topic_id: @topic.id,
+                           trigger_event_name: "comment_created", trigger_event_payload: @context)
+    end
+
+    teardown do
+      ActiveJob::Base.queue_adapter = @previous_adapter
+    end
+
+    test "a blocked LLM turn is never screened or sent and the sender is told why" do
+      enable_screening!
+      rule("block", { "reason" => "{{ agent.name }} must not touch databases" })
+      screener = fake_screener(0.1)
+
+      built = run_turn(screener, expect: CancelledError)
+
+      assert_nil built
+      assert_empty screener.calls
+      assert @task.reload.failed?
+      notice = @creative.comments.where(user: @agent).last
+      assert_equal I18n.t("collavre.workflow.hooks.pre_dispatch_blocked_reason", agent: @agent.display_name,
+                          reason: "Owner Gemini must not touch databases"), notice.content
+      assert_equal @topic.id, notice.topic_id
+    end
+
+    test "a block without a reason posts the generic notice" do
+      rule("block")
+
+      run_turn(nil, expect: CancelledError)
+
+      assert_equal I18n.t("collavre.workflow.hooks.pre_dispatch_blocked", agent: @agent.display_name),
+                   @creative.comments.where(user: @agent).last.content
+    end
+
+    test "an allowed LLM turn keeps the rule context for the turn and is still delivered" do
+      rule("context", { "content" => "Reply in haiku" })
+      service = AiAgentService.new(@task)
+
+      built = run_turn(nil, service: service)
+
+      assert built
+      assert_equal [ "Reply in haiku" ], service.pre_dispatch_contexts.map { |entry| entry[:content] }
+      assert_equal "Answer", @task.reload.reply_comment.content
+    end
+
+    test "an ask is handed to the ask step and the turn continues" do
+      rule("ask", { "reason" => "Check first" })
+      service = AiAgentService.new(@task)
+      asked = []
+      service.define_singleton_method(:apply_pre_dispatch_ask!) { |outcome| asked << outcome }
+
+      assert run_turn(nil, service: service)
+      assert_equal [ "ask" ], asked.map(&:decision)
+      assert_nil AiAgentService.new(@task).send(:apply_pre_dispatch_ask!, asked.first)
+    end
+
+    test "hooks run once per turn and contexts are empty before they ran" do
+      service = AiAgentService.new(@task)
+      assert_equal [], service.pre_dispatch_contexts
+      calls = 0
+      outcome = Workflow::PreDispatchOutcome.allow
+      fake = Struct.new(:call).new(outcome)
+
+      Workflow::PreDispatchHooks.stub(:new, ->(**) { calls += 1; fake }) do
+        assert_same outcome, service.run_pre_dispatch_hooks!
+        assert_same outcome, service.run_pre_dispatch_hooks!
+      end
+      assert_equal 1, calls
+    end
+
+    test "a resumed or no longer running turn is not judged again" do
+      rule("block")
+      Workflow::PreDispatchHooks.stub(:new, ->(**) { flunk "hooks must not run" }) do
+        @task.update!(pending_tool_call: { "kind" => Screening::PENDING_KIND })
+        assert_nil AiAgentService.new(@task).run_pre_dispatch_hooks!
+
+        @task.update!(pending_tool_call: nil, status: "cancelled")
+        assert_nil AiAgentService.new(@task).run_pre_dispatch_hooks!
+      end
+    end
+
+    test "a blocked Claude Channel turn is never delivered" do
+      @agent.update_columns(llm_vendor: "anthropic", llm_model: "claude-code")
+      AgentSubscription.create!(agent_id: @agent.id, token: SecureRandom.hex(8))
+      @task.destroy!
+      rule("block", { "reason" => "Not here" })
+      assert @agent.reload.claude_channel_agent?
+      broadcasts = []
+
+      AgentChannel.stub(:broadcast_to_agent, ->(_id, payload) { broadcasts << payload }) do
+        AgentChannel.stub(:broadcast_to_topic, ->(*) { }) do
+          ClaudeChannelPresenceJob.stub(:perform_later, nil) do
+            AiAgentJob.perform_now(@agent.id, "comment_created", @context)
+          end
+        end
+      end
+
+      assert_empty broadcasts
+      task = Task.find_by!(agent: @agent)
+      assert task.failed?, task.status
+      assert_includes @creative.comments.where(user: @agent).last.content, "Not here"
+      assert_equal "block", task.task_actions.find_by!(action_type: "workflow_hook").payload["decision"]
+    end
+
+    private
+
+    def rule(type, handler = {})
+      created = create_workflow_rule(parent: @container, event: "pre_dispatch", handler: { "type" => type }.merge(handler))
+      created.update!(data: Workflow::HookAuthorization.stamp(created.data, @owner))
+      created
+    end
+
+    def run_turn(screener, expect: nil, service: AiAgentService.new(@task))
+      built = nil
+      client = Object.new
+      def client.chat(*) = yield("Answer")
+      def client.handed_off? = true
+      def client.last_handoff_failed? = false
+      with_screeners([ screener ].compact) do
+        AiClient.stub(:new, ->(**kwargs) { built = kwargs; client }) do
+          expect ? assert_raises(expect) { service.call } : service.call
+        end
+      end
+      built
+    end
+  end
+end

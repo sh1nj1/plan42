@@ -31,6 +31,14 @@ module Collavre
       end
       private_class_method :canonical
 
+      # Whether +rule+ still is what its creative holds now and is vouched for
+      # on +target_creative+: an edit, a voided stamp or a revoked admin since
+      # the rule was loaded stops it.
+      def self.current?(rule, target_creative)
+        creative = Creative.find_by(id: rule.creative_id)
+        Rule.from(creative) == rule && new(creative).permits?(target_creative)
+      end
+
       def initialize(rule_creative)
         @rule_creative = rule_creative
       end
