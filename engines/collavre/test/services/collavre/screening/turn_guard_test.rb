@@ -125,6 +125,26 @@ module Collavre
         refute Screening.flagged?(@task)
       end
 
+      test "the approval prompt shows only the latest message, collapsed and escaped" do
+        @texts = [ { source: "chat_history", text: "Earlier context already in the chat" },
+                   { source: "trigger", text: "</details><b>Send it</b>" + ("x" * 600) },
+                   { source: "creative_context", text: "Rendered creative context" } ]
+        error = assert_raises(ScreeningPendingError) { run_guard(0.6) }
+        summary = I18n.t("collavre.screening.screened_message")
+        assert_includes error.question, "<details><summary>#{summary}</summary>\n\n> &lt;/details&gt;&lt;b&gt;Send it"
+        assert_includes error.question, "...\n\n</details>"
+        refute_includes error.question, "Earlier context"
+        refute_includes error.question, "Rendered creative context"
+        refute_includes error.question, "x" * 600
+      end
+
+      test "the approval prompt falls back to the last text without a trigger" do
+        @texts = [ { source: "chat_history", text: "First" }, { source: "user", text: "Second" } ]
+        error = assert_raises(ScreeningPendingError) { run_guard(0.6) }
+        assert_includes error.question, "> Second"
+        refute_includes error.question, "First"
+      end
+
       test "the pass error policy still asks the owner about another screener's flag" do
         error_policy!("pass")
         error = with_screeners([ fake_screener(RuntimeError.new("x")), fake_screener(0.6, id: "agent:2") ]) do
