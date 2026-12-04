@@ -31,6 +31,14 @@ module Collavre
 
       private
 
+      # The LLM path: the turn's creative is known before its prompt is
+      # built, so the rules run first and a blocked turn builds nothing.
+      def start_llm_turn!
+        log_action("start", { message: "Starting agent execution" })
+        @creative = find_creative
+        run_pre_dispatch_hooks!
+      end
+
       # Pauses the turn for approval before it is handed over.
       def apply_pre_dispatch_ask!(_outcome); end
 

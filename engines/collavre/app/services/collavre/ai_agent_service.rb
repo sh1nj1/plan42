@@ -57,10 +57,7 @@ module Collavre
     end
 
     def execute_llm_conversation
-      log_action("start", { message: "Starting agent execution" })
-
-      @creative = find_creative
-      run_pre_dispatch_hooks!
+      start_llm_turn!
       messages_data = build_messages
       log_action("prompt_generated", messages_data.slice(:messages, :history_omitted, :history_truncated))
 
