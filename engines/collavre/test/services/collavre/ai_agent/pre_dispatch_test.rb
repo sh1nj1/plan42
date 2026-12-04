@@ -71,7 +71,7 @@ module Collavre
       assert_equal "Answer", @task.reload.reply_comment.content
     end
 
-    test "an ask is handed to the ask step and the turn continues" do
+    test "an ask is handed to the ask step" do
       rule("ask", { "reason" => "Check first" })
       service = AiAgentService.new(@task)
       asked = []
@@ -79,7 +79,6 @@ module Collavre
 
       assert run_turn(nil, service: service)
       assert_equal [ "ask" ], asked.map(&:decision)
-      assert_nil AiAgentService.new(@task).send(:apply_pre_dispatch_ask!, asked.first)
     end
 
     test "hooks run once per turn and contexts are empty before they ran" do

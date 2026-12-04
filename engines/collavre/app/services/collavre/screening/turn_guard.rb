@@ -13,8 +13,6 @@ module Collavre
     # The approver is always the agent's owner, never the creative owner: the
     # sender may own the creative and must not approve their own turn.
     class TurnGuard
-      EXCERPT_CHARS = 500
-
       def initialize(task:, agent:, creative:, context:, principal:, authors: [])
         @task, @agent, @creative = task, agent, creative
         @execution_generation = Orchestration::ExecutionFence.generation(task)
@@ -166,14 +164,11 @@ module Collavre
         "#{question}\n\n#{I18n.t('collavre.screening.also_flagged', locale: locale)}"
       end
 
-      # The earlier context is already visible in the chat, so the prompt
-      # shows only the newest message as it was screened, collapsed. Escaped
-      # so the untrusted text cannot close the block or inject markup.
+      # Only the newest message as it was screened (AiAgent::ApprovalExcerpt).
       def latest_message_excerpt(texts, locale)
         latest = texts.reverse.find { |entry| entry[:source].to_s == "trigger" } || texts.last
-        text = ERB::Util.html_escape(latest&.dig(:text).to_s.truncate(EXCERPT_CHARS))
-        summary = I18n.t("collavre.screening.screened_message", locale: locale)
-        "<details><summary>#{summary}</summary>\n\n#{text.gsub(/^/, '> ')}\n\n</details>"
+        AiAgent::ApprovalExcerpt.collapsed(latest&.dig(:text),
+                                           summary: I18n.t("collavre.screening.screened_message", locale: locale))
       end
 
       def block!(notice)

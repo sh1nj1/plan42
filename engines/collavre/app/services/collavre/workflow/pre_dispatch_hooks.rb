@@ -49,6 +49,11 @@ module Collavre
         }.compact
       end
 
+      # The trigger comment as the rules judged it. An approval of an ask is
+      # bound to its digest (AiAgent::PreDispatchApproval).
+      def trigger_content = context.dig("comment", "content").to_s
+      def content_digest = Digest::SHA256.hexdigest(trigger_content)
+
       private
 
       def evaluate(resolver)
@@ -102,7 +107,7 @@ module Collavre
         @task.task_actions.create!(
           action_type: ACTION_TYPE,
           payload: { rule_id: rule.creative_id, comment_id: context.dig("comment", "id"), event: EVENT,
-                     decision: result.decision, content_digest: Digest::SHA256.hexdigest(context.dig("comment", "content").to_s) },
+                     decision: result.decision, content_digest: content_digest },
           result: result.to_h.except("additional_context"),
           status: result.decision == "error" ? "failed" : "done"
         )

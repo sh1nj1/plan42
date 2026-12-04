@@ -8,20 +8,23 @@ module Collavre
     # it here, an ask pauses it, and context rules add text for the agent.
     # Screening still runs afterwards and no rule can skip it.
     module PreDispatch
-      # Memoized: the first call decides the turn. Skipped for a turn that is
-      # no longer running or that resumes from an approval (a pending tool
-      # call, approval gate or screening decision), so a decided turn is not
-      # judged again.
+      # Memoized: the first call decides the turn. A turn resuming from an
+      # owner's answer to an ask takes that answer first (PreDispatchApproval):
+      # a denial ends it, an approval of unchanged content lets it through
+      # without judging it again, and a stale one is judged again from
+      # scratch. Skipped for a turn that is no longer running or that resumes
+      # from another approval (a pending tool call, approval gate or
+      # screening decision), so a decided turn is not judged again.
       def run_pre_dispatch_hooks!
         return @pre_dispatch_outcome if @pre_dispatch_outcome
-        return if @task.status != "running" || @task.pending_tool_call.present?
+        return if @task.status != "running"
 
-        generation = Orchestration::ExecutionFence.generation(@task)
-        @pre_dispatch_outcome = Workflow::PreDispatchHooks.new(task: @task, agent: @agent, context: @context,
-                                                               creative: @creative).call
-        block_pre_dispatch!(@pre_dispatch_outcome, generation) if @pre_dispatch_outcome.block?
-        apply_pre_dispatch_ask!(@pre_dispatch_outcome) if @pre_dispatch_outcome.ask?
-        @pre_dispatch_outcome
+        @pre_dispatch_generation = Orchestration::ExecutionFence.generation(@task)
+        approved = pre_dispatch_approval.take! { pre_dispatch_hooks.content_digest }
+        return @pre_dispatch_outcome = approved if approved
+        return if @task.pending_tool_call.present?
+
+        judge_pre_dispatch!
       end
 
       # Context the matching rules add to this turn, in priority order.
@@ -39,8 +42,32 @@ module Collavre
         run_pre_dispatch_hooks!
       end
 
-      # Pauses the turn for approval before it is handed over.
-      def apply_pre_dispatch_ask!(_outcome); end
+      def judge_pre_dispatch!
+        @pre_dispatch_outcome = pre_dispatch_hooks.call
+        block_pre_dispatch!(@pre_dispatch_outcome, @pre_dispatch_generation) if @pre_dispatch_outcome.block?
+        apply_pre_dispatch_ask!(@pre_dispatch_outcome) if @pre_dispatch_outcome.ask?
+        @pre_dispatch_outcome
+      end
+
+      def pre_dispatch_hooks
+        @pre_dispatch_hooks ||= Workflow::PreDispatchHooks.new(task: @task, agent: @agent, context: @context,
+                                                               creative: @creative)
+      end
+
+      def pre_dispatch_approval
+        PreDispatchApproval.new(task: @task, agent: @agent, creative: @creative, principal: workspace_user,
+                                execution_generation: @pre_dispatch_generation)
+      end
+
+      # Pauses the turn for the agent owner's approval before it is handed
+      # over (and before screening). With no owner who can decide, the ask
+      # fails closed as a block.
+      def apply_pre_dispatch_ask!(outcome)
+        approval = pre_dispatch_approval
+        return block_pre_dispatch!(outcome, @pre_dispatch_generation) unless approval.approver
+
+        approval.request!(outcome, pre_dispatch_hooks)
+      end
 
       def block_pre_dispatch!(outcome, generation)
         reason = outcome.reasons.map { |entry| entry[:reason] }.join("\n")

@@ -3,6 +3,19 @@ ko:
     workflow:
       hooks:
         approval_required: "%{tool} 실행을 건너뜀: 사람 승인이 필요한 도구라서 규칙이 자동으로 실행할 수 없습니다."
+        pre_dispatch_approval_request: |-
+          워크플로 규칙이 이 메시지를 %{agent}에게 전달하기 전에 승인을 요청합니다.
+          승인하면 %{agent}에게 전달되고(프롬프트 인젝션 검사는 계속 적용됩니다), 거절하면 전달되지 않습니다.
+
+          발신자: %{sender}
+
+          사유:
+          %{reasons}
+
+          %{excerpt}
+        pre_dispatch_no_reason: "규칙에 사유가 없습니다."
+        pre_dispatch_message: "메시지 원문"
+        pre_dispatch_denied: "워크플로 규칙의 승인 요청을 에이전트 소유자가 거절하여 이 메시지를 %{agent}에게 전달하지 않았습니다."
         pre_dispatch_blocked: "워크플로 규칙이 차단하여 이 메시지를 %{agent}에게 전달하지 않았습니다."
         pre_dispatch_blocked_reason: "워크플로 규칙이 차단하여 이 메시지를 %{agent}에게 전달하지 않았습니다. 사유: %{reason}"
         unauthorized: "건너뜀: 현재 규칙 내용을 이 Creative의 관리자가 승인하지 않았습니다. 규칙과 이 Creative 모두의 관리자가 규칙을 다시 저장해야 합니다."
