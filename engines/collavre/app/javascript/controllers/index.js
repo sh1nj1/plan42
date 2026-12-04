@@ -169,6 +169,14 @@ function registerAgentSettingsControllers(application) {
   application.register("tool-category", ToolCategoryController)
 }
 
+// Sharing UI: the share modal, its invite/user search, and copy-link buttons.
+function registerShareControllers(application) {
+  application.register("share-modal", ShareModalController)
+  application.register("share-invite", ShareInviteController)
+  application.register("share-user-search", ShareUserSearchController)
+  application.register("copy-link", CopyLinkController)
+}
+
 // Registration function for use with a Stimulus application
 export function registerControllers(application) {
   application.register("creative-move", CreativeMoveController)
@@ -190,7 +198,6 @@ export function registerControllers(application) {
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)
   application.register("click-target", ClickTargetController)
-  application.register("copy-link", CopyLinkController)
   application.register("tabs", TabsController)
   application.register("link-creative", LinkCreativeController)
   application.register("inline-creative-picker", InlineCreativePickerController)
@@ -202,11 +209,9 @@ export function registerControllers(application) {
   application.register("comment-agent-model", CommentAgentModelController)
   application.register("comment-user-menu", CommentUserMenuController)
   application.register("reaction-picker", ReactionPickerController)
-  application.register("share-invite", ShareInviteController)
-  application.register("share-user-search", ShareUserSearchController)
   application.register("comment-version", CommentVersionController)
   application.register("org-chart", OrgChartController)
-  application.register("share-modal", ShareModalController)
+  registerShareControllers(application)
   registerImageLightboxControllers(application)
   application.register("search-popup", SearchPopupController)
   application.register("comment-badge", CommentBadgeController)

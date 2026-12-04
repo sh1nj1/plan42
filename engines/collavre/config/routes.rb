@@ -61,13 +61,9 @@ Collavre::Engine.routes.draw do
   resources :devices, only: [ :create ]
 
   resources :user_themes, only: [ :index, :create, :destroy ] do
-    member do
-      post :apply
-    end
-    collection do
-      get "import/:token", action: :preview_import, as: :import
-      post "import/:token", action: :import
-    end
+    post :apply, on: :member
+    get "import/:token", action: :preview_import, as: :import, on: :collection
+    post "import/:token", action: :import, on: :collection
   end
 
   resources :llm_models, only: [ :destroy ]
