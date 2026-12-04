@@ -10,7 +10,10 @@ const LABELS = {
   auto: 'Auto', agent_unavailable: 'Unavailable agent', loading: 'Loading', load_failed: 'Load failed',
   saving: 'Saving', saved: 'Saved', save_failed: 'Save failed', read_only: 'Read only',
   template_topic_name: 'Automation', invalid_json: 'Invalid JSON',
-  events: { comment_created: 'Comment created', child_added: 'Child item added', post_response: 'After an agent replies', pre_dispatch: 'Before an agent turn' },
+  events: {
+    comment_created: 'Comment created', child_added: 'Child item added', post_response: 'After an agent replies',
+    pre_dispatch: 'Before an agent receives a message'
+  },
   source_labels: { cron: 'Schedule' }
 }
 
@@ -24,11 +27,13 @@ function panelHtml(labels = LABELS) {
     <fieldset data-role="controls">
       <select data-field="on"></select>
       <div data-role="who-row"><div data-role="agents"></div></div>
+      <p data-role="pre-dispatch-row"></p>
+      <label data-role="pre-dispatch-row"><select data-field="handler.action"><option value="block"></option><option value="ask"></option><option value="context"></option></select></label>
+      <label data-role="reason-row"><input type="text" data-field="handler.reason"></label>
+      <label data-role="content-row"><textarea data-field="handler.content"></textarea></label>
       <label data-role="tool-row"><input type="text" data-field="handler.name"></label>
       <label data-role="tool-row"><textarea data-field="handler.arguments"></textarea></label>
-      <label data-role="context-row"><textarea data-field="handler.content"></textarea></label>
-      <label data-role="directive-row"><input type="text" data-field="handler.reason"></label>
-      <select data-field="handler.type"><option value="agent"></option><option value="human"></option><option value="none"></option><option value="tool"></option><option value="block"></option><option value="ask"></option><option value="context"></option></select>
+      <label data-role="handler-row"><select data-field="handler.type"><option value="agent"></option><option value="human"></option><option value="none"></option><option value="tool"></option><option value="block"></option><option value="ask"></option><option value="context"></option></select></label>
       <label data-role="scope-row"><select data-field="when.scope"><option value="direct"></option><option value="subtree"></option></select></label>
       <div data-role="sources"></div>
       <label data-role="comment-condition"><select data-field="when.author_agent"><option value="any"></option><option value="yes"></option><option value="no"></option></select></label>
@@ -51,7 +56,7 @@ const EVENTS = [
   { name: 'comment_created', sources: ['comment_callback', 'cron'] },
   { name: 'child_added', sources: ['child_added'] },
   { name: 'post_response', sources: ['agent_reply'], hook: true },
-  { name: 'pre_dispatch', sources: ['agent_turn'], hook: true }
+  { name: 'pre_dispatch', sources: ['comment_callback'], hook: true }
 ]
 const AGENTS = [{ id: 1, name: 'Claude' }, { id: 2, name: 'Codex' }]
 
@@ -113,7 +118,7 @@ test('shows only for saved rules and loads their settings once', async () => {
   expect($('[data-role="templates"]').hidden).toBe(true)
   expect($('[data-role="controls"]').hidden).toBe(false)
   expect(field('on').value).toBe('child_added')
-  expect([...field('on').options].map(option => option.textContent)).toEqual(['Comment created', 'Child item added', 'After an agent replies', 'Before an agent turn'])
+  expect([...field('on').options].map(option => option.textContent)).toEqual(['Comment created', 'Child item added', 'After an agent replies', 'Before an agent receives a message'])
   const agents = [...document.querySelectorAll('[data-agent]')]
   expect(agents.map(box => [box.parentElement.textContent, box.checked]))
     .toEqual([['Auto', false], ['Claude', false], ['Codex', true], ['Unavailable agent (7)', true]])
@@ -504,40 +509,83 @@ test('a routed rule hides the hook-only fields and clears stale hook values', as
   expect(field('when.judge').value).toBe('')
 })
 
-test('a pre_dispatch context rule shows the directive fields and saves edits', async () => {
-  await openRule(record({ rule: { on: 'pre_dispatch', handler: { type: 'context', content: 'Be brief', reason: 'style' } } }))
-  expect(field('handler.content').value).toBe('Be brief')
-  expect(field('handler.reason').value).toBe('style')
-  expect($('[data-role="context-row"]').hidden).toBe(false)
-  expect($('[data-role="directive-row"]').hidden).toBe(false)
-  expect($('[data-role="tool-row"]').hidden).toBe(true)
-  expect($('[data-role="routing-option"]').hidden).toBe(true)
-
-  csrfFetch.mockResolvedValue(respond(record()))
-  change(field('handler.content'), 'Reply in {{ creative.description }}')
-  await flush()
-  expect(lastBody().handler).toEqual({ type: 'context', content: 'Reply in {{ creative.description }}', reason: 'style' })
-
-  change(field('handler.type'), 'block')
-  await flush()
-  expect(lastBody().handler).toEqual({ type: 'block', reason: 'style' })
-  expect($('[data-role="context-row"]').hidden).toBe(true)
-  expect($('[data-role="directive-row"]').hidden).toBe(false)
-})
-
-test('choosing pre_dispatch starts a block rule', async () => {
-  await openRule()
-  expect($('[data-role="directive-row"]').hidden).toBe(true)
-  expect(field('handler.reason').value).toBe('')
-  csrfFetch.mockResolvedValue(respond(record()))
-  change(field('on'), 'pre_dispatch')
-  await flush()
-  expect(lastBody()).toEqual({ on: 'pre_dispatch', handler: { type: 'block' } })
-})
-
 test('non-syntax errors while applying a field are not swallowed', async () => {
   await openRule()
   const input = field('topic_name')
   Object.defineProperty(input, 'value', { get() { throw new TypeError('broken control') } })
   expect(() => panel.change(input)).toThrow(TypeError)
+})
+
+const offeredHandlers = () => [...field('handler.type').options].filter(option => !option.hidden).map(option => option.value)
+const hidden = role => [...document.querySelectorAll(`[data-role="${role}"]`)].map(row => row.hidden)
+
+test('a pre_dispatch rule offers block, ask and context with their fields and hides routing options', async () => {
+  await openRule(record({
+    rule: { on: 'pre_dispatch', handler: { type: 'block', reason: 'No secrets' }, when: { body_pattern: 'sk-\\w+', scope: 'direct' } }
+  }))
+  expect(field('on').value).toBe('pre_dispatch')
+  expect(field('handler.action').value).toBe('block')
+  expect(field('handler.reason').value).toBe('No secrets')
+  expect(field('handler.content').value).toBe('')
+  expect(field('when.body_pattern').value).toBe('sk-\\w+')
+  expect(field('when.scope').value).toBe('direct')
+  expect(hidden('pre-dispatch-row')).toEqual([false, false])
+  expect(hidden('reason-row')).toEqual([false])
+  expect(hidden('content-row')).toEqual([true])
+  expect(hidden('scope-row')).toEqual([false])
+  expect(hidden('comment-condition')).toEqual([false, false, false])
+  expect(hidden('hook-only')).toEqual([false])
+  expect(hidden('who-row')).toEqual([true])
+  expect(hidden('tool-row')).toEqual([true, true])
+  expect(hidden('handler-row')).toEqual([true])
+  expect(hidden('routing-option')).toEqual([true])
+  expect(offeredHandlers()).toEqual(['block', 'ask', 'context'])
+
+  csrfFetch.mockResolvedValue(respond(record()))
+  change(field('handler.action'), 'context')
+  await flush()
+  expect(lastBody().handler).toEqual({ type: 'context', content: '' })
+  expect(hidden('reason-row')).toEqual([true])
+  expect(hidden('content-row')).toEqual([false])
+
+  change(field('handler.content'), 'Follow the topic rules.')
+  await flush()
+  expect(lastBody()).toEqual({
+    on: 'pre_dispatch', handler: { type: 'context', content: 'Follow the topic rules.' },
+    when: { body_pattern: 'sk-\\w+', scope: 'direct' }
+  })
+
+  change(field('handler.action'), 'ask')
+  change(field('handler.reason'), 'Check first')
+  await flush()
+  await flush()
+  expect(lastBody().handler).toEqual({ type: 'ask', reason: 'Check first' })
+})
+
+test('choosing pre_dispatch switches to context and server validation errors show inline', async () => {
+  await openRule()
+  expect(offeredHandlers()).toEqual(['agent', 'human', 'none'])
+  expect(hidden('pre-dispatch-row')).toEqual([true, true])
+  expect(hidden('reason-row')).toEqual([true])
+  expect(hidden('content-row')).toEqual([true])
+  expect(field('handler.action').value).toBe('')
+
+  csrfFetch.mockResolvedValueOnce(respond({ errors: ['Content is required'] }, { ok: false, status: 422 }))
+  change(field('on'), 'pre_dispatch')
+  await flush()
+  expect(lastBody()).toEqual({ on: 'pre_dispatch', handler: { type: 'context', content: '' } })
+  expect(field('handler.action').value).toBe('context')
+  expect(text('errors')).toBe('Content is required')
+
+  csrfFetch.mockResolvedValueOnce(respond(record()))
+  change(field('on'), 'post_response')
+  await flush()
+  expect(lastBody().handler).toEqual({ type: 'tool', name: '', arguments: {} })
+  expect(offeredHandlers()).toEqual(['tool'])
+})
+
+test('a stored handler type the event does not allow stays visible', async () => {
+  await openRule(record({ rule: { on: 'comment_created', handler: { type: 'tool', name: 'x', arguments: {} } } }))
+  expect(field('handler.type').value).toBe('tool')
+  expect(offeredHandlers()).toEqual(['agent', 'human', 'none', 'tool'])
 })
