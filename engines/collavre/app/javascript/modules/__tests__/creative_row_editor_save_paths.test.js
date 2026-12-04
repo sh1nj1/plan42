@@ -306,7 +306,7 @@ test.each(['inline-add', 'inline-level-down'])('%s flushes type and body before 
 })
 
 
-test('combined body and type acknowledgment clears pending status', async () => {
+test('type selection saves the pending body immediately and cancels its debounce', async () => {
   jest.useFakeTimers()
   const { tree } = appendMarkdownRow('42', 'before', 'rich')
   openRow(tree)
@@ -314,10 +314,23 @@ test('combined body and type acknowledgment clears pending status', async () => 
   status.dataset.labelSaved = 'Saved'
   status.dataset.labelPending = 'Pending'
   editorOptions.onChange({ html: '<p>edited</p>', markdown: 'edited' })
+  save.mockImplementation((_path, _method, form) => {
+    const data = new FormData(form)
+    expect(data.get('creative[creative_type]')).toBe('workflow')
+    expect(data.get('creative[markdown_source]')).toBe('edited')
+    return response({ id: 42, creative_type: 'workflow' })
+  })
+  await jest.advanceTimersByTimeAsync(4999)
+  expect(save).not.toHaveBeenCalled()
+
   selectType('Workflow')
-  save.mockImplementation(() => response({ id: 42, creative_type: 'workflow' }))
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(1)
   expect(status.textContent).toBe('Saved')
+
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(enqueue).not.toHaveBeenCalled()
 })
 
 
@@ -344,7 +357,7 @@ async function openEmptyRow() {
   save.mockClear()
 }
 
-test('canceling a type on a new empty row before debounce creates no creative', async () => {
+test('canceling a type on a new empty row before submission creates no creative', async () => {
   jest.useFakeTimers()
   await openEmptyRow()
   selectType('Workflow')
@@ -385,10 +398,10 @@ test('cancel during an in-flight type save persists the restored type after ackn
     return response({ id: 42, creative_type: '' })
   })
   selectType('Workflow')
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
   document.querySelector('[data-creative-type-editor] button').click()
   settle({ ok: true, text: async () => JSON.stringify({ id: 42, creative_type: 'workflow' }) })
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
   expect(submitted).toEqual(['workflow', ''])
   expect(document.getElementById('type').value).toBe('General')
 })
@@ -407,7 +420,7 @@ test('cancel during a failed in-flight save keeps the body and restored type for
   await jest.advanceTimersByTimeAsync(5000)
   document.querySelector('[data-creative-type-editor] button').click()
   settle({ ok: false, clone: () => ({ json: async () => ({ errors: ['Denied'] }) }) })
-  await flushPromises()
+  await jest.advanceTimersByTimeAsync(0)
   expect(document.getElementById('type').value).toBe('General')
   expect(textarea.value).toBe('Retain this body')
   let submitted

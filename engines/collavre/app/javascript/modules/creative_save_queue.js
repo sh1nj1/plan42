@@ -30,6 +30,7 @@ export class CreativeSaveQueue {
     this._clearTimer = clearTimer || ((id) => clearTimeout(id));
     this._timer = null;
     this._saving = false;
+    this._immediate = null;
     this._promise = Promise.resolve();
   }
 
@@ -41,6 +42,25 @@ export class CreativeSaveQueue {
   /** The most recent (possibly in-flight) save promise. */
   get promise() {
     return this._promise;
+  }
+
+  /** Includes immediate saves still preparing their request. */
+  get inFlight() {
+    return this._immediate || (this._saving ? this._promise : null);
+  }
+
+  runImmediately(flush, onError) {
+    this.cancelTimer();
+    const save = Promise.resolve(this.inFlight).then(result => {
+      if (!isFailedSaveResult(result)) return flush();
+      return result;
+    });
+    this._immediate = save;
+    const clear = () => { if (this._immediate === save) this._immediate = null; };
+    save.then(clear, () => {
+      clear();
+      onError();
+    });
   }
 
   /**
@@ -92,4 +112,14 @@ export class CreativeSaveQueue {
     });
     return this._promise;
   }
+}
+
+// The save request resolves with the raw Response (see creativesApi.save),
+// so an HTTP error arrives on the *fulfilled* path with `ok === false` — it
+// is just as much a failure as a rejection. Everything else that reaches
+// here is a success: performSave returns null for empty content and
+// finalizeHide substitutes Promise.resolve() when no save was needed, both
+// of which settle as undefined.
+export function isFailedSaveResult(result) {
+  return !!result && typeof result === 'object' && result.ok === false;
 }
