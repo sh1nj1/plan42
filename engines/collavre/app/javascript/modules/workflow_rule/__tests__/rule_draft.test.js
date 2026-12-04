@@ -1,5 +1,6 @@
 import {
-  copyRule, ruleArray, templateRule, setPath, toggleAgent, setHandlerType, setEvent, applyField, setSources
+  copyRule, ruleArray, templateRule, setPath, toggleAgent, setHandlerType, setEvent, applyField, setSources,
+  HOOK_EVENTS, PR_URL_PATTERN
 } from '../rule_draft'
 
 test('copyRule deep-copies objects and treats anything else as empty', () => {
@@ -119,4 +120,61 @@ test('setSources stores checked sources and removes an empty list', () => {
   expect(rule.when).toEqual({ source: ['cron'] })
   setSources(rule, [])
   expect(rule).toEqual({})
+})
+
+test('the PR monitor template is a post_response tool hook on GitHub PR links', () => {
+  expect(templateRule('pr_monitor')).toEqual({
+    on: 'post_response',
+    handler: { type: 'tool', name: 'pr_monitor', arguments: { topic_id: '{{ topic.id }}', pr_url: '{{ match }}' } },
+    when: { body_pattern: PR_URL_PATTERN }
+  })
+  const pattern = new RegExp(PR_URL_PATTERN)
+  expect(pattern.test('see https://github.com/acme/app.v2/pull/12')).toBe(true)
+  expect(pattern.test('https://github.com/acme/app/issues/12')).toBe(false)
+})
+
+test('a tool handler keeps its name and arguments and defaults malformed ones', () => {
+  const rule = { handler: { type: 'agent', agent_ids: [1], name: 'pr_monitor', arguments: { a: 1 } } }
+  expect(setHandlerType(rule, 'tool').handler).toEqual({ type: 'tool', name: 'pr_monitor', arguments: { a: 1 } })
+  expect(setHandlerType({ handler: { name: 3, arguments: [] } }, 'tool').handler).toEqual({ type: 'tool', name: '', arguments: {} })
+  expect(setHandlerType({}, 'tool').handler).toEqual({ type: 'tool', name: '', arguments: {} })
+})
+
+test('moving to a hook event drops routing options and switches to a tool; leaving restores Auto', () => {
+  const rule = {
+    on: 'comment_created', handler: { type: 'agent', agent_ids: [1] }, when: { scope: 'direct', body_contains: ['x'] },
+    emits: 'comment_created', topic_name: 'QA', topic_seed: 'branch_main', run: { mode: 'once' }
+  }
+  setEvent(rule, 'post_response')
+  expect(rule).toEqual({
+    on: 'post_response', handler: { type: 'tool', name: '', arguments: {} }, when: { body_contains: ['x'] }
+  })
+  expect(HOOK_EVENTS).toEqual(['post_response'])
+
+  rule.when.judge = { questions: {} }
+  setEvent(rule, 'comment_created')
+  expect(rule).toEqual({ on: 'comment_created', handler: { type: 'agent', agent_ids: [] }, when: { body_contains: ['x'] } })
+
+  setEvent(rule, 'child_added')
+  expect(rule.handler).toEqual({ type: 'agent', agent_ids: [] })
+})
+
+test('applyField reads hook fields and rejects JSON that is not an object', () => {
+  const rule = { on: 'post_response', handler: { type: 'tool', name: '', arguments: {} } }
+  applyField(rule, 'handler.name', ' pr_monitor ')
+  applyField(rule, 'handler.arguments', '{"pr_url": "{{ match }}"}')
+  applyField(rule, 'when.body_pattern', 'pull/\\d+')
+  applyField(rule, 'when.judge', '{"questions": {}, "pass_if": {}}')
+  expect(rule).toEqual({
+    on: 'post_response',
+    handler: { type: 'tool', name: 'pr_monitor', arguments: { pr_url: '{{ match }}' } },
+    when: { body_pattern: 'pull/\\d+', judge: { questions: {}, pass_if: {} } }
+  })
+
+  applyField(rule, 'handler.arguments', ' ')
+  applyField(rule, 'when.body_pattern', '')
+  applyField(rule, 'when.judge', '')
+  expect(rule).toEqual({ on: 'post_response', handler: { type: 'tool', name: 'pr_monitor', arguments: {} } })
+  expect(() => applyField(rule, 'handler.arguments', '{bad')).toThrow(SyntaxError)
+  expect(() => applyField(rule, 'when.judge', '[1]')).toThrow(SyntaxError)
 })

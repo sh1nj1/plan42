@@ -1,6 +1,8 @@
 ko:
   collavre:
     workflow:
+      hooks:
+        approval_required: "%{tool} 실행을 건너뜀: 사람 승인이 필요한 도구라서 규칙이 자동으로 실행할 수 없습니다."
       runtime:
         title: "처리가 필요합니다"
         action_needed: "워크플로에서 확인이 필요합니다. 대화를 열어 주세요."

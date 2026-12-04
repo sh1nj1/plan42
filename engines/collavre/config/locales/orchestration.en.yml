@@ -39,6 +39,10 @@ en:
           topic_name_too_long: "Execution topic name must be %{count} characters or fewer."
           until_done_emits: "A rule that runs until done cannot emit a next step; remove emits or use run once."
           invalid_structure: "This workflow rule has malformed data."
+          missing_tool: "Enter the name of the tool to run (lowercase letters, digits and underscores)."
+          hook_handler_mismatch: "\"After an agent replies\" rules run a tool, and only those rules can run a tool."
+          hook_routing_options: "A rule that runs after an agent replies cannot set emits, an execution topic or repeats."
+          judge_requires_hook: "A judge condition is only available on \"After an agent replies\" rules."
   admin:
     orchestration:
       title: "AI Agent Orchestration"

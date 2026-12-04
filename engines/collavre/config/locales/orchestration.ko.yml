@@ -39,6 +39,10 @@ ko:
           topic_name_too_long: "실행 토픽 이름은 %{count}자 이하여야 합니다."
           until_done_emits: "완료될 때까지 실행하는 규칙은 다음 단계를 방출할 수 없습니다. emits를 제거하거나 한 번 실행으로 바꾸세요."
           invalid_structure: "이 워크플로 규칙의 데이터 형식이 잘못되었습니다."
+          missing_tool: "실행할 도구 이름을 입력하세요 (영문 소문자, 숫자, 밑줄)."
+          hook_handler_mismatch: "\"에이전트 응답 후\" 규칙은 도구를 실행하며, 도구 실행은 이 규칙에서만 쓸 수 있습니다."
+          hook_routing_options: "에이전트 응답 후 실행하는 규칙에는 emits, 실행 토픽, 반복을 설정할 수 없습니다."
+          judge_requires_hook: "판정 조건은 \"에이전트 응답 후\" 규칙에서만 쓸 수 있습니다."
   admin:
     orchestration:
       title: "AI 에이전트 오케스트레이션"

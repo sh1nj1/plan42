@@ -33,6 +33,26 @@ module Collavre
         assert_equal %i[lock claim link finalize unlock], events
       end
 
+      test "hands the persisted reply to the post_response hooks" do
+        user = users(:one)
+        creative = Creative.create!(description: "Replies", user: user)
+        topic = creative.topics.create!(name: "Delegated", user: user)
+        task = Task.create!(name: "Reply", creative: creative, topic_id: topic.id, agent: user, status: "delegated")
+        claim_service = Object.new
+        claim_service.define_singleton_method(:link_reply) { |**| nil }
+        claim_service.define_singleton_method(:finalize) { |**| nil }
+        hooked = []
+
+        result = Workflow::PostResponseHooks.stub(:enqueue, ->(comment, task:) { hooked << [ comment, task ] }) do
+          TaskReplyService.new(
+            topic: topic, current_user: user, text: "https://github.com/acme/app/pull/1", requested_task_id: task.id,
+            agent_resolver: ->(*) { user }, task_claimer: ->(*) { task }, claim_service: claim_service
+          ).call
+        end
+
+        assert_equal [ [ result.comment, task ] ], hooked
+      end
+
       test "active claimed reply blocks a topic move until finalize" do
         user = users(:one)
         source = Creative.create!(description: "Replies", user: user)

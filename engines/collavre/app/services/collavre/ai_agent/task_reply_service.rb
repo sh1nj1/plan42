@@ -73,6 +73,7 @@ module Collavre
         claim_service.link_reply(task: task, comment: comment) if task
         claim_service.finalize(agent: agent, task: task, comment: comment) if task
         handed_off = task ? ClaudeApprovalHandoff.finish!(task, @pending_approval_ids) : []
+        Workflow::PostResponseHooks.enqueue(comment, task: task)
         Result.new(status: :created, body: { comment_id: comment.id, pending_approval_ids: handed_off },
                    comment: comment, agent: agent, task: task)
       end

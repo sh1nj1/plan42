@@ -1,6 +1,8 @@
 en:
   collavre:
     workflow:
+      hooks:
+        approval_required: "Skipped %{tool}: it requires human approval, so a rule cannot run it unattended."
       runtime:
         title: "Action needed"
         action_needed: "A workflow needs your attention. Open the conversation."

@@ -51,6 +51,32 @@ module Collavre
         assert_equal "Final answer", result.content
       end
 
+      test "hands a final reply to the post_response hooks, but not a review fold or an empty reply" do
+        hooked = []
+        recorder = ->(comment, task:) { hooked << [ comment&.id, task ] }
+        original = @creative.comments.create!(content: "Request", user: @user, topic: @topic)
+        placeholder = @creative.comments.create!(
+          content: Comment::STREAMING_PLACEHOLDER_CONTENT, user: @agent, topic: @topic, task: @task
+        )
+        quoted = @creative.comments.create!(content: "agent draft", user: @agent, topic: @topic)
+        review = @creative.comments.create!(content: "please revise", user: @user, topic: @topic, quoted_comment: quoted)
+        review_reply = @creative.comments.create!(
+          content: Comment::STREAMING_PLACEHOLDER_CONTENT, user: @agent, topic: @topic, task: @task
+        )
+
+        Workflow::PostResponseHooks.stub(:enqueue, recorder) do
+          created = finalize_without_placeholder(original)
+          updated = ResponseFinalizer.new(task: @task, agent: @agent, original_comment: original,
+                                          reply_comment: placeholder, response_content: "Done").finalize
+          ResponseFinalizer.new(task: @task, agent: @agent, original_comment: review,
+                                reply_comment: review_reply, response_content: "revised").finalize
+          ResponseFinalizer.new(task: @task, agent: @agent, original_comment: original,
+                                reply_comment: nil, response_content: "").finalize
+
+          assert_equal [ [ created.id, @task ], [ updated.id, @task ] ], hooked
+        end
+      end
+
       def finalize_without_placeholder(original)
         ResponseFinalizer.new(task: @task, agent: @agent, original_comment: original,
                               reply_comment: nil, response_content: "Final answer").finalize

@@ -1,5 +1,5 @@
 // Renders a workflow rule payload into the server-rendered panel controls.
-import { ruleArray } from './rule_draft'
+import { ruleArray, HOOK_EVENTS } from './rule_draft'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const labelFor = (labels, key) => (typeof labels?.[key] === 'string' ? labels[key] : String(key))
@@ -80,6 +80,10 @@ function fillFields(root, rule) {
   field('when.author_agent').value = authorValue(when.author_agent)
   field('when.body_contains').value = ruleArray(when.body_contains).join('\n')
   field('when.liquid').value = typeof when.liquid === 'string' ? when.liquid : ''
+  field('when.body_pattern').value = typeof when.body_pattern === 'string' ? when.body_pattern : ''
+  field('when.judge').value = isObject(when.judge) ? JSON.stringify(when.judge, null, 2) : ''
+  field('handler.name').value = typeof rule.handler?.name === 'string' ? rule.handler.name : ''
+  field('handler.arguments').value = isObject(rule.handler?.arguments) ? JSON.stringify(rule.handler.arguments, null, 2) : ''
   field('topic_name').value = typeof rule.topic_name === 'string' ? rule.topic_name : ''
   field('topic_seed').checked = rule.topic_seed === 'branch_main'
   field('run.until_done').checked = run.mode === 'until_done'
@@ -88,6 +92,11 @@ function fillFields(root, rule) {
   root.querySelector('[data-role="scope-row"]').hidden = rule.on !== 'child_added'
   root.querySelectorAll('[data-role="comment-condition"]').forEach(row => { row.hidden = rule.on === 'child_added' })
   root.querySelector('[data-role="who-row"]').hidden = (handlerType || 'agent') !== 'agent'
+  const hook = HOOK_EVENTS.includes(rule.on)
+  const toggle = (role, hidden) => root.querySelectorAll(`[data-role="${role}"]`).forEach(row => { row.hidden = hidden })
+  toggle('tool-row', handlerType !== 'tool')
+  toggle('hook-only', !hook)
+  toggle('routing-option', hook)
 }
 
 export function renderRule(root, rule, record, labels) {

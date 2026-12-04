@@ -3,7 +3,12 @@
 module Collavre
   module Workflow
     class Conditions
-      KEYS = %w[source author_agent body_contains liquid scope].freeze
+      # judge stays last: all? stops at the first miss, so the model is only
+      # asked once every cheaper condition has passed.
+      KEYS = %w[source author_agent body_contains body_pattern liquid scope judge].freeze
+      PATTERN_TIMEOUT = 0.1
+      MAX_PATTERN_LENGTH = 500
+      MAX_MATCHES = 5
 
       def self.match?(conditions, context, rule_id: nil)
         new(conditions, context, rule_id: rule_id).match?
@@ -16,6 +21,40 @@ module Collavre
         true
       rescue Liquid::SyntaxError
         false
+      end
+
+      # A tool argument is a Liquid template (`{{ match }}`), not a condition.
+      def self.valid_liquid_template?(template)
+        Liquid::Template.parse(template, error_mode: :strict)
+        true
+      rescue Liquid::SyntaxError
+        false
+      end
+
+      def self.valid_pattern?(pattern)
+        return false unless pattern.is_a?(String) && pattern.present? && pattern.length <= MAX_PATTERN_LENGTH
+
+        compile_pattern(pattern)
+        true
+      rescue RegexpError
+        false
+      end
+
+      # Case-insensitive, with a match timeout so a rule author cannot stall
+      # the worker with a catastrophic pattern.
+      def self.compile_pattern(pattern)
+        Regexp.new(pattern, Regexp::IGNORECASE, timeout: PATTERN_TIMEOUT)
+      end
+
+      # Distinct matches of +pattern+ in the comment, in order, at most
+      # MAX_MATCHES. Each is the whole match.
+      def self.pattern_matches(pattern, context)
+        content = context.dig("comment", "content")
+        return [] if content.blank?
+
+        content.to_enum(:scan, compile_pattern(pattern)).map { Regexp.last_match[0] }.uniq.first(MAX_MATCHES)
+      rescue RegexpError, Regexp::TimeoutError
+        []
       end
 
       def self.parse_liquid(expression, error_mode: :lax)
@@ -62,6 +101,14 @@ module Collavre
 
         body = content.downcase
         Array(fragments).any? { |fragment| body.include?(fragment.to_s.downcase) }
+      end
+
+      def body_pattern_matches?(pattern)
+        self.class.pattern_matches(pattern, @context).any?
+      end
+
+      def judge_matches?(config)
+        Judge.new(config, @context, rule_id: @rule_id).pass?
       end
 
       def liquid_matches?(expression)
