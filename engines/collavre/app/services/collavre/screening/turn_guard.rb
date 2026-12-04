@@ -13,8 +13,6 @@ module Collavre
     # The approver is always the agent's owner, never the creative owner: the
     # sender may own the creative and must not approve their own turn.
     class TurnGuard
-      EXCERPT_CHARS = 500
-
       def initialize(task:, agent:, creative:, context:, principal:, authors: [])
         @task, @agent, @creative = task, agent, creative
         @execution_generation = Orchestration::ExecutionFence.generation(task)
@@ -166,39 +164,18 @@ module Collavre
         "#{question}\n\n#{I18n.t('collavre.screening.also_flagged', locale: locale)}"
       end
 
-      # The earlier context is already visible in the chat, so the prompt
-      # shows only the newest message as it was screened, collapsed. Escaped
-      # so the untrusted text cannot close the block or inject markup.
+      # Only the newest message as it was screened (AiAgent::ApprovalExcerpt).
       def latest_message_excerpt(texts, locale)
         latest = texts.reverse.find { |entry| entry[:source].to_s == "trigger" } || texts.last
-        text = ERB::Util.html_escape(latest&.dig(:text).to_s.truncate(EXCERPT_CHARS))
-        summary = I18n.t("collavre.screening.screened_message", locale: locale)
-        "<details><summary>#{summary}</summary>\n\n#{text.gsub(/^/, '> ')}\n\n</details>"
+        AiAgent::ApprovalExcerpt.collapsed(latest&.dig(:text),
+                                           summary: I18n.t("collavre.screening.screened_message", locale: locale))
       end
 
       def block!(notice)
-        @task.with_lock do
-          raise CancelledError if Orchestration::ExecutionFence.superseded?(@task, @execution_generation)
-          raise CancelledError unless @task.status.in?(%w[running delegated])
-
-          @task.update!(status: "failed")
+        AiAgent::TurnBlock.new(task: @task, agent: @agent, creative: @creative, principal: @principal,
+                               execution_generation: @execution_generation).block! do |locale|
+          I18n.t("collavre.screening.#{notice}", locale: locale, agent: @agent.display_name)
         end
-        post_notice(notice)
-        raise CancelledError
-      end
-
-      # Best effort: the turn is already failed, and a missing notice must not
-      # turn a clean block into an unexplained job failure.
-      def post_notice(notice)
-        return unless @creative && @task.topic_id
-
-        locale = @principal&.locale.presence || I18n.default_locale
-        @creative.comments.create!(
-          topic_id: @task.topic_id, user: @agent, skip_default_user: true, skip_dispatch: true,
-          content: I18n.t("collavre.screening.#{notice}", locale: locale, agent: @agent.display_name)
-        )
-      rescue StandardError => e
-        Rails.logger.error("[Screening] notice for task #{@task.id} failed: #{e.class}")
       end
     end
   end

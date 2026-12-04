@@ -3,6 +3,21 @@ en:
     workflow:
       hooks:
         approval_required: "Skipped %{tool}: it requires human approval, so a rule cannot run it unattended."
+        pre_dispatch_approval_request: |-
+          A workflow rule asks you to approve this message before it is delivered to %{agent}.
+          Approve to deliver it to %{agent} (prompt-injection screening still applies), or deny to drop it.
+
+          From: %{sender}
+
+          Reason:
+          %{reasons}
+
+          %{excerpt}
+        pre_dispatch_no_reason: "The rule gave no reason."
+        pre_dispatch_message: "Message"
+        pre_dispatch_denied: "This message was not delivered to %{agent}: the agent owner declined it after a workflow rule asked for approval."
+        pre_dispatch_blocked: "This message was not delivered to %{agent}: a workflow rule blocked it."
+        pre_dispatch_blocked_reason: "This message was not delivered to %{agent}: a workflow rule blocked it. Reason: %{reason}"
         unauthorized: "Skipped: no admin of this creative has approved the rule as it is now. An admin of both the rule and this creative must save it again."
       runtime:
         title: "Action needed"

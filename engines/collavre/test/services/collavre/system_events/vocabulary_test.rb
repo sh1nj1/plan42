@@ -34,6 +34,16 @@ module Collavre
         assert_not Vocabulary.hook?("deploy_requested")
       end
 
+      test "pre_dispatch is a hook event about an agent turn" do
+        definition = Vocabulary.fetch(:pre_dispatch)
+
+        assert_equal %w[comment creative], definition.required_keys
+        assert_equal %w[agent_turn], definition.sources
+        assert Vocabulary.hook?("pre_dispatch")
+        assert Vocabulary.rule_only?("pre_dispatch")
+        assert_raises(ArgumentError) { Dispatcher.dispatch("pre_dispatch", {}) }
+      end
+
       test "the dispatcher refuses a hook event" do
         error = assert_raises(ArgumentError) { Dispatcher.dispatch("post_response", {}) }
 

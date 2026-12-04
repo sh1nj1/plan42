@@ -13,7 +13,8 @@ Saved rules route immediately; there is no shadow or opt-in mode.
    conversion is one-way: a rule cannot be turned back into another type.
 2. The rule's rich text is its instruction. Below it, the inline editor shows the
    rule settings panel. A rule without settings first offers starting templates
-   (child item added, matching comment, blank) that fill in and save the panel.
+   (child item added, matching comment, PR monitor, block messages with secrets,
+   add context to every turn, blank) that fill in and save the panel.
 3. Basic settings are **When** (the event) and **Who**: Auto (empty `agent_ids`,
    ordinary routing picks the responder) or one or more agents. **Advanced**
    holds the handler type (agents, a person through the Inbox, or nobody), the
@@ -83,6 +84,63 @@ reply that completed the previous step (its topic and creative). When ordinary
 routing finds nobody (for example an event without a topic and no agent with a
 matching routing expression), no instruction is posted and the execution is sealed
 with reason `no_eligible_agent`; the event does not fall through to another rule.
+
+## Hook rules
+
+Hook events act around an agent turn instead of routing it to a responder.
+They allow only their own handler types, and the routing options `emits`,
+`topic_name`, `topic_seed` and `run` are rejected on them (the panel hides
+those fields and the Handled by row):
+
+| Event | Runs | Allowed handlers |
+|---|---|---|
+| `post_response` | after an agent's final reply | `tool` |
+| `pre_dispatch` | before a turn is handed to an agent | `block`, `ask`, `context` |
+| routed events (`comment_created`, `workflow_step_completed`, `child_added`) | — | `agent`, `human`, `none` |
+
+Every matching hook rule runs; the first-match rule above applies to routed
+events only.
+
+### pre_dispatch
+
+A `pre_dispatch` rule decides whether, and with what extra context, a turn
+reaches its agent. Conditions are the usual `source`, `author_agent`,
+`body_contains`, `body_pattern`, `liquid`, `scope` and `judge`.
+`scope: direct` matches only turns on the creative whose context bar links the
+rule (not its children); `subtree` (the default) matches turns anywhere below
+it. The panel labels the scope options accordingly for this event.
+
+```yaml
+kind: workflow_rule
+workflow_rule:
+  on: pre_dispatch
+  when:
+    body_pattern: "(?:sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})"
+  handler:
+    type: block               # block | ask | context
+    reason: "Remove the secret and send again."
+```
+
+| Handler | Effect | Fields |
+|---|---|---|
+| `block` | The turn is not delivered; the sender is notified with the reason. | `reason` optional (Liquid, at most 500 characters) |
+| `ask` | The turn pauses until the agent's owner approves it. | `reason` optional (Liquid, at most 500 characters) |
+| `context` | The rendered content is appended to the agent's turn. | `content` required (Liquid, at most 4,000 characters); `reason` is not used |
+
+`content` is rejected on `block` and `ask`. When several rules match, the
+strictest outcome wins: `block` > `ask` > `context` > allow.
+
+In the panel, choosing **Before an agent receives a message** shows a **Then**
+selector (block, ask, add context) with the reason field or the context text
+area. Switching to this event starts as `context` with empty content, which the
+server rejects until content is written, so picking the event never blocks or
+pauses turns on its own. Server validation errors are shown inline.
+
+Rules run before the system prompt-injection screening stage and can only make
+dispatch stricter: no rule can skip, weaken or replace screening, and context a
+rule appends is screened together with the rest of the turn. Screening itself is
+configured only by admins (see [Prompt-injection screening](prompt_injection_screening.md))
+and is not shown in the rule panel.
 
 ## Child-added rules (formerly Drop Trigger)
 

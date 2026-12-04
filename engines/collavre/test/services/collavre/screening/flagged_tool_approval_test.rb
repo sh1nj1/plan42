@@ -43,10 +43,11 @@ module Collavre
         { role: "user", kind: :chat_history, author_id: @owner.id, parts: [ { text: "owner" } ] },
         { role: "user", kind: :chat_history, author_id: 999, parts: [ { text: "other" }, { image: "blob" } ] },
         { role: "model", kind: :chat_history, parts: [ { text: "agent" } ] },
+        { role: "user", kind: :workflow_context, parts: [ { text: "rule" } ] },
         { role: "user", text: "plain" }
       ]
       assert_equal [ { source: "creative_context", text: "ctx" }, { source: "chat_history", text: "other" },
-                     { source: "user", text: "plain" } ],
+                     { source: "workflow_context", text: "rule" }, { source: "user", text: "plain" } ],
                    Screening.texts_for(messages, owner_id: @owner.id)
       assert_equal 2, Screening.texts_for(messages, owner_id: nil).count { |t| t[:source] == "chat_history" }
     end

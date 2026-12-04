@@ -7,6 +7,7 @@ module Collavre
     class ApprovalHandler
       def self.for(error)
         return ScreeningApprovalHandler if error.is_a?(ScreeningPendingError)
+        return PreDispatchApprovalHandler if error.is_a?(PreDispatchPendingError)
 
         error.is_a?(ApprovalGatePendingError) ? ApprovalGateHandler : self
       end

@@ -75,9 +75,7 @@ module Collavre
       # Re-read the rule now: an edit, a voided stamp or a revoked admin since
       # the resolver loaded it (or since conditions were evaluated) stops the hook.
       def authorized?(rule)
-        creative = Creative.find_by(id: rule.creative_id)
-        target = @comment.creative&.effective_origin(Set.new)
-        Rule.from(creative) == rule && HookAuthorization.new(creative).permits?(target)
+        HookAuthorization.current?(rule, @comment.creative&.effective_origin(Set.new))
       end
 
       def unauthorized
