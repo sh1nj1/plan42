@@ -1,0 +1,18 @@
+<div style="max-width: 640px; margin: 0 auto; padding: 1rem;">
+  <h1><%= t('collavre.themes.share.import_title') %></h1>
+
+  <div class="card" style="padding: 1.5rem; background: var(--surface-section); border: 1px solid var(--border-color); border-radius: 8px;">
+    <p><%= t('collavre.themes.share.import_description') %></p>
+    <h3 class="shared-theme-name"><%= @shared_theme.name %></h3>
+    <%= render "collavre/user_themes/swatches", theme: @shared_theme %>
+
+    <div style="display: flex; gap: 0.5rem; margin-top: 1.5rem;">
+      <%= button_to t('collavre.themes.share.import_and_apply'), collavre.import_user_themes_path(token: params[:token]), method: :post, params: { apply: 1 }, class: "btn-primary" %>
+      <%= button_to t('collavre.themes.share.import'), collavre.import_user_themes_path(token: params[:token]), method: :post, class: "btn" %>
+    </div>
+  </div>
+
+  <div style="margin-top: 1rem;">
+    <%= link_to t('collavre.themes.manage_themes'), collavre.user_themes_path, class: "unstyled-link", style: "text-decoration: underline;" %>
+  </div>
+</div>
