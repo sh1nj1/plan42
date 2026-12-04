@@ -27,7 +27,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     assert_no_link I18n.t("collavre.creatives.types.workflow_rule")
   end
 
-  test "custom addition cancellation and reload" do
+  test "custom addition saves immediately and reloads" do
     open_editor
     fill_in "inline-creative-type", with: "Project Plan"
     find("#inline-creative-type").send_keys(:escape)
@@ -36,10 +36,17 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     fill_in "inline-creative-type", with: "Project Plan"
     find("[role=option]", text: 'Add type "project plan"').click
     assert_field "inline-creative-type", with: "project plan"
+    assert_type_saved "project plan"
+    # The acknowledged type is the new baseline, so cancel has nothing to revert.
     click_button "Cancel type change"
+    assert_field "inline-creative-type", with: "project plan"
+    fill_in "inline-creative-type", with: "General"
+    find("#inline-creative-type").send_keys(:enter)
     assert_field "inline-creative-type", with: "General"
+    assert_type_saved ""
     fill_in "inline-creative-type", with: "Project Plan"
     find("#inline-creative-type").send_keys(:enter)
+    assert_type_saved "project plan"
     find("#inline-close").click
     assert_no_selector "#inline-edit-form", visible: true
     page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
@@ -114,6 +121,15 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
   end
 
   private
+
+  # Type selections save immediately; wait for the client acknowledgment so a
+  # following cancel compares against the saved baseline, not an in-flight one.
+  def assert_type_saved(value)
+    assert_selector "#inline-save-status[data-state=saved]"
+    page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
+      assert_equal value, @creative.reload.creative_type
+    end
+  end
 
   def open_editor
     visit collavre.creatives_path
