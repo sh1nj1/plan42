@@ -8,11 +8,13 @@ module Collavre
     # but a hook does not route: every matching rule runs, in priority order,
     # and none of them changes who answers.
     #
-    # Each (rule, reply) pair is claimed (HookRun) before its tool runs, so a
-    # concurrent or retried job never repeats a side effect. At run time the
-    # rule is re-read and must still carry a valid HookAuthorization for the
-    # creative the agent replied in. Outcomes are kept on the HookRun and, when
-    # the reply has a task, as a `workflow_hook` action on it.
+    # A rule must carry a valid HookAuthorization for the creative the agent
+    # replied in before its conditions are evaluated, so an unvouched rule
+    # never spends the target's judge model. Each (rule, reply) pair is then
+    # claimed (HookRun) before its tool runs, so a concurrent or retried job
+    # never repeats a side effect, and authorization is checked again right
+    # before the tool runs. Outcomes are kept on the HookRun and, when the
+    # reply has a task, as a `workflow_hook` action on it.
     class PostResponseHooks
       EVENT = "post_response"
       SOURCE = "agent_reply"
@@ -40,7 +42,7 @@ module Collavre
 
         conditions = Conditions.new({}, context)
         resolver.rules.each_with_object({}) do |rule, results|
-          next unless rule.event_name == EVENT
+          next unless rule.event_name == EVENT && authorized?(rule)
           next unless conditions.match?(rule.conditions, rule_id: rule.creative_id,
             anchor_id: resolver.anchor_for(rule.creative_id))
 
@@ -71,7 +73,7 @@ module Collavre
       end
 
       # Re-read the rule now: an edit, a voided stamp or a revoked admin since
-      # the resolver loaded it stops the hook.
+      # the resolver loaded it (or since conditions were evaluated) stops the hook.
       def authorized?(rule)
         creative = Creative.find_by(id: rule.creative_id)
         target = @comment.creative&.effective_origin(Set.new)

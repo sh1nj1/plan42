@@ -171,7 +171,36 @@ module Collavre
         @rule.update!(data: @rule.data.except(HookAuthorization::KEY))
         tool = FakeMetaTool.new
 
-        results = run_hooks(tool)
+        assert_equal({}, run_hooks(tool))
+        assert_empty tool.calls
+        assert_not HookRun.exists?(rule_id: @rule.id, comment_id: @comment.id)
+      end
+
+      test "only an authorized rule evaluates its judge condition" do
+        judge = { "questions" => { "has_pr" => { "type" => "choice", "instructions" => "Is a PR linked?",
+                                                  "options" => { "YES" => "yes", "NO" => "no" } } },
+                  "pass_if" => { "has_pr" => "YES" } }
+        set_conditions(@rule, "body_pattern" => PR_PATTERN, "judge" => judge)
+        judged = 0
+        failing = Struct.new(:pass?).new(false)
+        judging = ->(*) { judged += 1; failing }
+
+        Judge.stub(:new, judging) { assert_equal({}, run_hooks(FakeMetaTool.new)) }
+        assert_equal 1, judged
+
+        @rule.update!(data: @rule.data.except(HookAuthorization::KEY))
+        Judge.stub(:new, judging) { assert_equal({}, run_hooks(FakeMetaTool.new)) }
+        assert_equal 1, judged
+      end
+
+      test "authorization revoked after the conditions matched skips the claimed run" do
+        hooks = PostResponseHooks.new(@comment, task: @task)
+        answers = [ true, false ]
+        tool = FakeMetaTool.new
+
+        results = hooks.stub(:authorized?, ->(_rule) { answers.shift }) do
+          ::Tools::MetaToolService.stub(:new, ->(*) { tool }) { hooks.call }
+        end
 
         assert_equal [ "skip" ], results[@rule.id].map(&:decision)
         assert_equal I18n.t("collavre.workflow.hooks.unauthorized"), results[@rule.id].first.reason
@@ -183,7 +212,7 @@ module Collavre
         @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "handler" => { "name" => "creative_update_service" } }))
         tool = FakeMetaTool.new
 
-        assert_equal [ "skip" ], run_hooks(tool)[@rule.id].map(&:decision)
+        assert_equal({}, run_hooks(tool))
         assert_empty tool.calls
       end
 
@@ -193,7 +222,7 @@ module Collavre
         vouch(@rule, user: outsider)
         tool = FakeMetaTool.new
 
-        assert_equal [ "skip" ], run_hooks(tool)[@rule.id].map(&:decision)
+        assert_equal({}, run_hooks(tool))
         assert_empty tool.calls
       end
 
