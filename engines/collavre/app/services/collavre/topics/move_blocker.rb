@@ -39,8 +39,7 @@ module Collavre
       end
 
       def trigger_loop_topic?
-        creative_data = Creative.where(id: topic.creative_id).pick(:data)
-        creative_data&.dig("trigger", "loop", "trigger_topic_id").to_i == topic.id
+        LoopState.bound_to_topic?(topic)
       end
     end
   end

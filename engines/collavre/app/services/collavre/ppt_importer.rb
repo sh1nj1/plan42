@@ -26,7 +26,8 @@ module Collavre
         root = create_import_root(created)
         sequence = next_sequence(root)
         descriptions.each_with_index do |description, index|
-          created << Creative.create!(user: @user, parent: root, description: description, sequence: sequence + index)
+          created << Creative.create!(user: @user, parent: root, description: description, sequence: sequence + index,
+                                      bulk_imported: true)
         end
       end
       Creative::RealtimeBroadcastable.broadcast_batch_created(created)
@@ -43,7 +44,8 @@ module Collavre
         user: @user,
         parent: @parent,
         description: ERB::Util.html_escape(title),
-        sequence: next_sequence(@parent)
+        sequence: next_sequence(@parent),
+        bulk_imported: true
       )
       created << root
       root

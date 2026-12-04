@@ -4,6 +4,20 @@ module Collavre
 
     MAX_BRANCH_COMMENTS = 100
 
+    # Creates topic +name+ seeded with every Main message the creative's owner
+    # can see, like selecting all of Main and pressing "branch" (Drop Trigger
+    # and rule topic_seed: branch_main). An empty Main yields an empty topic.
+    def self.branch_main(creative, name:)
+      main = creative.main_topic(fallback_user: creative.user)
+      # enforce_limit: false bypasses the UI's 100-comment selection cap.
+      ids = main.comments.visible_to(creative.user).without_approval_action.order(:created_at).pluck(:id)
+      return creative.topics.create!(name: name, user: creative.user) if ids.empty?
+
+      # auto_select: false keeps the owner's current topic selection.
+      new(creative: creative, user: creative.user, source_topic: main, name: name)
+        .call(comment_ids: ids, enforce_limit: false, auto_select: false, skip_approval_actions: true)
+    end
+
     def initialize(creative:, user:, source_topic:, name: nil)
       @creative = creative
       @user = user
@@ -144,7 +158,8 @@ module Collavre
         topic: { id: @new_topic.id, name: @new_topic.name, source_topic_id: @new_topic.source_topic_id }
       }
       payload[:user_id] = user.id if auto_select
-      TopicsChannel.broadcast_to(creative, payload)
+      # A caller's enclosing transaction (workflow admission) must commit first.
+      ActiveRecord.after_all_transactions_commit { TopicsChannel.broadcast_to(creative, payload) }
     end
   end
 end

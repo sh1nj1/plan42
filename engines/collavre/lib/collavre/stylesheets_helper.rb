@@ -17,7 +17,6 @@ module Collavre
       collavre/secret_fields
       collavre/gnb
       collavre/creatives
-      collavre/workflow_editor
       collavre/actiontext
       collavre/attachment_card
       collavre/activity_logs
@@ -37,6 +36,7 @@ module Collavre
       collavre/agent_connections
       collavre/agent_gateways
       collavre/notice_bar
+      collavre/workflow_rule_panel
     ].freeze
 
     COLLAVRE_PRINT_STYLESHEETS = %w[

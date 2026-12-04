@@ -5,7 +5,11 @@ module Collavre
     # The registry of event names orchestration can dispatch.
     module Vocabulary
       UnknownEvent = Class.new(ArgumentError)
-      Definition = Data.define(:name, :required_keys, :sources)
+      # A +rule_only+ event reaches agents only through a matching workflow
+      # rule; ordinary routing never answers it.
+      Definition = Data.define(:name, :required_keys, :sources, :rule_only) do
+        def initialize(name:, required_keys:, sources:, rule_only: false) = super
+      end
 
       EVENTS = {
         "comment_created" => Definition.new(
@@ -15,6 +19,11 @@ module Collavre
         ),
         "workflow_step_completed" => Definition.new(
           name: "workflow_step_completed", required_keys: %w[comment creative workflow], sources: %w[workflow]
+        ),
+        # A creative was created under, or moved into, +parent+. The new child
+        # (+creative+) is where the rule runs.
+        "child_added" => Definition.new(
+          name: "child_added", required_keys: %w[creative parent], sources: %w[child_added], rule_only: true
         )
       }.freeze
 
@@ -24,6 +33,10 @@ module Collavre
 
       def self.known?(name)
         EVENTS.key?(name.to_s)
+      end
+
+      def self.rule_only?(name)
+        known?(name) && fetch(name).rule_only
       end
 
       def self.fetch(name)

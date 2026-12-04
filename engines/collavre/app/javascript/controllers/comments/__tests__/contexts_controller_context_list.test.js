@@ -108,6 +108,33 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         ])
     })
 
+    test('marks contexts that hold workflow rules with ⚡ instead of the link icon', () => {
+        controller.contexts = [
+            { id: 1, description: 'Automation', disabled: false, inherited: false, rule_count: 2 },
+            { id: 2, description: 'Inherited rules', disabled: false, inherited: true, rule_count: 1 },
+            { id: 3, description: 'Docs', disabled: false, inherited: false, rule_count: 0 }
+        ]
+        controller.renderContexts()
+
+        const chip = (id) => controller.listTarget.querySelector(`.context-chip[data-context-id="${id}"]`)
+        expect(chip(1).querySelector('.context-rule-icon').textContent).toBe('\u26A1')
+        expect(chip(1).querySelector('svg')).toBeNull()
+        expect(chip(1).title).toBe('Automation rules apply from this context')
+        expect(chip(2).title).toBe('Automation rules apply from this context · Inherited from parent')
+        expect(chip(3).querySelector('.context-rule-icon')).toBeNull()
+        expect(chip(3).querySelector('svg')).not.toBeNull()
+        expect(chip(3).title).toBe('')
+        expect(controller.contextListItems().map(item => item.iconKey)).toEqual(['pin', 'rule', 'rule', 'context'])
+    })
+
+    test('uses the translated rule context label from the list', () => {
+        controller.listTarget.dataset.ruleContextLabel = '자동화 규칙'
+        controller.contexts = [{ id: 1, description: 'Automation', disabled: false, inherited: false, rule_count: 1 }]
+        controller.renderContexts()
+
+        expect(controller.listTarget.querySelector('.context-chip[data-context-id="1"]').title).toBe('자동화 규칙')
+    })
+
     test('creates the entity-list modal caged inside the chat box', () => {
         controller.contexts = []
         controller.openContextListPopup(anchorEvent())
@@ -462,5 +489,21 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
             '/creatives/42/update_contexts'
         ])
         expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ disabled_context_ids: [1] })
+    })
+
+    test('announces saved context changes but not failed ones', async () => {
+        const changed = jest.fn()
+        const popup = document.getElementById('comments-popup')
+        popup.addEventListener('comments--contexts:changed', (event) => changed(event.detail))
+        global.fetch
+            .mockResolvedValueOnce({ ok: true })
+            .mockResolvedValueOnce({ ok: false })
+        jest.spyOn(console, 'error').mockImplementation(() => {})
+
+        await controller._patchContexts({ disabled_context_ids: [1] })
+        await controller._patchContexts({ disabled_context_ids: [2] })
+
+        expect(changed).toHaveBeenCalledTimes(1)
+        expect(changed).toHaveBeenCalledWith({ creativeId: '42' })
     })
 })

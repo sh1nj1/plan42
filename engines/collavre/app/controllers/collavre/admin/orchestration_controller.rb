@@ -3,7 +3,7 @@
 module Collavre
   module Admin
     class OrchestrationController < ApplicationController
-      EDITABLE_POLICY_TYPES = %w[matching arbitration scheduling collaboration].freeze
+      EDITABLE_POLICY_TYPES = %w[arbitration scheduling collaboration].freeze
 
       before_action :require_system_admin!
 
@@ -59,9 +59,7 @@ module Collavre
 
         remove_empty_policy_sections!(structure)
 
-        # Include matching for installations upgrading with existing policies.
         structure = default_policies_structure if structure.empty?
-        structure["matching"] ||= default_policies_structure["matching"]
 
         structure.to_yaml
       end
@@ -76,7 +74,6 @@ module Collavre
 
       def default_policies_structure
         {
-          "matching" => { "global" => { "workflow_routing" => "shadow" } },
           "arbitration" => {
             "global" => {
               "strategy" => "all",
@@ -119,13 +116,9 @@ module Collavre
       end
 
       def validate_global_config!(type, config)
-        return if config.blank?
+        return if config.blank? || config.is_a?(Hash)
 
-        unless config.is_a?(Hash)
-          raise PolicyValidationError, t("admin.orchestration.invalid_global_config", type: type)
-        end
-
-        validate_workflow_routing!(type, config)
+        raise PolicyValidationError, t("admin.orchestration.invalid_global_config", type: type)
       end
 
       def validate_overrides!(type, overrides)
@@ -149,29 +142,17 @@ module Collavre
           raise PolicyValidationError, t("admin.orchestration.invalid_scope_id", type: type, index: idx)
         end
 
-        unless override["config"].is_a?(Hash)
-          raise PolicyValidationError, t("admin.orchestration.invalid_override_config", type: type, index: idx)
-        end
+        return if override["config"].is_a?(Hash)
 
-        validate_workflow_routing!(type, override["config"])
+        raise PolicyValidationError, t("admin.orchestration.invalid_override_config", type: type, index: idx)
       end
 
       def validate_scope_type!(type, scope_type, idx)
-        scopes = type == "matching" ? %w[Creative Topic] : %w[Creative Topic User]
+        scopes = %w[Creative Topic User]
         return if scopes.include?(scope_type)
 
         raise PolicyValidationError, t("admin.orchestration.invalid_scope_type",
                                        type: type, index: idx, scope_type: scope_type, scopes: scopes.join(", "))
-      end
-
-      def validate_workflow_routing!(type, config)
-        return unless type == "matching"
-
-        config.stringify_keys!
-        return unless config.key?("workflow_routing")
-        return if Orchestration::PolicyResolver::MODES.include?(config["workflow_routing"])
-
-        raise PolicyValidationError, t("admin.orchestration.invalid_workflow_routing")
       end
 
       def apply_policies!(parsed)

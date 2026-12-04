@@ -8,10 +8,11 @@ beforeEach(() => {
   window.HTMLElement.prototype.scrollIntoView = jest.fn()
   document.body.innerHTML = `<form><div data-creative-type-editor data-add-label='Add type "%{name}"' data-save-failed="Save failed">
     <input id="type" role="combobox"><input type="hidden" name="creative[creative_type]" disabled>
-    <div class="common-popup" style="display:none"><ul></ul></div><button type="button">Cancel</button><span role="alert"></span><a hidden>Rules</a>
+    <div class="common-popup" style="display:none"><ul></ul></div><button type="button">Cancel</button><span role="alert"></span>
   </div></form>`
   form = document.querySelector('form')
-  form.firstChild.dataset.options = JSON.stringify([{ value: '', name: 'General' }, { value: 'workflow', name: 'Workflow' }])
+  form.firstChild.dataset.options = JSON.stringify([{ value: '', name: 'General' }, { value: 'milestone', name: 'Milestone' }])
+  form.firstChild.dataset.typeProtection = JSON.stringify({ inbox: 'both', workflow_rule: 'one_way' })
   onChange = jest.fn()
   editor = new CreativeTypeEditor(form, onChange)
   editor.load({ id: 7, creative_type: '' })
@@ -30,17 +31,14 @@ function key(name, extra = {}) {
 }
 
 test('search is not submitted until an explicit selection, with keyboard accessibility', () => {
-  search('work')
+  search('mile')
   expect(new FormData(form).has('creative[creative_type]')).toBe(false)
   expect(editor.input.getAttribute('aria-expanded')).toBe('true')
   expect(document.getElementById(editor.input.getAttribute('aria-activedescendant')).getAttribute('role')).toBe('option')
   expect(key('Enter').defaultPrevented).toBe(true)
-  expect(editor.value).toBe('workflow')
-  expect(new FormData(form).get('creative[creative_type]')).toBe('workflow')
-  expect(editor.link.hidden).toBe(true)
-  editor.saved({ id: 7, creative_type: 'workflow' }, 'workflow')
-  expect(editor.link.hidden).toBe(false)
-  expect(editor.link.getAttribute('href')).toBe('/creatives/7/edit')
+  expect(editor.value).toBe('milestone')
+  expect(new FormData(form).get('creative[creative_type]')).toBe('milestone')
+  editor.saved({ id: 7, creative_type: 'milestone' }, 'milestone')
   expect(editor.value).toBeUndefined()
 })
 
@@ -91,12 +89,32 @@ test('protected and too-long names cannot be added; existing system type is read
   expect(editor.input.value).toBe('Inbox')
 })
 
+test('protected types come from the server-rendered registry, not a hardcoded list', () => {
+  form.firstChild.dataset.typeProtection = JSON.stringify({ ledger: 'one_way' })
+  editor = new CreativeTypeEditor(form, onChange)
+  editor.load({ id: 7, creative_type: '' })
+  search('ledger')
+  expect(editor.popup.isOpen()).toBe(false)
+  search('inbox')
+  expect(editor.popup.items).toEqual([{ name: 'Add type "inbox"', value: 'inbox', custom: true }])
+  editor.load({ id: 7, creative_type: 'ledger' })
+  expect(editor.input.disabled).toBe(true)
+  expect(editor.cancelButton.disabled).toBe(true)
+})
+
+test('missing protection data protects nothing', () => {
+  delete form.firstChild.dataset.typeProtection
+  editor = new CreativeTypeEditor(form, onChange)
+  editor.load({ id: 7, creative_type: 'workflow_rule' })
+  expect(editor.input.disabled).toBe(false)
+})
+
 test('cancel restores the saved type, while a newer selection survives an older response', () => {
   editor.load({ id: 7, creative_type: 'project' })
-  search('workflow')
+  search('milestone')
   key('Enter')
   editor.saved({ id: 7, creative_type: 'other' }, 'other')
-  expect(editor.value).toBe('workflow')
+  expect(editor.value).toBe('milestone')
   form.querySelector('button').click()
   expect(editor.selectedValue).toBe('other')
   expect(editor.value).toBeUndefined()
@@ -105,23 +123,23 @@ test('cancel restores the saved type, while a newer selection survives an older 
 })
 
 test('failed saves display server errors and keep the draft, with a localized fallback', async () => {
-  search('workflow')
+  search('milestone')
   key('Enter')
   for (const data of [{ errors: ['Admin required'] }, { error: 'Forbidden' }, {}]) {
     const response = { clone: () => ({ json: async () => data }) }
     expect(await editor.failed(response)).toBe(response)
     expect(editor.error.textContent).toBe(data.error || data.errors?.join(' ') || 'Save failed')
-    expect(editor.value).toBe('workflow')
+    expect(editor.value).toBe('milestone')
   }
   await editor.failed({ clone: () => ({ json: async () => { throw new Error('Network') } }) })
   expect(editor.error.textContent).toBe('Save failed')
 })
 
 test('close drains a newer pending type and refuses navigation on failed saves', async () => {
-  search('workflow')
+  search('milestone')
   key('Enter')
   const save = jest.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
-    editor.saved({ id: 7, creative_type: 'workflow' }, 'workflow')
+    editor.saved({ id: 7, creative_type: 'milestone' }, 'milestone')
   })
   await editor.flush(save)
   expect(save).toHaveBeenCalledTimes(2)
@@ -157,12 +175,12 @@ test('missing template tolerates loading, saving and failure handling', async ()
 
 test('late responses only update the session they saved', () => {
   const first = {}, second = {}
-  editor.acknowledgeSave({}, { id: 7, creative_type: 'workflow' }, second, first)
-  expect(editor.link.hidden).toBe(true)
-  editor.acknowledgeSave({}, { id: 7, creative_type: 'workflow' }, first, first)
-  expect(editor.link.hidden).toBe(false)
+  editor.acknowledgeSave({}, { id: 7, creative_type: 'milestone' }, second, first)
+  expect(editor.input.value).toBe('General')
+  editor.acknowledgeSave({}, { id: 7, creative_type: 'milestone' }, first, first)
+  expect(editor.input.value).toBe('Milestone')
   editor.acknowledgeSave({}, { id: 7, creative_type: '' }, null, first)
-  expect(editor.link.hidden).toBe(true)
+  expect(editor.input.value).toBe('General')
 })
 
 
@@ -170,7 +188,7 @@ test('unsaved type remains flushable after an autosave failure and teardown clos
   expect(editor.needsFlush(false, false)).toBe(false)
   expect(editor.needsFlush(true, false)).toBe(true)
   expect(editor.needsFlush(false, true)).toBe(true)
-  search('workflow')
+  search('milestone')
   key('Enter')
   expect(editor.needsFlush(false, false)).toBe(true)
   search('new type')
@@ -181,9 +199,8 @@ test('unsaved type remains flushable after an autosave failure and teardown clos
 
 
 test('body-only acknowledgment refreshes a type changed by another session', () => {
-  editor.saved({ id: 7, creative_type: 'workflow' }, undefined)
-  expect(editor.input.value).toBe('Workflow')
-  expect(editor.link.hidden).toBe(false)
+  editor.saved({ id: 7, creative_type: 'milestone' }, undefined)
+  expect(editor.input.value).toBe('Milestone')
   expect(editor.value).toBeUndefined()
   editor.saved({ id: 7, creative_type: 'project' }, undefined)
   expect(editor.input.value).toBe('project')
@@ -194,10 +211,22 @@ test('body-only acknowledgment refreshes a type changed by another session', () 
 test('body-only acknowledgment preserves a new pending selection', () => {
   search('custom')
   key('Enter')
-  editor.saved({ id: 7, creative_type: 'workflow' }, undefined)
+  editor.saved({ id: 7, creative_type: 'milestone' }, undefined)
   expect(editor.input.value).toBe('custom')
   expect(editor.value).toBe('custom')
-  expect(editor.link.hidden).toBe(true)
   form.querySelector('button').click()
-  expect(editor.input.value).toBe('Workflow')
+  expect(editor.input.value).toBe('Milestone')
+})
+
+test('the rule settings panel follows the loaded and saved type', () => {
+  const sync = jest.spyOn(editor.rulePanel, 'sync')
+  const dispose = jest.spyOn(editor.rulePanel, 'dispose')
+  editor.load({ id: 8, creative_type: 'workflow_rule' })
+  expect(sync).toHaveBeenLastCalledWith(8, 'workflow_rule')
+  editor.load()
+  expect(sync).toHaveBeenLastCalledWith(undefined, '')
+  editor.saved({ id: 8, creative_type: 'workflow_rule' }, 'workflow_rule')
+  expect(sync).toHaveBeenLastCalledWith(8, 'workflow_rule')
+  editor.dispose()
+  expect(dispose).toHaveBeenCalled()
 })

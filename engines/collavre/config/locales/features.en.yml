@@ -79,17 +79,17 @@ en:
         automation_trigger:
           title: "Automation triggers"
           tagline: "Let an agent react on its own when work arrives."
-          meta_description: "Drop triggers and agent triggers in Collavre run an AI agent automatically when a Creative moves or a message arrives."
+          meta_description: "Workflow rules and trigger loops in Collavre run an AI agent automatically when a Creative is added or a message arrives."
           sections:
-            - heading: "Drop triggers"
-              body: "Mark a Creative as a trigger container and it becomes a stage: whenever a Creative is dropped into it, the AI agent on that container is asked to process the new arrival according to the stage's purpose. A column of trigger containers turns a tree into a pipeline that moves work along without anyone dispatching it."
+            - heading: "Child-added rules"
+              body: "Add a workflow rule under a Creative that runs on child_added with direct scope, then link the rule in that Creative's chat context bar. The Creative becomes a stage: whenever a Creative is created in it or dropped into it, an AI agent is asked to process the new arrival according to the rule's instruction. A column of such stages turns a tree into a pipeline that moves work along without anyone dispatching it."
             - heading: "Trigger loops"
               body: "A looped trigger is designed to keep work moving until it is finished. The agent reports DONE, CONTINUE, or BLOCKED after each pass; CONTINUE runs another iteration, BLOCKED pauses for you, and there is an iteration ceiling so a confused agent cannot run forever. If the agent asks for your input, the loop waits and resumes when you reply in the topic."
             - heading: "What you need first"
-              body: "A trigger needs an AI agent with write permission on the container. Without one, the drop is recorded but nothing runs, and Collavre says so in the thread rather than failing quietly."
+              body: "A rule with Auto responders needs an AI agent with write permission on the stage. Without one, the move is recorded but no agent runs."
           tips:
             - "DONE claims are checked on a best-effort basis against the requested actions. If a verifier finds unfinished work, it sends the task back for another iteration. If no verifier is available, the check returns no response, or the verification request fails, Collavre accepts DONE and completes the loop to avoid blocking."
-            - "Keep the decisive instruction in the first 24 visible characters of the container description: the trigger message receives only that snippet, not the full description."
+            - "Put the stage's instruction in the rule itself: the agent receives the full rule text and a link to the added Creative."
         topic_management:
           title: "Topics"
           tagline: "Split one chat into parallel conversations that do not interrupt each other."

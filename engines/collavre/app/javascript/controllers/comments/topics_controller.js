@@ -12,6 +12,7 @@ import TopicSelectionRestoreState from './topics/selection_restore_state'
 import LastTopicSave from './topics/last_topic_save'
 import LastTopicSaveOrderState, { LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX } from './topics/save_order_state'
 import LastTopicSelfEchoState from './topics/self_echo_state'
+import { topicMarkerHtml, topicUnreadBadgeHtml, mergeListedTopic } from '../../lib/topic_markers'
 
 const ICON_ARCHIVE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>`
 const ICON_RESTORE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6.69 3L3 13"/></svg>`
@@ -552,15 +553,13 @@ export default class extends Controller {
                 ? this.renderAgentAvatar(topic.primary_agent, releasableTopicId)
                 : ''
             const branchIcon = topic.source_topic_id ? '<span class="topic-branch-icon" title="Branched">↗</span>' : ''
-            const unreadBadge = topic.unread_count > 0
-                ? `<span class="topic-unread-badge">${topic.unread_count}</span>`
-                : ''
+            const unreadBadge = topicUnreadBadgeHtml(topic)
             const cronBadge = topic.cron_badge_html || ''
             const isMainTopic = this.mainTopicId && String(topic.id) === String(this.mainTopicId)
             let s = `<span class="topic-tag topic-drop-target ${isActive}" ${draggable}
                           data-action="click->comments--topics#select" data-dnd-read-only="${!!topic.read_only}"
                           data-id="${topic.id}"${topic.source_topic_id ? ` data-source-topic-id="${topic.source_topic_id}"` : ''}>
-                        ${agentAvatar}${branchIcon}#${topic.display_name || topic.name}${cronBadge}${unreadBadge}`
+                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, this.listTarget)}${topic.display_name || topic.name}${cronBadge}${unreadBadge}`
 			if (canManage && !topic.read_only) {
 				if (!isMainTopic) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${topic.id}" title="Archive">${ICON_ARCHIVE}</button>`
 				s += `<button class="delete-topic-btn" data-action="click->comments--topics#deleteTopic" data-id="${topic.id}">&times;</button>`
@@ -587,14 +586,12 @@ export default class extends Controller {
                 this.archivedTopics.forEach(topic => {
                     const isActive = String(this.currentTopicId) === String(topic.id) ? ' active' : ''
                     const hasNew = this.archivedWithNewMessages.has(String(topic.id)) ? ' has-new-messages' : ''
-                    const unreadBadge = topic.unread_count > 0
-                        ? `<span class="topic-unread-badge">${topic.unread_count}</span>`
-                        : ''
+                    const unreadBadge = topicUnreadBadgeHtml(topic)
                     const cronBadge = topic.cron_badge_html || ''
                     html += `<span class="topic-tag topic-archived${isActive}${hasNew}"
                                    data-action="click->comments--topics#select"
                                    data-id="${topic.id}">
-                              #${topic.name}${cronBadge}${unreadBadge}
+                              ${topicMarkerHtml(topic, this.listTarget)}${topic.name}${cronBadge}${unreadBadge}
                               ${archivedTopicControls(this, topic, canManage, ICON_RESTORE)}
                              </span>`
                 })
@@ -2383,14 +2380,14 @@ export default class extends Controller {
         this.restoreSelection()
     }
 
+    // Archived chips show the loop marker too, so their broadcasts apply as well.
     updateTopicInList(updatedTopic) {
-        const topics = this.topics || []
-        const index = topics.findIndex(t => String(t.id) === String(updatedTopic.id))
-        if (index === -1) return
+        if (!mergeListedTopic([this.topics || [], this.archivedTopics || []], updatedTopic)) return
 
-        this.topics[index] = { ...this.topics[index], ...updatedTopic }
         this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
         this.restoreSelection()
+        // A loop marker (⚡) or name change also shows in an open topic list.
+        this.refreshOpenTopicListPopup()
     }
 
     removeTopic(topicId) {

@@ -14,24 +14,17 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     sign_in_via_ui(@user, password: "password")
   end
 
-  test "search select workflow save body reopen and access rules" do
+  test "search selects workflow rule and the server enforces rule placement" do
     open_editor
-    field = find(".lexical-content-editable")
-    field.set("Edited body and type")
+    find(".lexical-content-editable").set("Edited body and type")
     fill_in "inline-creative-type", with: "Work"
     find("#inline-creative-type").send_keys(:enter)
-    assert_field "inline-creative-type", with: "Workflow"
+    assert_field "inline-creative-type", with: "⚡ #{I18n.t("collavre.creatives.types.workflow_rule")}"
     find("#inline-close").click
-    assert_no_selector "#inline-edit-form", visible: true
-    page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
-      assert @creative.reload.workflow?
-      assert_includes @creative.effective_description, "Edited body and type"
-    end
-    open_editor
-    assert_field "inline-creative-type", with: "Workflow"
-    click_link "Edit rules"
-    assert_current_path collavre.edit_creative_path(@creative)
-    assert_button I18n.t("collavre.workflow.editor.add_rule")
+    assert_selector "[role=alert]", text: I18n.t("collavre.creatives.types.errors.incompatible")
+    assert_selector ".lexical-content-editable", text: "Edited body and type"
+    assert_equal "", @creative.reload.creative_type
+    assert_no_link I18n.t("collavre.creatives.types.workflow_rule")
   end
 
   test "custom addition cancellation and reload" do
@@ -73,7 +66,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
   end
 
   test "rejected reverse conversion retains body and type until repaired" do
-    @creative.update!(data: { "kind" => "workflow", "workflow" => { "mode" => "shadow" } })
+    @creative.update!(data: { "kind" => "project", "workflow_rule" => { "on" => "comment_created" } })
     open_editor
     find(".lexical-content-editable").set("Keep this draft")
     fill_in "inline-creative-type", with: "General"
@@ -82,7 +75,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     assert_selector "[role=alert]", text: I18n.t("collavre.creatives.types.errors.data_present")
     assert_selector ".lexical-content-editable", text: "Keep this draft"
     assert_field "inline-creative-type", with: "General"
-    assert @creative.reload.workflow?
+    assert_equal "project", @creative.reload.creative_type
     click_button "Cancel type change"
     find("#inline-close").click
     assert_no_selector "#inline-edit-form", visible: true

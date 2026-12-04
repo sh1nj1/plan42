@@ -1,14 +1,19 @@
 import SearchCombobox, { escapeOption } from '../lib/search_combobox'
+import { WorkflowRulePanel } from './workflow_rule/rule_panel'
 
 export class CreativeTypeEditor {
   constructor(form, onChange, isSaving = () => false) {
     this.root = form.querySelector('[data-creative-type-editor]')
+    // Rule settings follow the saved type, so they live alongside the selector.
+    this.rulePanel = new WorkflowRulePanel(form)
     if (!this.root) return
     this.input = this.root.querySelector('[role="combobox"]')
     this.field = this.root.querySelector('[name="creative[creative_type]"]')
-    this.link = this.root.querySelector('a')
     this.error = this.root.querySelector('[role=alert]')
     this.protectedLabels = JSON.parse(this.root.dataset.protectedLabels || '{}')
+    // Server-rendered registry protection ("both" / "one_way") by type key.
+    // Neither kind can be typed in as a custom type or left once set here.
+    this.typeProtection = JSON.parse(this.root.dataset.typeProtection || '{}')
     this.cancelButton = this.root.querySelector('button')
     this.options = JSON.parse(this.root.dataset.options)
     this.popup = new SearchCombobox(this.root.querySelector('.common-popup'), {
@@ -17,7 +22,6 @@ export class CreativeTypeEditor {
       onSelect: item => {
         if (item.custom) this.options.push({ value: item.value, name: item.value })
         this.error.textContent = ''
-        this.link.hidden = true
         this.field.value = item.value
         this.field.disabled = false
         this.restoreLabel()
@@ -44,8 +48,12 @@ export class CreativeTypeEditor {
 
   show(query) {
     this.popup.showOptions(this.options, query, {
-      canAdd: value => value.length <= 64 && !['inbox', 'workflow_rule'].includes(value)
+      canAdd: value => value.length <= 64 && !this.isProtected(value)
     })
+  }
+
+  isProtected(value) {
+    return Object.prototype.hasOwnProperty.call(this.typeProtection, value)
   }
 
   keydown(event) {
@@ -71,21 +79,16 @@ export class CreativeTypeEditor {
     this.field.value = this.baseline
     this.field.disabled = true
     this.syncSelection()
-    this.updateLink(data)
+    this.rulePanel.sync(data.id, this.baseline)
   }
 
   syncSelection() {
-    this.input.disabled = ['inbox', 'workflow_rule'].includes(this.field.value)
+    this.input.disabled = this.isProtected(this.field.value)
     this.cancelButton.disabled = this.input.disabled
     if (this.field.value && !this.input.disabled && !this.options.some(item => item.value === this.field.value)) {
       this.options.push({ value: this.field.value, name: this.field.value })
     }
     this.restoreLabel()
-  }
-
-  updateLink(data) {
-    this.link.hidden = data.creative_type !== 'workflow' || !data.id
-    this.link.href = `/creatives/${data.id}/edit`
   }
 
   acknowledgeSave(snapshot, data, currentTree, savedTree) {
@@ -100,7 +103,7 @@ export class CreativeTypeEditor {
     this.field.value = data.creative_type ?? value ?? this.field.value
     this.field.disabled = true
     this.syncSelection()
-    this.updateLink(data)
+    this.rulePanel.sync(data.id, this.field.value)
   }
 
   async failed(response) {
@@ -113,6 +116,7 @@ export class CreativeTypeEditor {
 
   dispose() {
     this.popup?.hide()
+    this.rulePanel?.dispose()
   }
 
   needsFlush(pending, saving) {

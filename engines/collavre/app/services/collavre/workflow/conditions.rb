@@ -3,7 +3,7 @@
 module Collavre
   module Workflow
     class Conditions
-      KEYS = %w[source author_agent body_contains liquid].freeze
+      KEYS = %w[source author_agent body_contains liquid scope].freeze
 
       def self.match?(conditions, context, rule_id: nil)
         new(conditions, context, rule_id: rule_id).match?
@@ -30,9 +30,12 @@ module Collavre
         @rule_id = rule_id
       end
 
-      def match?(conditions = @conditions, rule_id: @rule_id)
+      # +anchor_id+ is the creative that linked the rule's context directly
+      # (see Resolver#anchor_for); the scope condition compares it.
+      def match?(conditions = @conditions, rule_id: @rule_id, anchor_id: nil)
         @conditions = conditions.to_h.stringify_keys
         @rule_id = rule_id
+        @anchor_id = anchor_id
 
         KEYS.all? do |key|
           !@conditions.key?(key) || send("#{key}_matches?", @conditions[key])
@@ -67,6 +70,15 @@ module Collavre
       rescue StandardError => e
         Rails.logger.error("[Workflow::Conditions] Liquid error=#{e.class.name} rule_id=#{@rule_id.inspect}")
         false
+      end
+
+      # direct: the context is linked on the new child's parent (child_added) or
+      # on the event's creative itself, not inherited from further up.
+      def scope_matches?(scope)
+        return true if scope == "subtree"
+
+        expected = @context.dig("parent", "id") || @context.dig("creative", "id")
+        @anchor_id.present? && @anchor_id == expected
       end
 
       def author

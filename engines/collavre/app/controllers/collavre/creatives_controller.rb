@@ -24,7 +24,7 @@ module Collavre
     # tracked separately and intentionally deferred.
     allow_unauthenticated_access only: %i[ index children export_markdown show slide_view public_page ]
     before_action :enforce_creatives_login_policy, only: %i[ index children export_markdown show slide_view public_page ]
-    before_action :set_creative, only: %i[ show edit update destroy slide_view request_permission unconvert contexts update_contexts workflow create_workflow_rule update_workflow_rule update_metadata archive unarchive trigger_action remember_last_visited ]
+    before_action :set_creative, only: %i[ show edit update destroy slide_view request_permission unconvert contexts update_contexts workflow_rule update_workflow_rule update_metadata archive unarchive trigger_action remember_last_visited ]
     before_action :require_creative_write!, only: %i[archive unarchive]
     include Collavre::CreativeTypeEditable
     include Collavre::Concerns::CreativeHistoryTrackable
@@ -161,11 +161,10 @@ module Collavre
           last_modified = [
             @creative.updated_at,
             effective.updated_at,
-            prompt_updated
+            prompt_updated, @creative.trigger_loop_updated_at
           ].compact.max
 
           trigger_loop_data = @creative.trigger_loop_status
-          parent_trigger_enabled = @creative.parent&.drop_trigger_enabled? || false
           can_edit = @creative.has_permission?(Current.user, :write)
 
           etag = [
@@ -178,10 +177,8 @@ module Collavre
             prompt_updated&.to_i,
             "children",
             children_key,
-            "trigger_v3",
-            trigger_loop_data&.dig("state"),
-            trigger_loop_data&.dig("current_iteration"),
-            parent_trigger_enabled,
+            "trigger_v4",
+            trigger_loop_data&.to_json,
             "can_edit",
             can_edit
           ].join(":")
@@ -215,7 +212,6 @@ module Collavre
               markdown_editor: effective.data&.dig("editor"),
               markdown_source: can_edit ? effective.data&.dig("markdown_source") : nil,
               trigger_loop: trigger_loop_data,
-              is_trigger_task: parent_trigger_enabled,
               can_edit: can_edit
             }
           end
@@ -338,26 +334,7 @@ module Collavre
         render json: { error: t("collavre.creatives.errors.no_permission") }, status: :forbidden and return
       end
 
-      creative = @creative.effective_origin(Set.new)
-      own_ids = creative.context_ids
-      ordered_ids = creative.ordered_context_ids
-      locked_ids = creative.inherited_ordered_context_ids
-      creatives_by_id = Creative.where(id: ordered_ids).index_by(&:id)
-      disabled_ids = creative.effective_disabled_context_ids
-
-      contexts = ordered_ids.filter_map do |cid|
-        c = creatives_by_id[cid]
-        next unless c
-
-        { id: c.id, description: c.creative_snippet, inherited: !own_ids.include?(cid),
-          order_locked: locked_ids.include?(cid), disabled: disabled_ids.include?(cid) }
-      end
-
-      render json: {
-        contexts: contexts,
-        can_manage: creative.has_permission?(Current.user, :admin),
-        disabled_self_context: creative.data&.dig("disabled_self_context") == true
-      }
+      render json: Creatives::ContextList.new(@creative, Current.user)
     end
 
     def update_contexts
@@ -367,9 +344,9 @@ module Collavre
         return
       end
 
-      settings = params.slice(:context_ids, :context_order, :disabled_context_ids, :disabled_self_context).to_unsafe_h
-      if creative.update_context_settings(settings)
-        head :ok
+      previous_ids = creative.context_ids
+      if creative.update_context_settings(params.slice(:context_ids, :context_order, :disabled_context_ids, :disabled_self_context).to_unsafe_h)
+        render json: { missing_agents: Workflow::ContextAgentAccess.new(creative, Current.user, context_ids: creative.context_ids - previous_ids).summaries }
       else
         render json: { errors: creative.errors.full_messages }, status: :unprocessable_entity
       end
@@ -404,10 +381,7 @@ module Collavre
           new_data.delete(key)
         end
       end
-      previous_enabled = creative.drop_trigger_enabled?
-
       if creative.update(data: new_data)
-        @newly_enabled_drop_trigger = creative if !previous_enabled && creative.drop_trigger_enabled?
         head :ok
       else
         render json: { errors: creative.errors.full_messages }, status: :unprocessable_entity
@@ -416,12 +390,11 @@ module Collavre
 
     def trigger_action
       action = params[:action_name] || (request.content_type&.include?("json") ? request.request_parameters["action"] : params[:action])
-      enabled = request.content_type&.include?("json") ? request.request_parameters["enabled"] : params[:enabled]
       result = Creatives::TriggerActionCommand.new(
         creative: @creative,
         user: Current.user,
         action: action,
-        enabled: enabled
+        topic_id: params[:topic_id].presence&.to_i
       ).call
 
       return head :ok if result.success?
@@ -600,10 +573,6 @@ module Collavre
 
       def reorderer
         @reorderer ||= ::Creatives::Reorderer.new(user: Current.user)
-      end
-
-      def notify_drop_trigger_missing_agent!(creative)
-        Creatives::DropTriggerMissingAgentNotifier.new(creative: creative).call
       end
 
       def enforce_creatives_login_policy

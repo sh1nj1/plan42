@@ -1,0 +1,70 @@
+<%# Rule settings shown under the rich text when the open creative is a workflow rule.
+    Controls carry no name, so they never post with the creative form. %>
+<% panel = "collavre.workflow.editor.panel" %>
+<section class="workflow-rule-panel" data-workflow-rule-panel hidden
+         aria-label="<%= t("#{panel}.aria_label") %>"
+         data-url-template="<%= workflow_rule_creative_path('RULE_ID') %>"
+         data-labels="<%= t(panel).to_json %>">
+  <div class="workflow-rule-templates" data-role="templates" hidden>
+    <p class="workflow-rule-hint"><%= t("#{panel}.start_hint") %></p>
+    <div class="workflow-rule-template-list">
+      <% { "child_added" => "📥", "comment" => "💬", "blank" => "＋" }.each do |key, icon| %>
+        <button type="button" class="workflow-rule-template" data-template="<%= key %>">
+          <span aria-hidden="true"><%= icon %></span>
+          <strong><%= t("#{panel}.templates.#{key}.title") %></strong>
+          <small><%= t("#{panel}.templates.#{key}.description") %></small>
+        </button>
+      <% end %>
+    </div>
+  </div>
+  <fieldset class="workflow-rule-controls" data-role="controls">
+    <label class="workflow-rule-row"><span><%= t("#{panel}.when") %></span><select data-field="on"></select></label>
+    <div class="workflow-rule-row" data-role="who-row">
+      <span><%= t("#{panel}.who") %></span>
+      <div class="workflow-rule-agents" data-role="agents"></div>
+    </div>
+    <details class="workflow-rule-advanced">
+      <summary><%= t("#{panel}.advanced") %></summary>
+      <label class="workflow-rule-row"><span><%= t("#{panel}.handler") %></span>
+        <select data-field="handler.type">
+          <% %w[agent human none].each do |type| %>
+            <option value="<%= type %>"><%= t("#{panel}.handlers.#{type}") %></option>
+          <% end %>
+        </select>
+      </label>
+      <label class="workflow-rule-row" data-role="scope-row"><span><%= t("#{panel}.scope") %></span>
+        <select data-field="when.scope">
+          <% %w[direct subtree].each do |scope| %>
+            <option value="<%= scope %>"><%= t("#{panel}.scopes.#{scope}") %></option>
+          <% end %>
+        </select>
+      </label>
+      <fieldset class="workflow-rule-group">
+        <legend><%= t("#{panel}.conditions") %></legend>
+        <div class="workflow-rule-row"><span><%= t("#{panel}.sources") %></span><div class="workflow-rule-choices" data-role="sources"></div></div>
+        <label class="workflow-rule-row" data-role="comment-condition"><span><%= t("#{panel}.author") %></span>
+          <select data-field="when.author_agent">
+            <% %w[any yes no].each do |option| %>
+              <option value="<%= option %>"><%= t("#{panel}.author_options.#{option}") %></option>
+            <% end %>
+          </select>
+        </label>
+        <label class="workflow-rule-row" data-role="comment-condition"><span><%= t("#{panel}.body_contains") %></span><textarea data-field="when.body_contains" rows="2"></textarea></label>
+        <label class="workflow-rule-row"><span><%= t("#{panel}.liquid") %></span><textarea data-field="when.liquid" rows="2" spellcheck="false"></textarea></label>
+      </fieldset>
+      <label class="workflow-rule-row"><span><%= t("#{panel}.topic_name") %></span>
+        <input type="text" data-field="topic_name" maxlength="255" placeholder="<%= t("#{panel}.topic_name_placeholder") %>">
+      </label>
+      <label class="workflow-rule-choice"><input type="checkbox" data-field="topic_seed"><%= t("#{panel}.topic_seed") %></label>
+      <fieldset class="workflow-rule-group">
+        <legend><%= t("#{panel}.run") %></legend>
+        <label class="workflow-rule-choice"><input type="checkbox" data-field="run.until_done"><%= t("#{panel}.until_done") %></label>
+        <label class="workflow-rule-row"><span><%= t("#{panel}.max") %></span><input type="number" data-field="run.max" min="1" max="1000" step="1"></label>
+        <label class="workflow-rule-row"><span><%= t("#{panel}.cooldown") %></span><input type="number" data-field="run.cooldown" min="0" max="3600" step="1"></label>
+      </fieldset>
+    </details>
+  </fieldset>
+  <div class="workflow-rule-errors" data-role="errors" role="alert"></div>
+  <div class="workflow-rule-warnings" data-role="warnings" role="status"></div>
+  <span class="workflow-rule-status" data-role="status" role="status" aria-live="polite"></span>
+</section>
