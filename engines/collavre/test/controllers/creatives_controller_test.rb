@@ -987,4 +987,13 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert button, "expected the chat button in the create response"
     assert_equal created.id.to_s, button["data-creative-id"]
   end
+
+  test "create rejects an invalid creative with its errors" do
+    assert_no_difference -> { Creative.count } do
+      post creatives_path, params: { creative: { description: "Bad", progress: 2 } }, as: :json
+    end
+
+    assert_response :unprocessable_entity
+    assert_predicate JSON.parse(response.body)["errors"], :present?
+  end
 end
