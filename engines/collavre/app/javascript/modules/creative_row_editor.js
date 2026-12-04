@@ -1843,7 +1843,8 @@ function setupEditorSession() {
       if (!immediate) return saveQueue.schedule(() => requestSave());
       const tree = currentTree;
       saveQueue.runImmediately(
-        () => typeEditor.value !== undefined && requestSave(tree),
+        // The earlier save can acknowledge the type while the body stays dirty.
+        () => tree === currentTree && (typeEditor.value !== undefined || isDirty) && requestSave(tree),
         () => { if (tree === currentTree) setSaveStatus('error'); });
     }
 

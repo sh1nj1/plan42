@@ -334,6 +334,29 @@ test('type selection saves the pending body immediately and cancels its debounce
 })
 
 
+test('autosaves newer body edits when the queued type matches the acknowledged type', async () => {
+  jest.useFakeTimers()
+  const { tree } = appendMarkdownRow('42', 'before', 'rich')
+  openRow(tree)
+  let settle
+  save.mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
+
+  selectType('Workflow')
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(1)
+  editorOptions.onChange({ html: '<p>newer body</p>', markdown: 'newer body' })
+  selectType('General')
+  selectType('Workflow')
+
+  settle(await response({ id: 42, creative_type: 'workflow' }))
+  await jest.advanceTimersByTimeAsync(5000)
+
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(enqueue).toHaveBeenCalledTimes(1)
+  expect(enqueue.mock.calls[0][0].body['creative[markdown_source]']).toBe('newer body')
+})
+
+
 test('closing after a failed autosave retries the retained type instead of discarding it', async () => {
   jest.useFakeTimers()
   const { tree } = appendMarkdownRow('42', 'before')
