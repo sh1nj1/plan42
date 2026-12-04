@@ -68,9 +68,11 @@ module Tools
     end
 
     # A workflow rule is excluded from progress, so converting a leaf
-    # recalculates its ancestors just like a progress update does.
+    # recalculates its ancestors just like a progress update does. Compare the
+    # normalized spelling TypeTransition will store, so "Workflow_Rule " counts.
     def rule_conversion?(creative_type)
-      creative_type == RULE_TYPE
+      creative_type.is_a?(String) && creative_type.valid_encoding? &&
+        Creatives::TypeTransition.normalize(creative_type) == RULE_TYPE
     end
 
     def review_targets(creative, base, destination, affects_progress, parent_id)

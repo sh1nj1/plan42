@@ -253,12 +253,15 @@ module Collavre
         leaf.update!(data: (leaf.data || {}).merge("ai_write_policy" => "auto"))
         task, agent = agent_turn(@container)
 
-        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
-          CreativeUpdateService.new.call(id: leaf.id, creative_type: "workflow_rule")
-        end
+        # TypeTransition accepts any case/whitespace/NFKC spelling, so must the review check.
+        [ "workflow_rule", "Workflow_Rule", " workflow_rule ", "ＷＯＲＫＦＬＯＷ_ＲＵＬＥ" ].each do |spelling|
+          result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+            CreativeUpdateService.new.call(id: leaf.id, creative_type: spelling)
+          end
 
-        assert_match(/ai_write_policy=review/, result[:error])
-        assert_not leaf.reload.workflow_rule?
+          assert_match(/ai_write_policy=review/, result[:error], spelling.inspect)
+          assert_not leaf.reload.workflow_rule?, spelling.inspect
+        end
       end
 
       test "the rule editor endpoint still validates through the shared settings" do
