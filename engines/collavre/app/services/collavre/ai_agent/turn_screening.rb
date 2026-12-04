@@ -20,7 +20,9 @@ module Collavre
           refreshed_content = Comment.uncached { channel_turn_content }
           return @screened_channel_content = content if refreshed_content == content
 
-          content = refreshed_content
+          # An edited merged comment changes what the hooks judged too.
+          Comment.uncached { rejudge_pre_dispatch_hooks! }
+          content = Comment.uncached { channel_turn_content }
         end
 
         @task.with_lock do

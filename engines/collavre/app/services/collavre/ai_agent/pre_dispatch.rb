@@ -40,6 +40,19 @@ module Collavre
 
       private
 
+      # The Claude Channel path re-reads its trigger after screening. When
+      # the text the rules judged has changed since (an edited merged
+      # comment), the rules judge the new text before it can be delivered.
+      def rejudge_pre_dispatch_hooks!
+        return unless @pre_dispatch_outcome
+
+        fresh = build_pre_dispatch_hooks
+        return if fresh.content_digest == pre_dispatch_hooks.content_digest
+
+        @pre_dispatch_hooks = fresh
+        judge_pre_dispatch!
+      end
+
       # An empty result is recorded only when it supersedes an earlier
       # attempt's snapshot (a retried task keeps its actions), so a later
       # approval resume cannot restore context this attempt no longer has.
@@ -76,8 +89,11 @@ module Collavre
       end
 
       def pre_dispatch_hooks
-        @pre_dispatch_hooks ||= Workflow::PreDispatchHooks.new(task: @task, agent: @agent, context: @context,
-                                                               creative: @creative)
+        @pre_dispatch_hooks ||= build_pre_dispatch_hooks
+      end
+
+      def build_pre_dispatch_hooks
+        Workflow::PreDispatchHooks.new(task: @task, agent: @agent, context: @context, creative: @creative)
       end
 
       def pre_dispatch_approval

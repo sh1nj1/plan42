@@ -129,6 +129,44 @@ module Collavre
       assert_equal "block", task.task_actions.find_by!(action_type: "workflow_hook").payload["decision"]
     end
 
+    test "a Claude Channel turn whose merged comment is edited during screening is judged again" do
+      enable_screening!
+      absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
+                                            skip_dispatch: true)
+      block = rule("block", { "reason" => "Secret" })
+      block.update!(data: Workflow::HookAuthorization.stamp(
+        block.data.deep_merge("workflow_rule" => { "when" => { "body_contains" => [ "sk-live" ] } }), @owner))
+      @task.update!(trigger_event_payload: @context.merge(
+        Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ]))
+      screener = fake_screener(0.0)
+      screener.define_singleton_method(:judge) do |input|
+        absorbed.update_column(:content, "token sk-live-123")
+        super(input)
+      end
+      service = AiAgentService.new(@task)
+
+      with_screeners([ screener ]) do
+        assert_raises(CancelledError) { service.screen_channel_turn! }
+      end
+
+      assert @task.reload.failed?, @task.status
+      decisions = @task.task_actions.where(action_type: "workflow_hook").map { |action| action.payload["decision"] }
+      assert_equal "block", decisions.last, "the edited text is judged before it can be delivered"
+      assert_includes @creative.comments.where(user: @agent).last.content, "Secret"
+      assert_nil service.instance_variable_get(:@screened_channel_content)
+      assert_equal 1, screener.calls.size, "screening stops at the block"
+    end
+
+    test "an unchanged hook input is not judged again when the channel trigger is re-read" do
+      service = AiAgentService.new(@task)
+      service.instance_variable_set(:@creative, @creative)
+      service.run_pre_dispatch_hooks!
+      Workflow::PreDispatchHooks.stub(:new, ->(**) { Struct.new(:content_digest).new(service.send(:pre_dispatch_hooks).content_digest) }) do
+        assert_nil service.send(:rejudge_pre_dispatch_hooks!)
+      end
+      assert_nil AiAgentService.new(@task).send(:rejudge_pre_dispatch_hooks!), "hooks that never ran are not judged"
+    end
+
     private
 
     def rule(type, handler = {})
