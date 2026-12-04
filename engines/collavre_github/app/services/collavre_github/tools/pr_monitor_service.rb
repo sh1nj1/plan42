@@ -27,7 +27,7 @@ module CollavreGithub
         repo, pr_number = parse_pr_url(pr_url)
 
         topic = Collavre::Topic.find(topic_id)
-        Collavre::Tools::TopicAuthorizer.authorize_write!(topic)
+        Collavre::Tools::TopicAuthorizer.authorize_feedback!(topic)
         channel, attach_status = find_or_attach_channel(topic, repo, pr_number)
         # Re-seed announcement on fresh attach AND on detached->active so the
         # chip label/link cache is repopulated after the channel was previously
