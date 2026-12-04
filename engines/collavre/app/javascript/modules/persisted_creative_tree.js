@@ -8,8 +8,22 @@ export function bindPersistedTree(tree, data, parentId, fallbackRow) {
   tree.dataset.id = data.id
   tree.dataset.parentId = parentId || ''
   const rowEl = treeRowElement(tree) || fallbackRow
-  if (rowEl) bindRowComponent(rowEl, data.id, tree.dataset.level, parentId)
+  if (rowEl) {
+    bindRowComponent(rowEl, data.id, tree.dataset.level, parentId)
+    applyCreatedRowControls(rowEl, data.progress_html)
+  }
   forgetFailedChain(tree)
+}
+
+// A row drawn on the client has no chat button: that lives in the server's
+// progress markup. The create response carries it, so the button shows as
+// soon as the row has an id rather than after a later refetch, which an
+// in-flight save can skip. A creative just created has nothing on the row
+// worth keeping, so the server markup replaces it whole.
+function applyCreatedRowControls(rowEl, html) {
+  if (typeof html !== 'string' || !html) return
+  rowEl.progressHtml = html
+  rowEl.dataset.progressHtml = html
 }
 
 function bindRowComponent(rowEl, id, levelValue, parentId) {
