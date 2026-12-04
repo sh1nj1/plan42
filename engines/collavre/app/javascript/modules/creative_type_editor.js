@@ -100,6 +100,7 @@ export class CreativeTypeEditor {
     if (!this.root) return
     this.baseline = data.creative_type ?? this.baseline
     if (this.value !== undefined && this.field.value !== value) return
+    this.error.textContent = ''
     this.field.value = data.creative_type ?? value ?? this.field.value
     this.field.disabled = true
     this.syncSelection()

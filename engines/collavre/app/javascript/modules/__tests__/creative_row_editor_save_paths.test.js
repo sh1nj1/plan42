@@ -306,7 +306,7 @@ test.each(['inline-add', 'inline-level-down'])('%s flushes type and body before 
 })
 
 
-test('combined body and type acknowledgment clears pending status', async () => {
+test('type selection saves the pending body immediately and cancels its debounce', async () => {
   jest.useFakeTimers()
   const { tree } = appendMarkdownRow('42', 'before', 'rich')
   openRow(tree)
@@ -314,10 +314,46 @@ test('combined body and type acknowledgment clears pending status', async () => 
   status.dataset.labelSaved = 'Saved'
   status.dataset.labelPending = 'Pending'
   editorOptions.onChange({ html: '<p>edited</p>', markdown: 'edited' })
+  save.mockImplementation((_path, _method, form) => {
+    const data = new FormData(form)
+    expect(data.get('creative[creative_type]')).toBe('workflow')
+    expect(data.get('creative[markdown_source]')).toBe('edited')
+    return response({ id: 42, creative_type: 'workflow' })
+  })
+  await jest.advanceTimersByTimeAsync(4999)
+  expect(save).not.toHaveBeenCalled()
+
   selectType('Workflow')
-  save.mockImplementation(() => response({ id: 42, creative_type: 'workflow' }))
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(1)
   expect(status.textContent).toBe('Saved')
+
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(enqueue).not.toHaveBeenCalled()
+})
+
+
+test('autosaves newer body edits when the queued type matches the acknowledged type', async () => {
+  jest.useFakeTimers()
+  const { tree } = appendMarkdownRow('42', 'before', 'rich')
+  openRow(tree)
+  let settle
+  save.mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
+
+  selectType('Workflow')
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(1)
+  editorOptions.onChange({ html: '<p>newer body</p>', markdown: 'newer body' })
+  selectType('General')
+  selectType('Workflow')
+
+  settle(await response({ id: 42, creative_type: 'workflow' }))
+  await jest.advanceTimersByTimeAsync(5000)
+
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(enqueue).toHaveBeenCalledTimes(1)
+  expect(enqueue.mock.calls[0][0].body['creative[markdown_source]']).toBe('newer body')
 })
 
 
@@ -344,7 +380,7 @@ async function openEmptyRow() {
   save.mockClear()
 }
 
-test('canceling a type on a new empty row before debounce creates no creative', async () => {
+test('canceling a type on a new empty row before submission creates no creative', async () => {
   jest.useFakeTimers()
   await openEmptyRow()
   selectType('Workflow')
@@ -385,41 +421,50 @@ test('cancel during an in-flight type save persists the restored type after ackn
     return response({ id: 42, creative_type: '' })
   })
   selectType('Workflow')
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
   document.querySelector('[data-creative-type-editor] button').click()
   settle({ ok: true, text: async () => JSON.stringify({ id: 42, creative_type: 'workflow' }) })
-  await jest.advanceTimersByTimeAsync(5000)
+  await jest.advanceTimersByTimeAsync(0)
   expect(submitted).toEqual(['workflow', ''])
   expect(document.getElementById('type').value).toBe('General')
 })
 
 
-test('cancel during a failed in-flight save keeps the body and restored type for retry', async () => {
+test.each(['HTTP error', 'network rejection'])('saves a newer type and body after an in-flight %s', async failure => {
   jest.useFakeTimers()
-  const { tree } = appendMarkdownRow('42', 'before')
+  const { tree } = appendMarkdownRow('42', 'before', 'rich')
   openRow(tree)
-  const textarea = document.getElementById('markdown-editor-textarea')
-  textarea.value = 'Retain this body'
-  textarea.dispatchEvent(new Event('input'))
   let settle
-  save.mockImplementation(() => new Promise(resolve => { settle = resolve }))
-  selectType('Workflow')
-  await jest.advanceTimersByTimeAsync(5000)
-  document.querySelector('[data-creative-type-editor] button').click()
-  settle({ ok: false, clone: () => ({ json: async () => ({ errors: ['Denied'] }) }) })
-  await flushPromises()
-  expect(document.getElementById('type').value).toBe('General')
-  expect(textarea.value).toBe('Retain this body')
+  let reject
+  save.mockImplementationOnce(() => new Promise((resolve, rejectSave) => {
+    settle = resolve
+    reject = rejectSave
+  }))
   let submitted
   save.mockImplementation((_path, _method, form) => {
     submitted = new FormData(form)
     return response({ id: 42, creative_type: '' })
   })
-  document.getElementById('inline-close').click()
+
+  selectType('Workflow')
   await jest.advanceTimersByTimeAsync(0)
+  editorOptions.onChange({ html: '<p>Latest body</p>', markdown: 'Latest body' })
+  selectType('General')
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(1)
+
+  if (failure === 'HTTP error') {
+    settle({ ok: false, clone: () => ({ json: async () => ({ errors: ['Denied'] }) }) })
+  } else {
+    reject(new Error('Network error'))
+  }
+  await jest.advanceTimersByTimeAsync(0)
+  expect(save).toHaveBeenCalledTimes(2)
   expect(submitted.get('creative[creative_type]')).toBe('')
-  expect(submitted.get('creative[markdown_source]')).toBe('Retain this body')
-  expect(document.getElementById('inline-edit-form').style.display).toBe('none')
+  expect(submitted.get('creative[markdown_source]')).toBe('Latest body')
+  expect(document.querySelector('[data-creative-type-editor] [role="alert"]').textContent).toBe('')
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(save).toHaveBeenCalledTimes(2)
 })
 
 
