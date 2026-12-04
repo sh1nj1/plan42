@@ -7,7 +7,7 @@ export const copyRule = rule => (isObject(rule) ? JSON.parse(JSON.stringify(rule
 export const ruleArray = value => (Array.isArray(value) ? value : [])
 
 const autoAgent = () => ({ type: 'agent', agent_ids: [] })
-const toolHandler = (handler = {}) => ({
+const toolHandler = handler => ({
   type: 'tool',
   name: typeof handler.name === 'string' ? handler.name : '',
   arguments: isObject(handler.arguments) ? handler.arguments : {}
