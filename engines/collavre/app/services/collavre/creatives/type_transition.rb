@@ -5,6 +5,11 @@ module Collavre
     class TypeTransition
       MAX_LENGTH = 64
 
+      # Canonical spelling of a type input: NFKC, trimmed, single spaces, lowercase.
+      def self.normalize(input)
+        input.unicode_normalize(:nfkc).strip.gsub(/[[:space:]]+/, " ").downcase
+      end
+
       def initialize(creative, input, user, placement: nil)
         @creative, @input, @user = creative, input, user
         @placement = placement || creative
@@ -13,7 +18,7 @@ module Collavre
       def apply
         return error(:invalid) unless valid_input?
 
-        target = @input.unicode_normalize(:nfkc).strip.gsub(/[[:space:]]+/, " ").downcase
+        target = self.class.normalize(@input)
         return error(:invalid) if target.length > MAX_LENGTH
         return if target == @creative.creative_type
 
