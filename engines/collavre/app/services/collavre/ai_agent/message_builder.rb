@@ -283,15 +283,7 @@ module Collavre
       end
 
       def append_trigger_message(messages)
-        payload_text = trigger_payload_text
-
-        if review_eligible?
-          quoted_body = @original_comment.quoted_comment&.content
-          review_context = I18n.t("collavre.ai_agent.review.context")
-          review_parts = [ review_context ]
-          review_parts << "---\nOriginal message:\n#{quoted_body}\n---" if quoted_body.present?
-          payload_text = "#{review_parts.join("\n\n")}\n\n#{payload_text}"
-        end
+        payload_text = ReviewHandler.prepend_context(trigger_payload_text, @original_comment, @agent)
         payload_text = CreativeQuoteContext.prepend_to(payload_text, @original_comment)
 
         sender_name = @context.dig("sender", "name")
@@ -353,10 +345,6 @@ module Collavre
         return unless trigger_comment&.topic_id
 
         Topic.find_by(id: trigger_comment.topic_id)
-      end
-
-      def review_eligible?
-        ReviewHandler.eligible?(@original_comment, @agent)
       end
 
       # Detects whether creative context or agent settings have changed

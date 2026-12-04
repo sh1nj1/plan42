@@ -160,6 +160,24 @@ module Collavre
         end
       end
 
+      test "a review turn judges and digests the reviewed message" do
+        reviewed = @target.comments.create!(content: "token sk-live-123", user: @agent, topic: @topic,
+                                            skip_dispatch: true)
+        @comment.update_column(:quoted_comment_id, reviewed.id)
+        block = rule("block", { "reason" => "Secret" })
+        save(block, block.data["workflow_rule"].merge("when" => { "body_contains" => [ "sk-live" ] }))
+
+        hooks = self.hooks
+
+        assert hooks.call.block?, "a secret in the reviewed message blocks the turn"
+        assert_includes hooks.trigger_content, "Original message:\ntoken sk-live-123"
+        assert_includes hooks.trigger_content, "Please deploy to production"
+
+        digest = hooks.content_digest
+        reviewed.update_column(:content, "edited while pending")
+        assert_not_equal digest, self.hooks.content_digest, "editing the reviewed message invalidates an approval"
+      end
+
       test "a failure while resolving rules allows the turn" do
         rule("block")
 

@@ -120,12 +120,16 @@ module Collavre
       # Mirrors ClaudeChannelAdapter.trigger_content (and MessageBuilder's
       # trigger): the workflow source message a routed invocation carries,
       # the quoted creative and the coalesced comments all reach the agent,
-      # so all of them are judged. ResumeContext is left out: it is system
-      # text that changes when a turn resumes, and would invalidate an
-      # approval for content the owner already saw.
+      # so all of them are judged. A review turn's reviewed message is added
+      # the way the LLM trigger adds it (the channel path omits it; judging
+      # it there too only makes the hooks stricter). ResumeContext is left
+      # out: it is system text that changes when a turn resumes, and would
+      # invalidate an approval for content the owner already saw.
       def delivered_content(content)
+        anchor = Comment.find_by(id: @trigger.dig("comment", "id"))
         text = SourceMessage.prepend_to(content, @trigger, @agent)
-        text = AiAgent::CreativeQuoteContext.prepend_to(text, Comment.find_by(id: @trigger.dig("comment", "id")))
+        text = AiAgent::ReviewHandler.prepend_context(text, anchor, @agent)
+        text = AiAgent::CreativeQuoteContext.prepend_to(text, anchor)
         AiAgent::MergedTriggerComments.prepend_to(text, @trigger, agent: @agent)
       end
 
