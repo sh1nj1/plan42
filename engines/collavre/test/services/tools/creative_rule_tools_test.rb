@@ -197,6 +197,21 @@ module Collavre
         assert_equal "human", rule.reload.data.dig("workflow_rule", "handler", "type")
       end
 
+      test "rule errors follow the current locale" do
+        root = create_workflow_creative(description: "Root")
+
+        I18n.with_locale(:ko) do
+          not_rule = CreativeUpdateService.new.call(id: root.id, rule: @payload)
+          assert_equal I18n.t("collavre.tools.creative_type_fields.errors.rule_type_required", type: "workflow_rule"),
+                       not_rule[:error]
+          assert_match(/workflow_rule 크리에이티브/, not_rule[:error])
+
+          archived = create_workflow_rule(parent: @container, archived_at: Time.current)
+          result = CreativeUpdateService.new.call(id: archived.id, rule: @payload)
+          assert_equal "이 규칙은 편집할 수 없습니다. 활성 상태이고 일반 문서 바로 아래에 있어야 합니다.", result[:error]
+        end
+      end
+
       test "a rule cannot be turned back into another type" do
         rule = create_workflow_rule(parent: @container)
 

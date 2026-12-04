@@ -37,11 +37,7 @@ module Collavre
       end
 
       def type_review_error(id)
-        {
-          error: "creative_type and rule cannot be changed where ai_write_policy=review applies; ask a human admin " \
-                 "to make this change in the UI",
-          id: id
-        }
+        { error: type_error_message(:type_under_review), id: id }
       end
 
       # Saves rule settings on a Creative already saved as a workflow rule.
@@ -53,20 +49,24 @@ module Collavre
         return error if error
 
         errors = settings.assign(rule)
-        return { error: "Invalid rule", details: errors, id: creative.id } if errors.any?
-        return { error: "Failed to save rule", details: creative.errors.full_messages, id: creative.id } unless creative.save
+        return { error: type_error_message(:invalid_rule), details: errors, id: creative.id } if errors.any?
+        return { error: type_error_message(:rule_save_failed), details: creative.errors.full_messages, id: creative.id } unless creative.save
 
         nil
       end
 
       def rule_placement_error(creative, settings, created)
         unless creative.workflow_rule?
-          return { error: "rule requires a workflow_rule Creative; pass creative_type: \"#{RULE_TYPE}\"", id: creative.id }
+          return { error: type_error_message(:rule_type_required, type: RULE_TYPE), id: creative.id }
         end
         unless settings.editable?
-          return { error: "This rule cannot be edited: it must be active and sit directly under an ordinary document", id: creative.id }
+          return { error: type_error_message(:rule_not_editable), id: creative.id }
         end
-        { error: "No admin permission on the rule and its parent Creative", id: creative.id } unless settings.manageable?(created: created)
+        { error: type_error_message(:rule_admin_required), id: creative.id } unless settings.manageable?(created: created)
+      end
+
+      def type_error_message(key, **options)
+        I18n.t("collavre.tools.creative_type_fields.errors.#{key}", **options)
       end
 
       def type_result(creative)

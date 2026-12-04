@@ -1,6 +1,14 @@
 en:
   collavre:
     tools:
+      creative_type_fields:
+        errors:
+          type_under_review: creative_type and rule cannot be changed where ai_write_policy=review applies; ask a human admin to make this change in the UI.
+          invalid_rule: Invalid rule
+          rule_save_failed: Failed to save rule
+          rule_type_required: 'rule requires a workflow_rule Creative; pass creative_type: "%{type}"'
+          rule_not_editable: 'This rule cannot be edited: it must be active and sit directly under an ordinary document.'
+          rule_admin_required: No admin permission on the rule and its parent Creative
       creative_links:
         link_reference: "Linked Creative [%{id}]"
         errors:
