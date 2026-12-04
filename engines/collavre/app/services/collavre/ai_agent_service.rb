@@ -131,7 +131,8 @@ module Collavre
       AiAgent::MessageBuilder.new(
         agent: @agent,
         context: @context,
-        original_comment: @original_comment, task: @task
+        original_comment: @original_comment, task: @task,
+        workflow_contexts: pre_dispatch_contexts
       ).build
     end
 
