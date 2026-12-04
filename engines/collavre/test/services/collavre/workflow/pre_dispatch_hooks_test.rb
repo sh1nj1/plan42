@@ -147,6 +147,19 @@ module Collavre
         assert_not_equal digest, edited.content_digest, "editing an absorbed comment invalidates an approval"
       end
 
+      test "a routed workflow's source message is judged with the instruction" do
+        block = rule("block", { "reason" => "Secret" })
+        save(block, block.data["workflow_rule"].merge("when" => { "body_contains" => [ "sk-live" ] }))
+        with_source = ->(text, _context, _agent) { "Original: token sk-live-123\n\n#{text}" }
+
+        SourceMessage.stub(:prepend_to, with_source) do
+          hooks = self.hooks
+
+          assert hooks.call.block?, "a secret in the routed source message blocks the turn"
+          assert_equal AiAgent::ClaudeChannelAdapter.trigger_content(trigger, @agent), hooks.trigger_content
+        end
+      end
+
       test "a failure while resolving rules allows the turn" do
         rule("block")
 

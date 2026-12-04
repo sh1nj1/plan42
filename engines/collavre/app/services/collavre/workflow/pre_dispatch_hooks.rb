@@ -98,10 +98,11 @@ module Collavre
       # but with the text the agent is actually handed: both delivery paths
       # send the trigger's content, not the comment re-read, so an edit made
       # after dispatch is never judged (or approved) in place of what is sent.
-      # The content also carries the comments TaskCoalescer folded into this
-      # turn, rendered as both delivery paths render them: an absorbed comment
-      # never runs its own hooks, so judging the anchor alone would let it
-      # through unseen, and editing it would not change the approval digest.
+      # The content also carries everything else both delivery paths put in
+      # the trigger (delivered_content): an absorbed comment or a routed
+      # source message never runs these hooks itself, so judging the anchor
+      # alone would let it through unseen, and editing it would not change
+      # the approval digest.
       def comment_context
         trigger_comment = @trigger["comment"]&.deep_stringify_keys
         return unless trigger_comment
@@ -116,8 +117,16 @@ module Collavre
         base.merge("content" => delivered_content(trigger_comment.fetch("content", base["content"])))
       end
 
+      # Mirrors ClaudeChannelAdapter.trigger_content (and MessageBuilder's
+      # trigger): the workflow source message a routed invocation carries,
+      # the quoted creative and the coalesced comments all reach the agent,
+      # so all of them are judged. ResumeContext is left out: it is system
+      # text that changes when a turn resumes, and would invalidate an
+      # approval for content the owner already saw.
       def delivered_content(content)
-        AiAgent::MergedTriggerComments.prepend_to(content, @trigger, agent: @agent)
+        text = SourceMessage.prepend_to(content, @trigger, @agent)
+        text = AiAgent::CreativeQuoteContext.prepend_to(text, Comment.find_by(id: @trigger.dig("comment", "id")))
+        AiAgent::MergedTriggerComments.prepend_to(text, @trigger, agent: @agent)
       end
 
       def record(rule, result)
