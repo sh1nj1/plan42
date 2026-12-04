@@ -22,6 +22,10 @@ module Collavre
         assert @task.reload.failed?
         assert_equal [ "ko" ], locales.map(&:to_s)
         assert_equal "Stopped", @creative.comments.where(user: @agent).sole.content
+
+        @task.update!(status: "running")
+        assert_raises(CancelledError) { block(principal: nil, &->(locale) { locales << locale; "Again" }) }
+        assert_equal I18n.default_locale.to_s, locales.last.to_s
       end
 
       test "a turn that already ended or was superseded is left alone" do
@@ -53,8 +57,8 @@ module Collavre
 
       private
 
-      def block(creative: @creative, &notice)
-        TurnBlock.new(task: @task, agent: @agent, creative: creative, principal: @sender,
+      def block(creative: @creative, principal: @sender, &notice)
+        TurnBlock.new(task: @task, agent: @agent, creative: creative, principal: principal,
                       execution_generation: Orchestration::ExecutionFence.generation(@task)).block!(&notice)
       end
     end
