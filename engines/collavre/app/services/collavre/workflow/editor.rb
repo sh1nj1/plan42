@@ -15,7 +15,7 @@ module Collavre
           id: @rule.id, description: @rule.description,
           rule: @rule.data["workflow_rule"], errors: errors,
           valid: parsed.present?, warnings: rule_warnings(parsed),
-          can_manage: manageable?
+          can_manage: RuleSettings.new(@rule, @user).manageable?
         }
       end
 
@@ -49,12 +49,6 @@ module Collavre
         shared = User.mentionable_for(@rule).ai_agents
         agents = owned_or_searchable.or(shared).chat_capable
         ids ? agents.where(id: ids) : agents
-      end
-
-      # Saving needs admin on the rule and on the document that holds it.
-      def manageable?
-        ids = [ @rule.id, @rule.parent_id ].compact
-        Creatives::PermissionFilter.new(user: @user).readable_ids(ids, min_permission: :admin).size == 2
       end
     end
   end

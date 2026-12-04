@@ -5,17 +5,25 @@ module Tools
   class CreativeUpdateService
     extend T::Sig
     extend ToolMeta
+    include CreativeTypeFields
 
     tool_name "creative_update_service"
-    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval."
+    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
 
     tool_param :id, description: "The ID of the Creative to update.", required: true
     tool_param :description, description: "New content/title for the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Replaces the whole body. If omitted, the description remains unchanged.", required: false
     tool_param :progress, description: "Set to 1.0 to mark a leaf Creative as complete. Only 1.0 is allowed; partial progress and updates on parent Creatives are rejected.", required: false
     tool_param :parent_id, description: "New parent Creative ID to move this Creative under. If omitted, nil, or 0, the parent remains unchanged.", required: false
+    tool_param :creative_type, description: "#{TYPE_PARAM_DESCRIPTION} If omitted, the type remains unchanged.", required: false
+    tool_param :rule, description: "#{RULE_PARAM_DESCRIPTION} If omitted, the rule settings remain unchanged.", required: false
 
-    sig { params(id: Integer, description: T.nilable(String), progress: T.nilable(Numeric), parent_id: T.nilable(Integer)).returns(T::Hash[Symbol, T.untyped]) }
-    def call(id:, description: nil, progress: nil, parent_id: nil)
+    sig do
+      params(
+        id: Integer, description: T.nilable(String), progress: T.nilable(Numeric), parent_id: T.nilable(Integer),
+        creative_type: T.nilable(String), rule: T.nilable(T::Hash[String, T.untyped])
+      ).returns(T::Hash[Symbol, T.untyped])
+    end
+    def call(id:, description: nil, progress: nil, parent_id: nil, creative_type: nil, rule: nil)
       raise "Current.user is required" unless Current.user
 
       creative = Creative.find_by(id: id)
@@ -31,20 +39,33 @@ module Tools
       base = creative.effective_origin
       destination = Creative.find_by(id: parent_id) if parent_id.present? && parent_id != 0
 
+      targets = review_targets(creative, base, destination, progress, parent_id)
+      return type_review_error(id) if type_change_under_review?(creative_type, rule, targets)
+
       Creatives::AiWritePolicy.capture(
-        creatives: review_targets(creative, base, destination, progress, parent_id),
-        anchor: Creatives::AiWritePolicy.agent_anchor || creative
+        creatives: targets, anchor: Creatives::AiWritePolicy.agent_anchor || creative
       ) do
-        base.with_lock do
-          perform_update(
-            creative: creative, base: base, description: description,
-            progress: progress, parent_id: parent_id
-          )
+        with_rule_parent_lock(creative, rule) do
+          base.with_lock do
+            perform_update(
+              creative: creative, base: base, description: description, progress: progress,
+              parent_id: parent_id, creative_type: creative_type, rule: rule
+            )
+          end
         end
       end
     end
 
     private
+
+    # Lock the parent before the rule, as the rule editor does, so the parent
+    # admin check sees a stable placement.
+    def with_rule_parent_lock(creative, rule, &block)
+      parent = creative.parent
+      return yield if rule.nil? || parent.nil?
+
+      parent.with_lock(&block)
+    end
 
     def review_targets(creative, base, destination, progress, parent_id)
       targets = [ creative, base, destination ]
@@ -58,7 +79,7 @@ module Tools
       [ *sources, *sources.flat_map { |source| Creatives::ProgressPropagationTargets.new(source.effective_origin).call } ]
     end
 
-    def perform_update(creative:, base:, description:, progress:, parent_id:)
+    def perform_update(creative:, base:, description:, progress:, parent_id:, creative_type:, rule:)
       description_provided = prepare_description(base, description)
       updates, error = progress_updates(base, progress, creative.id)
       return error if error
@@ -66,7 +87,23 @@ module Tools
       parent_updates, error = parent_updates(creative, parent_id)
       return error if error
 
-      apply_updates(creative, base, updates, parent_updates, description_provided)
+      type_provided = prepare_type(creative, base, creative_type)
+      result = nil
+      Creative.transaction(requires_new: true) do
+        result = apply_updates(creative, base, updates, parent_updates, description_provided || type_provided)
+        result = save_rule(creative, rule) || success_result(creative, base) if result[:success] && !rule.nil?
+        raise ActiveRecord::Rollback if result[:error]
+      end
+      result
+    end
+
+    # The type lives on the origin; the placement decides where a rule would apply.
+    def prepare_type(creative, base, creative_type)
+      return false if creative_type.nil?
+
+      base.creative_type_placement = creative
+      base.creative_type = creative_type
+      true
     end
 
     def prepare_description(base, description)
@@ -128,7 +165,9 @@ module Tools
         id: creative.id,
         description: base.description,
         parent_id: creative.parent_id,
-        progress: base.progress
+        progress: base.progress,
+        # A link row shows its origin's type unless it carries its own rule.
+        **type_result(creative.workflow_rule? ? creative : base)
       }
     end
 
