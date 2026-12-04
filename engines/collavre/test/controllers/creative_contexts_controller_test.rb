@@ -36,6 +36,27 @@ class CreativeContextsControllerTest < ActionDispatch::IntegrationTest
     assert ctx["inherited"]
   end
 
+  test "GET contexts reports how many workflow rules each context holds" do
+    rules = Collavre::Creative.create!(description: "Automation", user: @admin)
+    Collavre::Creative.create!(description: "Rule", user: @admin, parent: rules,
+                               data: { "kind" => "workflow_rule", "workflow_rule" => { "on" => "comment_created" } })
+    @feature_a.update!(data: { "context_ids" => [ rules.id, @development.id ] })
+
+    get contexts_creative_path(@feature_a), headers: { "ACCEPT" => "application/json" }
+
+    assert_response :success
+    counts = JSON.parse(response.body)["contexts"].to_h { |ctx| [ ctx["id"], ctx["rule_count"] ] }
+    assert_equal({ rules.id => 1, @development.id => 0 }, counts)
+  end
+
+  test "GET contexts skips context ids whose creative no longer exists" do
+    @feature_a.update_column(:data, { "context_ids" => [ @development.id, -1 ] })
+
+    get contexts_creative_path(@feature_a), headers: { "ACCEPT" => "application/json" }
+
+    assert_equal [ @development.id ], JSON.parse(response.body)["contexts"].map { |ctx| ctx["id"] }
+  end
+
   test "PATCH update_contexts sets context_ids" do
     patch update_contexts_creative_path(@features), params: {
       context_ids: [ @development.id ]

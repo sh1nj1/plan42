@@ -14,7 +14,7 @@ module Collavre
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
         @agent.reload.update!(routing_expression: "true", endpoint_health_status: :online,
                               endpoint_health_checked_at: Time.current)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Routing", data: { "context_ids" => [ @workflow.id ] })
         grant_feedback(@agent)
         @other = User.create!(email: "workflow-agent@example.com", name: "Workflow agent", password: "password",
@@ -22,7 +22,6 @@ module Collavre
                               endpoint_health_checked_at: Time.current)
         grant_feedback(@other)
         @context = { "creative" => { "id" => @creative.id }, "event_name" => "comment_created", "chat" => {} }
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
       end
 
       test "no pinned workflow falls back to agent routing" do
@@ -31,13 +30,13 @@ module Collavre
       end
 
       [ [], [ { "context_ids" => [ 1 ] } ], "legacy", 42, 1.5, true, false, nil ].each do |metadata|
-        test "on mode falls back for non-object target metadata #{metadata.inspect}" do
+        test "falls back for non-object target metadata #{metadata.inspect}" do
           Creative.where(id: @creative.id).update_all([ "data = ?", metadata.to_json ])
 
           assert_equal [ @agent ], match
         end
 
-        test "on mode preserves pins through non-object ancestor metadata #{metadata.inspect}" do
+        test "preserves pins through non-object ancestor metadata #{metadata.inspect}" do
           grandparent = create_workflow_creative(description: "Grandparent",
             data: { "context_ids" => [ @workflow.id ] })
           parent = create_workflow_creative(description: "Parent", parent: grandparent)
@@ -52,6 +51,56 @@ module Collavre
       test "an unconditional rule chooses its agent exclusively" do
         agent_rule
         assert_equal [ @other ], match
+      end
+
+      test "matched rules always route without any matching policy" do
+        assert_empty OrchestratorPolicy.where(policy_type: "matching")
+        rule = agent_rule
+        matcher = Matcher.new(@context)
+        assert_equal [ @other ], matcher.match
+        assert_equal rule.id, matcher.workflow_rule.creative_id
+      end
+
+      test "legacy workflow routing policies no longer disable rules" do
+        %w[off shadow].each do |legacy|
+          OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => legacy })
+        end
+        agent_rule
+        assert_equal [ @other ], match
+      end
+
+      test "auto rule selects agents by ordinary expression routing and keeps the workflow" do
+        rule = auto_rule
+        matcher = Matcher.new(@context)
+        assert_equal [ @agent ], matcher.match
+        assert_equal rule.id, matcher.workflow_rule.creative_id
+        assert matcher.workflow_rule.auto?
+        assert_equal rule.data["workflow_rule"].merge("instruction" => rule.description), matcher.workflow_snapshot
+      end
+
+      test "auto rule selects the topic primary agent" do
+        @other.update!(routing_expression: "true")
+        pin_primary
+        rule = auto_rule
+        matcher = Matcher.new(@context)
+        assert_equal [ @agent ], matcher.match
+        assert_equal rule.id, matcher.workflow_rule.creative_id
+      end
+
+      test "auto rule with no routable agent is an exclusive empty decision that keeps the rule" do
+        @agent.update!(routing_expression: nil)
+        rule = auto_rule
+        matcher = Matcher.new(@context)
+        warnings = []
+        Rails.logger.stub(:warn, ->(line) { warnings << line }) { assert_empty matcher.match }
+        assert_equal rule.id, matcher.workflow_rule.creative_id
+        assert warnings.any? { |line| line.include?("workflow_no_eligible_responder rule_id=#{rule.id}") }
+      end
+
+      test "auto rule ignores agents named by later rules" do
+        auto_rule(sequence: 1)
+        agent_rule(sequence: 2)
+        assert_equal [ @agent ], match
       end
 
       test "a shared workflow pin chooses the origin rule agent instead of the expression agent" do
@@ -76,81 +125,76 @@ module Collavre
         assert_equal [ @other ], match
       end
 
-      %w[on shadow].each do |routing_mode|
-        [ false, true ].each do |missing_author|
-          test "#{routing_mode} looks up #{missing_author ? 'missing' : 'present'} author once across all workflow rules" do
-            mode(routing_mode)
-            author = missing_author ? nil : @user
-            @context["comment"] = { "user_id" => author&.id, "content" => "Ready" }
-            original_context = @context.deep_dup
-            rules = Array.new(Workflow::Resolver::MAX_RULES) do |index|
-              routing_rule(index, { "author_agent" => false, "body_contains" => [ "absent" ] })
-            end
-            rules[-1] = routing_rule(rules.size, { "author_agent" => false })
-            calls = []
-            finder = ->(attributes) { calls << attributes; author }
-            matcher = Matcher.new(@context)
-
-            matcher.stub(:workflow_rules, rules) do
-              User.stub(:find_by, finder) do
-                expected = routing_mode == "on" && author ? @other : @agent
-                assert_equal [ expected ], matcher.match
-              end
-            end
-
-            assert_equal 1, calls.size
-            assert_equal({ id: author&.id }, calls.first)
-            assert_equal original_context, @context
+      [ false, true ].each do |missing_author|
+        test "looks up #{missing_author ? 'missing' : 'present'} author once across all workflow rules" do
+                    author = missing_author ? nil : @user
+          @context["comment"] = { "user_id" => author&.id, "content" => "Ready" }
+          original_context = @context.deep_dup
+          rules = Array.new(Workflow::Resolver::MAX_RULES) do |index|
+            routing_rule(index, { "author_agent" => false, "body_contains" => [ "absent" ] })
           end
-        end
-
-        test "#{routing_mode} skips author lookups without author predicates or after source and event mismatches" do
-          mode(routing_mode)
-          @context["comment"] = { "user_id" => @user.id }
-          @context[SystemEvents::Envelope::KEY] = SystemEvents::Envelope.root(
-            "comment_created", source: "comment_callback"
-          ).to_h
-          conditions = [
-            { "body_contains" => [ "absent" ] },
-            { "source" => [ "cron" ], "author_agent" => false },
-            { "author_agent" => false }
-          ]
-          rules = conditions.each_with_index.map { |condition, index| routing_rule(index, condition) }
-          rules[-1] = rules.last.with(event_name: "other_event")
+          rules[-1] = routing_rule(rules.size, { "author_agent" => false })
+          calls = []
+          finder = ->(attributes) { calls << attributes; author }
           matcher = Matcher.new(@context)
 
           matcher.stub(:workflow_rules, rules) do
-            User.stub(:find_by, ->(*) { flunk "author must not be queried" }) do
-              assert_equal [ @agent ], matcher.match
-            end
-          end
-        end
-
-        test "#{routing_mode} looks up authors independently for separate events" do
-          mode(routing_mode)
-          rules = [ routing_rule(1, { "author_agent" => false }) ]
-          calls = []
-          finder = lambda do |attributes|
-            calls << attributes
-            [ @user, @agent ].find { |author| author.id == attributes[:id] }
-          end
-
-          User.stub(:find_by, finder) do
-            [ @user, @agent ].each do |author|
-              context = @context.merge("comment" => { "user_id" => author.id })
-              matcher = Matcher.new(context)
-              matcher.stub(:workflow_rules, rules) do
-                expected = routing_mode == "on" && author == @user ? @other : @agent
-                assert_equal [ expected ], matcher.match
-              end
+            User.stub(:find_by, finder) do
+              expected = author ? @other : @agent
+              assert_equal [ expected ], matcher.match
             end
           end
 
-          assert_equal [ { id: @user.id }, { id: @agent.id } ], calls
+          assert_equal 1, calls.size
+          assert_equal({ id: author&.id }, calls.first)
+          assert_equal original_context, @context
         end
       end
 
-      test "Liquid failures identify the rule without exposing its condition in either routing mode" do
+      test "skips author lookups without author predicates or after source and event mismatches" do
+                @context["comment"] = { "user_id" => @user.id }
+        @context[SystemEvents::Envelope::KEY] = SystemEvents::Envelope.root(
+          "comment_created", source: "comment_callback"
+        ).to_h
+        conditions = [
+          { "body_contains" => [ "absent" ] },
+          { "source" => [ "cron" ], "author_agent" => false },
+          { "author_agent" => false }
+        ]
+        rules = conditions.each_with_index.map { |condition, index| routing_rule(index, condition) }
+        rules[-1] = rules.last.with(event_name: "other_event")
+        matcher = Matcher.new(@context)
+
+        matcher.stub(:workflow_rules, rules) do
+          User.stub(:find_by, ->(*) { flunk "author must not be queried" }) do
+            assert_equal [ @agent ], matcher.match
+          end
+        end
+      end
+
+      test "looks up authors independently for separate events" do
+                rules = [ routing_rule(1, { "author_agent" => false }) ]
+        calls = []
+        finder = lambda do |attributes|
+          calls << attributes
+          [ @user, @agent ].find { |author| author.id == attributes[:id] }
+        end
+
+        User.stub(:find_by, finder) do
+          [ @user, @agent ].each do |author|
+            context = @context.merge("comment" => { "user_id" => author.id })
+            matcher = Matcher.new(context)
+            matcher.stub(:workflow_rules, rules) do
+              expected = author == @user ? @other : @agent
+              assert_equal [ expected ], matcher.match
+            end
+          end
+        end
+
+        assert_equal [ { id: @user.id }, { id: @agent.id } ], calls
+      end
+
+      test "Liquid failures identify the rule without exposing its condition" do
         failing_rules = 2.times.map do |index|
           rule = agent_rule(sequence: index)
           rule.data["workflow_rule"]["when"] = { "liquid" => "{% confidential_customer_tag %}" }
@@ -159,16 +203,13 @@ module Collavre
         end
         agent_rule(sequence: 3)
 
-        %w[on shadow].each do |routing_mode|
-          mode(routing_mode)
-          lines = []
-          Rails.logger.stub(:error, ->(line) { lines << line }) do
-            assert_equal [ routing_mode == "on" ? @other : @agent ], match
-          end
-          assert_equal failing_rules.map { |rule|
-            "[Workflow::Conditions] Liquid error=Liquid::SyntaxError rule_id=#{rule.id}"
-          }, lines
+        lines = []
+        Rails.logger.stub(:error, ->(line) { lines << line }) do
+          assert_equal [ @other ], match
         end
+        assert_equal failing_rules.map { |rule|
+          "[Workflow::Conditions] Liquid error=Liquid::SyntaxError rule_id=#{rule.id}"
+        }, lines
       end
 
       %w[none human].each do |type|
@@ -195,13 +236,14 @@ module Collavre
         assert_exclusive_empty
       end
 
-      test "own pins precede inherited workflow pins" do
-        inherited = create_workflow
+      # Context bar order: contexts inherited from ancestors come first.
+      test "inherited context rules precede own context rules" do
+        inherited = create_rule_container
         parent = create_workflow_creative(description: "Parent", data: { "context_ids" => [ inherited.id ] })
         @creative.update!(parent: parent)
         create_workflow_rule(parent: inherited, handler: { "type" => "none" })
         agent_rule
-        assert_equal [ @other ], match
+        assert_equal [], match
       end
 
       test "disabled workflow pins fall back" do
@@ -224,61 +266,21 @@ module Collavre
         assert_equal [ @other ], match
       end
 
-      test "off never constructs a workflow resolver" do
-        mode("off")
-        agent_rule
-        Workflow::Resolver.stub(:new, ->(*) { flunk "off must not resolve workflows" }) do
-          assert_equal [ @agent ], match
-        end
-      end
-
-      test "shadow mismatch returns exact expression result and logs the decision" do
-        mode("shadow")
-        agent_rule
-        result = [ @agent ]
-        matcher = Matcher.new(@context)
-        lines = capture_shadow do
-          matcher.stub(:match_by_expression, result) { assert_same result, matcher.match }
-        end
-        assert_equal 1, lines.size
-        assert_includes lines.first, "agree=false"
-        assert_includes lines.first, "workflow=[#{@other.id}]"
-        assert_includes lines.first, "expression=[#{@agent.id}]"
-        assert_includes lines.first, "rules=1"
-      end
-
-      test "shadow resolver failure is isolated and never retried for diagnostics" do
-        mode("shadow")
-        calls = 0
-        resolver = Object.new
-        resolver.define_singleton_method(:rules) { calls += 1; raise "private content" }
-        lines = capture_shadow do
-          Workflow::Resolver.stub(:new, resolver) { assert_equal [ @agent ], match }
-        end
-        assert_equal 1, calls
-        assert_equal 1, lines.size
-        assert_includes lines.first, 'error="RuntimeError"'
-        refute_includes lines.first, "private content"
-      end
-
       test "mention wins before workflow resolution" do
         agent_rule
         @context["chat"] = { "mentioned_user" => { "id" => @agent.id } }
         Workflow::Resolver.stub(:new, ->(*) { flunk "mention must win" }) { assert_equal [ @agent ], match }
       end
 
-      %w[on off shadow].each do |routing_mode|
-        test "#{routing_mode} preserves the session identity before resolving workflows" do
-          mode(routing_mode)
-          pin_session
-          agent_rule
-          matcher = Matcher.new(@context)
-          Workflow::Resolver.stub(:new, ->(*) { flunk "session topics must not resolve workflows" }) do
-            assert_equal [ @agent ], matcher.match
-          end
-          assert_nil matcher.workflow_rule
-          assert_nil matcher.workflow_snapshot
+      test "preserves the session identity before resolving workflows" do
+        pin_session
+        agent_rule
+        matcher = Matcher.new(@context)
+        Workflow::Resolver.stub(:new, ->(*) { flunk "session topics must not resolve workflows" }) do
+          assert_equal [ @agent ], matcher.match
         end
+        assert_nil matcher.workflow_rule
+        assert_nil matcher.workflow_snapshot
       end
 
       test "ineligible session identity blocks workflow and expression fallback" do
@@ -348,30 +350,6 @@ module Collavre
         assert_empty match
       end
 
-      %w[off shadow].each do |routing_mode|
-        test "#{routing_mode} preserves topic primary routing without workflow effects" do
-          mode(routing_mode)
-          pin_primary
-          agent_rule
-          matcher = Matcher.new(@context)
-          assert_no_difference [ "Workflow::Execution.count", "Workflow::Outbox.count" ] do
-            assert_equal [ @agent ], matcher.match
-          end
-          assert_nil matcher.workflow_rule
-          assert_nil matcher.workflow_snapshot
-        end
-      end
-
-      test "shadow compares the workflow against the primary agent" do
-        mode("shadow")
-        pin_primary
-        agent_rule
-        lines = capture_shadow { assert_equal [ @agent ], match }
-        assert_includes lines.first, "workflow=[#{@other.id}]"
-        assert_includes lines.first, "expression=[#{@agent.id}]"
-        assert_includes lines.first, "agree=false"
-      end
-
       test "workflow dispatch remains permitted by assignment revalidation entry points" do
         agent_rule
         topic = @creative.topics.create!(name: "Unassigned", user: @user)
@@ -415,27 +393,7 @@ module Collavre
         Workflow::Resolver.stub(:new, ->(*) { flunk "review must win" }) { assert_equal [ @agent ], match }
       end
 
-      test "shadow miss and empty expression agree" do
-        mode("shadow")
-        @agent.update!(routing_expression: nil)
-        lines = capture_shadow { assert_empty match }
-        assert_includes lines.first, "agree=true"
-        assert_includes lines.first, "workflow=[] expression=[]"
-        assert_includes lines.first, "rules=0"
-      end
-
-      test "shadow compares sorted IDs while preserving expression order" do
-        mode("shadow")
-        create_workflow_rule(parent: @workflow, handler: { "type" => "agent", "agent_ids" => [ @other.id, @agent.id ] })
-        result = [ @other, @agent ].sort_by(&:id).reverse
-        matcher = Matcher.new(@context)
-        lines = capture_shadow do
-          matcher.stub(:match_by_expression, result) { assert_same result, matcher.match }
-        end
-        assert_includes lines.first, "agree=true"
-      end
-
-      test "on propagates unexpected workflow errors" do
+      test "propagates unexpected workflow errors" do
         Workflow::Resolver.stub(:new, ->(*) { raise "resolver failed" }) do
           assert_raises(RuntimeError) { match }
         end
@@ -455,70 +413,6 @@ module Collavre
           "type" => "agent", "agent_ids" => [ @other.id, @agent.id, @user.id, @other.id ]
         })
         assert_equal [ @agent, @other ].sort_by(&:id), match
-      end
-
-      test "shadow logger failures cannot kill fallback routing even after workflow errors" do
-        mode("shadow")
-        Rails.logger.stub(:info, ->(*) { raise "logger failed" }) do
-          assert_equal [ @agent ], match
-          Workflow::Resolver.stub(:new, ->(*) { raise "resolver failed" }) do
-            assert_equal [ @agent ], match
-          end
-        end
-      end
-
-      test "shadow escapes caller metadata into a single parseable line" do
-        mode("shadow")
-        @context["event_name"] = "caller\nevent\twith spaces"
-        @context["event"] = SystemEvents::Envelope.root("comment_created").with(
-          correlation_id: "request\nforged=true \"quoted\""
-        ).to_h
-        lines = capture_shadow { assert_equal [ @agent ], match }
-        assert_equal 1, lines.size
-        assert_equal 1, lines.first.lines.size
-        assert_includes lines.first, "event=#{@context['event_name'].to_json}"
-        assert_includes lines.first, "correlation_id=#{@context.dig('event', 'correlation_id').to_json}"
-      end
-
-      test "shadow diagnostic encoding errors cannot interrupt expression routing" do
-        mode("shadow")
-        @context["event"] = SystemEvents::Envelope.root("comment_created").with(
-          correlation_id: "\xFF".dup.force_encoding(Encoding::UTF_8)
-        ).to_h
-        assert_equal [ @agent ], match
-      end
-
-      test "shadow condition failures are isolated and error metadata resets on recovery" do
-        mode("shadow")
-        agent_rule
-        matcher = Matcher.new(@context)
-        conditions = Workflow::Conditions.new({}, @context)
-        lines = capture_shadow do
-          conditions.stub(:match?, ->(*) { raise "private condition content" }) do
-            Workflow::Conditions.stub(:new, conditions) do
-              assert_equal [ @agent ], matcher.match
-            end
-          end
-          assert_equal [ @agent ], matcher.match
-        end
-        assert_includes lines.first, 'error="RuntimeError"'
-        assert_includes lines.last, "error=null"
-        assert_includes lines.last, "rules=1"
-        refute_includes lines.join, "private condition content"
-      end
-
-      test "shadow memoizes rule resolution including its diagnostic count" do
-        mode("shadow")
-        agent_rule
-        resolver = Workflow::Resolver.new(@context)
-        calls = 0
-        original = resolver.method(:rules)
-        resolver.define_singleton_method(:rules) { calls += 1; original.call }
-        matcher = Matcher.new(@context)
-        Workflow::Resolver.stub(:new, resolver) do
-          capture_shadow { 2.times { assert_equal [ @agent ], matcher.match } }
-        end
-        assert_equal 1, calls
       end
 
       test "workflow misses retain live channel and expression participation behavior" do
@@ -564,8 +458,8 @@ module Collavre
         create_workflow_rule(parent: @workflow, handler: { "type" => "agent", "agent_ids" => [ agent.id ] }, **attributes)
       end
 
-      def mode(value)
-        @policy.update!(config: { "workflow_routing" => value })
+      def auto_rule(**attributes)
+        create_workflow_rule(parent: @workflow, handler: { "type" => "agent", "agent_ids" => [] }, **attributes)
       end
 
       def match
@@ -577,12 +471,6 @@ module Collavre
         matcher.stub(:match_by_expression, -> { flunk "matched workflow must not evaluate expressions" }) do
           assert_empty matcher.match
         end
-      end
-
-      def capture_shadow
-        lines = []
-        Rails.logger.stub(:info, ->(line) { lines << line if line.include?("workflow_shadow") }) { yield }
-        lines
       end
     end
   end

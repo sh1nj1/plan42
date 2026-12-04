@@ -15,13 +15,12 @@ module Collavre
         @adapter = ActiveJob::Base.queue_adapter
         ActiveJob::Base.queue_adapter = :test
         @owner = users(:one)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @rule = create_workflow_rule(parent: @workflow, handler: { "type" => "human" })
         @creative = create_workflow_creative(description: "Committed workflow", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, user: @owner, name: "Committed workflow")
         @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "topic_name" => @topic.name }))
         @comment = Comment.create!(creative: @creative, topic: @topic, user: @owner, content: "Committed input", skip_dispatch: true)
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         @context = @comment.dispatch_payload.deep_stringify_keys
         @invocation = { source: "drop_trigger", job_id: SecureRandom.uuid }
       end
@@ -42,7 +41,6 @@ module Collavre
         Topic.where.not(id: @initial_topic_ids).destroy_all if @initial_topic_ids
         @creative&.destroy!
         @workflow&.destroy!
-        @policy&.destroy!
         ActiveJob::Base.queue_adapter = @adapter
       end
 

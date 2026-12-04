@@ -210,7 +210,6 @@ module Collavre
       # Every policy type keeps global < creative < topic precedence now that
       # all of them come from one read.
       {
-        "matching" => "workflow_routing",
         "arbitration" => "strategy",
         "scheduling" => "max_concurrent_jobs",
         "stuck_detection" => "task_stuck_threshold_minutes",
@@ -235,7 +234,6 @@ module Collavre
       end
 
       test "one resolver reads context policies once for every policy type" do
-        OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "off" })
         OrchestratorPolicy.create!(policy_type: "arbitration", scope_type: "Creative", scope_id: @creative.id,
                                    config: { "strategy" => "round_robin" })
         OrchestratorPolicy.create!(policy_type: "scheduling", scope_type: "Topic", scope_id: @topic.id,
@@ -243,13 +241,17 @@ module Collavre
         resolver = PolicyResolver.new(@context)
 
         assert_queries_match(/orchestrator_policies/, count: 1) do
-          assert_equal "off", resolver.workflow_routing_mode
           assert_equal "round_robin", resolver.arbitration_config["strategy"]
           assert_equal 3, resolver.topic_max_concurrent_jobs
           assert resolver.loop_breaker_enabled?
           assert resolver.stuck_detection_enabled?
           assert_nil resolver.collaboration_config["mention_rule"]
         end
+      end
+
+      test "workflow routing mode is no longer a policy" do
+        refute PolicyResolver::DEFAULTS.key?("matching")
+        refute_respond_to PolicyResolver.new(@context), :workflow_routing_mode
       end
 
       test "agent scheduling policies are read once per agent" do

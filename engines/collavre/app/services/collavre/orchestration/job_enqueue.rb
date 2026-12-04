@@ -92,9 +92,8 @@ module Collavre
         # returns its agent although all it created was a queued row — and a
         # drop says this agent is answering that comment inside a turn
         # already running. Reporting nothing is how a caller learns *no agent
-        # was scheduled*: DropTriggerJob#dispatch_trigger raises
-        # DispatchFailedError on an empty result and retries a trigger that
-        # was covered, three times, and calls the job failed at the end of it.
+        # was scheduled*, so a caller that retries on an empty result would
+        # retry a comment that was covered.
         # A per-agent override may change what the policies are keyed on, so
         # only the unmodified dispatch context shares the dispatch's resolver.
         resolver = policy_resolver if context.equal?(@context)

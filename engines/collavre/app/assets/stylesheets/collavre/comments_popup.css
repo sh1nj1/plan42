@@ -1510,8 +1510,16 @@ body.chat-fullscreen {
 
 .context-chip svg,
 .context-toggle-btn svg,
-.drop-trigger-toggle-btn svg {
+.loop-status-btn svg {
     vertical-align: middle;
+    flex-shrink: 0;
+}
+
+/* A context holding workflow rules shows ⚡ in place of the link icon. */
+.context-rule-icon,
+.entity-list-item-icon-rule {
+    font-size: 12px;
+    line-height: 1;
     flex-shrink: 0;
 }
 
@@ -1610,8 +1618,8 @@ body.chat-fullscreen {
     border-color: var(--color-secondary-active);
 }
 
-/* Drop trigger toggle button */
-.drop-trigger-toggle-btn {
+/* Repeat loop status button */
+.loop-status-btn {
     font-size: 0.75em;
     padding: 0.15em 0.4em;
     border-radius: 8px;
@@ -1622,20 +1630,8 @@ body.chat-fullscreen {
     white-space: nowrap;
 }
 
-.drop-trigger-toggle-btn:hover {
+.loop-status-btn:hover {
     background: var(--color-secondary-background);
-}
-
-.drop-trigger-toggle-btn.drop-trigger-active {
-    background: color-mix(in srgb, var(--color-warning) 20%, transparent);
-    color: var(--color-warning);
-    border-color: var(--color-warning);
-}
-
-.drop-trigger-toggle-btn.drop-trigger-active svg {
-    stroke: var(--color-warning);
-    fill: var(--color-warning);
-    fill-opacity: 0.2;
 }
 
 .topic-tag {
@@ -2112,6 +2108,15 @@ body.chat-fullscreen {
 .topic-branch-icon:hover {
     opacity: 1;
 }
+/* ⚡ in place of "#": a loop is in progress in this topic. Dimmed while it
+   waits (paused, awaiting the user, stuck). */
+.topic-loop-marker {
+    margin-right: 1px;
+    opacity: 0.55;
+}
+.topic-loop-marker--active {
+    opacity: 1;
+}
 .archive-topic-btn,
 .unarchive-topic-btn {
     background: none;
@@ -2576,4 +2581,57 @@ li:hover .topic-create-option {
     color: var(--color-text);
     background: var(--surface-hover);
     font-size: 0.75rem;
+}
+
+/* Run chip: the selected topic's live loop and its controls. */
+.loop-run-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin: 0.25em 0;
+    padding: 2px 8px;
+    border: 1px solid var(--color-border, currentcolor);
+    border-radius: var(--radius-round, 999px);
+    font-size: 0.85em;
+}
+
+.loop-run-chip[hidden],
+.loop-run-chip-action[hidden] {
+    display: none;
+}
+
+.loop-run-chip[data-state="running"] .loop-run-chip-status,
+.loop-run-chip[data-state="pending_verification"] .loop-run-chip-status {
+    color: var(--color-active);
+}
+
+.loop-run-chip-detail {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.loop-run-chip-actions {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+}
+
+.loop-run-chip-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.loop-run-chip-icon {
+    width: 1em;
+    height: 1em;
 }

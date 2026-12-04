@@ -9,6 +9,7 @@ require_relative "../../../test/support/coverage" # no-op unless COVERAGE is set
 require_relative "../../../config/environment"
 require "rails/test_help"
 require "minitest/mock"
+require_relative "support/loop_run_test_helper"
 
 # The `collavre` test helper (below) exposes the bare
 # `Collavre::Engine.routes.url_helpers` module, which has no request context.
@@ -24,6 +25,7 @@ Collavre::Engine.routes.default_url_options[:host] ||= "www.example.com"
 module ActiveSupport
   class TestCase
     include ActiveJob::TestHelper
+    include LoopRunTestHelper
 
     # Run tests in parallel with specified workers
     parallelize(workers: :number_of_processors)

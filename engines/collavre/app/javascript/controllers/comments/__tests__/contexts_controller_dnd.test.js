@@ -184,6 +184,18 @@ test('context patch requests a JSON response', async () => {
   }
 })
 
+test('a saved context patch offers access to the agents its rules are missing', async () => {
+  const originalFetch = global.fetch
+  const body = { missing_agents: [] }
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body) })
+  try {
+    expect(await controller._sendContextPatch('42', { context_ids: [10, 30] })).toBe(true)
+    await expect(controller.agentAccessPrompt).resolves.toBe(false)
+  } finally {
+    global.fetch = originalFetch
+  }
+})
+
 test('context patch reports network uncertainty and successful writes distinctly', async () => {
   const originalFetch = global.fetch
   global.fetch = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: true })

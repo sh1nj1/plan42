@@ -8,6 +8,11 @@ module Collavre
 
     private
 
+    # The topic whose loop this job evaluates (the task's topic).
+    def loop_topic_id
+      @loop_topic_id
+    end
+
     def decision_agent(agents, task_agent_id = nil)
       eligible = agents.compact.uniq(&:id)
       native = eligible.select { |agent| agent.supports?(:judge) }
@@ -22,7 +27,7 @@ module Collavre
 
     # Goal plus the context creatives of both parent and child the verifier may read.
     def collect_loop_instructions(child_creative, parent_creative, verifier)
-      parts = [ child_creative.data&.dig("trigger", "loop", "goal") ].compact
+      parts = [ LoopState.goal(child_creative, topic: loop_topic_id) ].compact
       contexts = (parent_creative.context_creatives.to_a + child_creative.context_creatives.to_a).uniq(&:id)
       contexts.each do |ctx|
         next unless Creatives::PermissionChecker.current_allowed?(ctx.id, verifier, :read)
@@ -89,7 +94,7 @@ module Collavre
     # Evaluate only the accepted task's reply, never another same-agent turn.
     def find_last_agent_comment(creative, topic, task)
       comment = creative.comments.find_by(task_id: task.id, topic_id: topic.id, user_id: task.agent_id)
-      if !comment && creative.keep_loop? && task.done?
+      if !comment && creative.keep_loop?(topic: loop_topic_id) && task.done?
         update_loop_data(creative, state: "awaiting_user", infra_retry_count: 0)
       end
       comment
@@ -98,22 +103,19 @@ module Collavre
     # Single method to update loop state — avoids multiple DB writes per Job execution.
     # Only the keys passed in `changes` are updated; others are preserved.
     def update_loop_data(child_creative, **changes)
-      child_creative.with_lock do
-        data = child_creative.data || {}
-        trigger = data["trigger"] || {}
-        loop_data = trigger["loop"] || {}
-        validate_loop_snapshot!(loop_data, child_creative)
-        apply_loop_changes(loop_data, changes)
-        trigger["loop"] = loop_data
-        data["trigger"] = trigger
-        child_creative.update!(data: data)
+      LoopState.with_lock(child_creative, topic: loop_topic_id) do
+        loop_data = LoopState.update!(child_creative, topic: loop_topic_id, create: true) do |config|
+          validate_loop_snapshot!(config, child_creative)
+          apply_loop_changes(config, changes)
+        end
         @loop_expected_state = loop_data["state"] if defined?(@loop_expected_state)
       end
     end
 
     def validate_loop_snapshot!(loop_data, creative)
       if defined?(@loop_generation)
-        raise StaleLoopError unless KeepLoop.admit!(creative, generation: @loop_generation, comment_id: @loop_current_comment_id)
+        raise StaleLoopError unless KeepLoop.admit!(creative, topic: loop_topic_id, generation: @loop_generation,
+                                                              comment_id: @loop_current_comment_id)
       elsif defined?(@loop_start_comment_id) && loop_data["start_comment_id"] != @loop_start_comment_id
         raise StaleLoopError
       end
@@ -138,15 +140,16 @@ module Collavre
 
     def post_loop_instruction(creative, **attributes)
       Comments::TopicMutation.call(attributes.fetch(:topic_id), creative.id) do
-        creative.with_lock do
-          validate_loop_snapshot!(creative.data&.dig("trigger", "loop") || {}, creative)
-          goal = creative.data&.dig("trigger", "loop", "goal")
-          if creative.keep_loop? && goal.present?
+        LoopState.with_lock(creative, topic: attributes.fetch(:topic_id)) do
+          loop_data = LoopState.read(creative, topic: loop_topic_id) || {}
+          validate_loop_snapshot!(loop_data, creative)
+          goal = LoopState.goal(creative, topic: loop_topic_id)
+          if creative.keep_loop?(topic: loop_topic_id) && goal.present?
             attributes[:content] = "#{attributes.fetch(:content)}\n\n#{I18n.t('collavre.comments.keep_command.goal_context', goal: goal)}"
           end
           comment = creative.comments.create!(**attributes, loop_continuation: true, skip_dispatch: true)
-          agents = SystemEvents::Dispatcher.dispatch("comment_created", comment.dispatch_payload,
-            source: "comment_callback", require_enqueue_ack: creative.keep_loop?)
+          agents = SystemEvents::Dispatcher.dispatch("comment_created", LoopState.continuation_payload(comment.dispatch_payload, loop_data),
+            source: "comment_callback", require_enqueue_ack: creative.keep_loop?(topic: loop_topic_id))
           comment.send(:reconcile_loop_dispatch, agents)
         end
       end
@@ -159,21 +162,19 @@ module Collavre
     def restore_retryable_loop_turn(creative)
       return unless @loop_original_data
 
-      creative.with_lock do
-        config = creative.data&.dig("trigger", "loop") || {}
+      LoopState.with_lock(creative, topic: loop_topic_id) do
+        config = LoopState.read(creative, topic: loop_topic_id) || {}
         validate_loop_snapshot!(config, creative)
-        restored = @loop_original_data.merge("control_version" => config.fetch("control_version", 0) + 1)
-        data = creative.data.deep_dup
-        data["trigger"]["loop"] = restored
-        creative.update!(data: data)
+        LoopState.replace!(creative, @loop_original_data.merge("control_version" => config.fetch("control_version", 0) + 1),
+                           topic: loop_topic_id)
       end
     rescue StaleLoopError
       nil
     end
 
     def continuation_agent(creative, topic)
-      agent = creative.trigger_loop_agent
-      if creative.keep_loop_agent_unavailable?
+      agent = creative.trigger_loop_agent(topic: loop_topic_id)
+      if creative.saved_loop_agent_unavailable?(topic: loop_topic_id)
         update_loop_data(creative, state: "awaiting_user")
         post_loop_notice(creative, topic, I18n.t("collavre.comments.keep_command.agent_not_authorized"))
         raise StaleLoopError
@@ -184,8 +185,8 @@ module Collavre
     # A notice about this job's state write is dropped once a later control write supersedes it.
     def post_loop_notice(creative, topic, content)
       Comments::TopicMutation.call(topic.id, creative.id) do
-        creative.with_lock do
-          validate_loop_snapshot!(creative.data&.dig("trigger", "loop") || {}, creative)
+        LoopState.with_lock(creative, topic: topic) do
+          validate_loop_snapshot!(LoopState.read(creative, topic: topic) || {}, creative)
           post_system_notice(creative, topic, content)
         end
       end

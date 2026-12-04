@@ -1,0 +1,23 @@
+en:
+  collavre:
+    automation:
+      badge_title:
+        one: "%{count} automation rule applies here"
+        other: "%{count} automation rules apply here"
+      loop_states:
+        idle: Idle
+        running: Running
+        pending_verification: Verifying
+        paused: Paused
+        awaiting_user: Awaiting user
+        stuck: Stuck
+        completed: Completed
+        max_reached: Max reached
+      run_chip:
+        label: Loop run
+        pause: Pause
+        resume: Resume
+        restart: Restart
+        stop: Stop
+        stop_confirm: Stop this loop? The agent will not continue it.
+        control_failed: Could not update the loop.

@@ -31,8 +31,8 @@ module Collavre
       @cron_badge_decorator = Topics::CronBadgeDecorator.new(@creative, main_topic_id, can_write, view_context)
 
       render json: {
-        topics: active_topics.map { |t| topic_json(t, unread_count: unread_counts_by_topic.fetch(t.id, 0)) },
-        archived_topics: archived_topics.map { |t| topic_json(t, unread_count: unread_counts_by_topic.fetch(t.id, 0)) },
+        topics: listed_topics_json(active_topics, unread_counts_by_topic),
+        archived_topics: listed_topics_json(archived_topics, unread_counts_by_topic),
         can_manage: can_manage,
         can_create_topic: can_write,
         can_set_primary_agent: can_write,
@@ -336,11 +336,17 @@ module Collavre
       Topics::NextName.for(@creative)
     end
 
+    # The sidebar entries, each with its unread count and its loop (⚡ marker).
+    def listed_topics_json(topics, unread_counts)
+      loop_runs = LoopRun.live.where(topic_id: topics.map(&:id)).index_by(&:topic_id)
+      topics.map { |t| topic_json(t, unread_count: unread_counts.fetch(t.id, 0), loop_run: loop_runs[t.id]) }
+    end
+
     # Delegated to Topics::Serializer so the topic MCP tools, which broadcast the
     # same events from outside a request, cannot describe a topic differently
     # from this controller.
-    def topic_json(topic, unread_count: nil)
-      data = Topics::Serializer.call(topic, unread_count: unread_count)
+    def topic_json(topic, unread_count: nil, loop_run: :unknown)
+      data = Topics::Serializer.call(topic, unread_count: unread_count, loop_run: loop_run)
       @cron_badge_decorator ? @cron_badge_decorator.call(data, topic) : data
     end
 

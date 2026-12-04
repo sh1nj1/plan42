@@ -21,10 +21,10 @@ module Collavre
       CreativeShare.create!(creative: @creative, user: @agent, permission: "feedback")
       @topic = @creative.main_topic
       @turn = @creative.comments.create!(topic: @topic, user: @user, content: "iteration", skip_dispatch: true)
-      @creative.update!(data: { "trigger" => { "loop" => TriggerLoopConfig.build(
+      seed_loop!(@creative, TriggerLoopConfig.build(
         @topic.id, source: "keep", agent_id: @agent.id, start_comment_id: @turn.id,
                    current_comment_id: @turn.id, cooldown_seconds: 0, control_version: 1
-      ) } })
+      ))
       payload = @turn.dispatch_payload.deep_stringify_keys
       payload["comment"]["keep_loop_generation"] = 1
       @task = Task.create!(name: "Keep turn", agent: @agent, creative: @creative, topic_id: @topic.id, status: "running",
@@ -45,7 +45,7 @@ module Collavre
     end
 
     def gate = @task.async_approval_gates.first
-    def loop_config = @creative.reload.data.dig("trigger", "loop")
+    def loop_config(creative = @creative, topic: @topic) = super
     def continuation = Task.find(gate.reload.approval_gate_action["resume_task_id"])
 
     def decide_and_resume
@@ -73,6 +73,25 @@ module Collavre
       end
       assert_equal 1, loop_config["current_iteration"]
       assert_equal "running", loop_config["state"]
+    end
+
+    test "a rule loop turn hands its BLOCKED approval to the continuation too" do
+      seed_loop!(@creative, TriggerLoopConfig.build(
+        @topic.id, source: "rule", agent_id: @agent.id, start_comment_id: @turn.id,
+                   current_comment_id: @turn.id, cooldown_seconds: 0, control_version: 1
+      ))
+      TriggerLoopCheckJob.perform_now(@task.id)
+      assert_equal "awaiting_user", loop_config["state"]
+
+      decide_and_resume
+      assert_equal "running", loop_config["state"]
+      assert_equal({ "comment_id" => @turn.id }, continuation.trigger_event_payload[KeepLoop::CONTINUATION_KEY])
+      assert @task.reload.trigger_event_payload[KeepLoop::CONTINUED_KEY]
+      assert @creative.trigger_loop_task?(continuation)
+
+      assert_enqueued_with(job: TriggerLoopCheckJob, args: [ continuation.id ]) { finish_continuation("Started [STATUS: CONTINUE]") }
+      TriggerLoopCheckJob.perform_now(continuation.id)
+      assert_equal [ 1, "running" ], loop_config.values_at("current_iteration", "state")
     end
 
     test "decision before the asking turn's check keeps the loop running" do
@@ -132,7 +151,7 @@ module Collavre
       clear_enqueued_jobs
 
       travel 1.hour do
-        assert Orchestration::KeepLoopOwnership.new(@creative.reload, grace: 15.minutes).live?
+        assert Orchestration::KeepLoopOwnership.new(@creative.reload, topic: @topic, grace: 15.minutes).live?
       end
     end
 
@@ -146,7 +165,7 @@ module Collavre
     test "a loop that moved past the asking turn is left alone" do
       TriggerLoopCheckJob.perform_now(@task.id)
       moved = loop_config.merge("current_comment_id" => @turn.id + 1_000, "state" => "awaiting_user")
-      @creative.update!(data: { "trigger" => { "loop" => moved } })
+      seed_loop!(@creative, moved)
 
       decide_and_resume
       assert_equal "awaiting_user", loop_config["state"]
@@ -156,8 +175,9 @@ module Collavre
 
     test "drop-trigger loops keep the asking turn's own check" do
       parent = Creative.create!(description: "Drop parent", user: @user, data: { "trigger" => { "on_child_enter" => true } })
-      @creative.update!(parent: parent, data: { "trigger" => { "loop" => loop_config.except("source", "agent_id") } })
-      assert @creative.reload.trigger_loop_enabled?
+      seed_loop!(@creative, loop_config.except("source", "agent_id"))
+      @creative.update!(parent: parent)
+      assert @creative.reload.trigger_loop_enabled?(topic: @topic)
 
       decide_and_resume
       assert_nil continuation.trigger_event_payload[KeepLoop::CONTINUATION_KEY]
@@ -176,7 +196,7 @@ module Collavre
 
     test "a decision during completion verification leaves the verifier in charge" do
       @creative.comments.create!(topic: @topic, user: @agent, task: @task, content: "All set [STATUS: DONE]", skip_dispatch: true)
-      @creative.update!(data: { "trigger" => { "loop" => loop_config.merge("state" => "pending_verification") } })
+      LoopState.update!(@creative, topic: @topic) { |config| config["state"] = "pending_verification" }
       job = TriggerLoopVerifyJob.new
       decide = method(:decide_and_resume)
       job.define_singleton_method(:verify_completion) do |*|
@@ -191,7 +211,7 @@ module Collavre
     end
 
     test "creatives without a loop create plain continuations" do
-      @creative.update!(data: {})
+      LoopState.clear!(@creative, topic: @topic)
       decide_and_resume
       assert_nil continuation.trigger_event_payload[KeepLoop::CONTINUATION_KEY]
       assert_nil @task.reload.trigger_event_payload[KeepLoop::CONTINUED_KEY]

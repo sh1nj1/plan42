@@ -44,6 +44,19 @@ module Creatives
       @view_context = FakeViewContext.new
     end
 
+    test "nodes carry the automation indicators of the rendered rows" do
+      rule_doc = Collavre::Creative.create!(user: @user, description: "Rules")
+      Collavre::Creative.create!(user: @user, parent: rule_doc, description: "Rule", data: { "kind" => "workflow_rule" })
+      linked = Collavre::Creative.create!(user: @user, description: "Tasks", data: { "context_ids" => [ rule_doc.id ] })
+      plain = Collavre::Creative.create!(user: @user, description: "Plain")
+
+      nodes = build_tree_builder.build([ linked, plain ])
+
+      assert_equal({ rule_count: 1, loop: nil }, nodes.first.dig(:inline_editor_payload, :automation))
+      assert nodes.last[:inline_editor_payload].key?(:automation)
+      assert_nil nodes.last.dig(:inline_editor_payload, :automation)
+    end
+
     test "skips creatives not in allowed_creative_ids" do
       parent = nil
       child = nil
@@ -122,6 +135,20 @@ module Creatives
       assert_equal creative.effective_description, payload[:description_raw_html]
       assert_in_delta creative.progress, payload[:progress]
       assert_nil payload[:origin_id]
+      assert_nil payload[:type_icon]
+      assert_nil payload[:type_icon_label]
+    end
+
+    test "rule rows and their linked shells carry the registry icon" do
+      rule = Creative.create!(user: @user, progress: 0, description: "Rule", data: { "kind" => "workflow_rule" })
+      shell = Creative.create!(user: @user, description: "Shell", origin: rule)
+
+      build_tree_builder.build([ rule, shell ]).each do |node|
+        payload = node[:inline_editor_payload]
+        assert_equal "workflow_rule", payload[:creative_type]
+        assert_equal "\u26A1", payload[:type_icon]
+        assert_equal I18n.t("collavre.creatives.types.workflow_rule"), payload[:type_icon_label]
+      end
     end
 
     test "includes cron badge details when the cron filter is active" do

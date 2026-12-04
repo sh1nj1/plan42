@@ -61,8 +61,7 @@ module Collavre
         assert_nil @child.find_ai_agent(:feedback, capability: :judge)
         assert_not_includes User.chat_capable, @judge
         assert_not_includes User.mentionable_for(@child), @judge
-        editor = Workflow::Editor.new(@parent, @human)
-        assert_not_includes editor.as_json[:agents].pluck(:id), @judge.id
+        assert_judge_unavailable_to_rules
         assert_includes User.chat_capable, @chat
       end
     end
@@ -73,7 +72,7 @@ module Collavre
         assert_not @judge.supports?(:chat)
         assert_not_includes User.chat_capable, @judge
         assert_not_includes User.mentionable_for(@child), @judge
-        assert_not_includes Workflow::Editor.new(@parent, @human).as_json[:agents].pluck(:id), @judge.id
+        assert_judge_unavailable_to_rules
       end
     end
 
@@ -125,14 +124,6 @@ module Collavre
       assert_equal @chat.id, topic.reload.primary_agent_id
     end
 
-    test "missing-agent translations require chat support and write permission" do
-      en = I18n.t("collavre.drop_trigger.no_agent", locale: :en, parent_description: "Stage")
-      ko = I18n.t("collavre.drop_trigger.no_agent", locale: :ko, parent_description: "Stage")
-      assert_includes en, "chat-capable AI agent with write permission"
-      assert_includes ko, "대화 가능한 AI 에이전트"
-      assert_includes ko, "쓰기 권한"
-    end
-
     test "loop evaluators omit topic session routing while retaining usage attribution" do
       task = Task.new(creative: @child, agent: @chat, topic_id: @child.main_topic.id)
       sessions = []
@@ -170,9 +161,10 @@ module Collavre
     end
 
     test "keep continuation rejects a judgment-only task agent" do
-      @child.update!(data: { "trigger" => { "loop" => { "source" => "keep", "agent_id" => @judge.id } } })
-      assert_nil @child.trigger_loop_agent
-      assert @child.keep_loop_agent_unavailable?
+      topic = @child.main_topic
+      seed_loop!(@child, { "source" => "keep", "agent_id" => @judge.id }, topic: topic)
+      assert_nil @child.trigger_loop_agent(topic: topic)
+      assert @child.saved_loop_agent_unavailable?(topic: topic)
     end
 
     test "nearest native share wins across agents" do
@@ -215,8 +207,7 @@ module Collavre
 
     test "trigger execution ignores judgment-only agents with write permission" do
       @judge_share.update!(permission: :write)
-      assert_equal @chat, @child.trigger_loop_agent
-      assert_equal @chat, DropTriggerJob.new.send(:find_trigger_agent, @child)
+      assert_equal @chat, @child.trigger_loop_agent(topic: @child.main_topic)
     end
 
     test "queued judgment-only agent is rejected at execution" do
@@ -253,14 +244,6 @@ module Collavre
       end
     end
 
-    test "missing-agent notice requires a writable chat agent" do
-      CreativeShare.where(creative: @parent, user: @chat).destroy_all
-      @judge_share.update!(permission: :write)
-      assert_difference -> { @parent.comments.count }, 1 do
-        Creatives::DropTriggerMissingAgentNotifier.new(creative: @parent).call
-      end
-    end
-
     test "manual restart context selects chat rather than judgment-only agent" do
       @judge_share.update!(permission: :write)
       command = Creatives::TriggerActionCommand.new(creative: @child, user: @human, action: "resume")
@@ -268,13 +251,12 @@ module Collavre
     end
 
     test "human reply resumes loop with a chat agent" do
-      @parent.update!(data: { "trigger" => { "on_child_enter" => true } })
       @judge_share.update!(permission: :write)
       topic = @child.topics.create!(name: "Drop Trigger", user: @human)
-      @child.update!(data: { "trigger" => { "loop" => { "state" => "awaiting_user", "trigger_topic_id" => topic.id } } })
+      seed_loop!(@child, { "state" => "awaiting_user", "trigger_topic_id" => topic.id })
       reply = @child.comments.create!(content: "Continue", user: @human, topic: topic, skip_dispatch: true)
       SystemEvents::Dispatcher.stub(:dispatch, []) { reply.send(:resume_trigger_loop_if_awaiting) }
-      assert_equal "running", @child.reload.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: topic)["state"]
       assert_includes @child.comments.order(:id).last.content, "@#{@chat.name}:"
     end
 
@@ -286,6 +268,18 @@ module Collavre
         assert_equal I18n.t("collavre.trigger_loop.incomplete_reason"),
           job.send(:incomplete_reason, { "source" => "chat" }, "Task", task)
       end
+    end
+
+    private
+
+    # The rule editor only offers chat-capable agents; others are flagged unavailable.
+    def assert_judge_unavailable_to_rules
+      rule = Creative.new(description: "Rule", user: @human, parent: @parent, data: {
+        "kind" => "workflow_rule",
+        "workflow_rule" => { "on" => "comment_created", "handler" => { "type" => "agent", "agent_ids" => [ @judge.id ] } }
+      })
+      assert_equal [ I18n.t("collavre.workflow.editor.agent_unavailable") ],
+                   Workflow::Editor.new(rule, @human).rule_json[:warnings]
     end
   end
 end

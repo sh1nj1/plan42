@@ -204,9 +204,9 @@ module Collavre
         generation = payload.dig("comment", "keep_loop_generation")
         if KeepLoop.dispatch?(payload)
           creative = Creative.find_by(id: payload.dig("creative", "id"))
-          fail_with!("cannot_retry") unless creative && KeepLoop.admit!(creative,
+          fail_with!("cannot_retry") unless creative && KeepLoop.admit!(creative, topic: payload.dig("topic", "id"),
             generation: generation, comment_id: payload.dig("comment", "id")) &&
-            creative.data.dig("trigger", "loop", "state") == "running"
+            LoopState.running?(creative, topic: payload.dig("topic", "id"))
         end
         fail_with!("cannot_retry") unless ReplayRouting.permitted?(payload, agent)
       end

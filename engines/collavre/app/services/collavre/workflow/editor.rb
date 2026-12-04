@@ -2,77 +2,59 @@
 
 module Collavre
   module Workflow
-    # Presents authoring data only; dispatch still applies the target's permissions.
+    # Presents a rule's authoring data only; dispatch still applies the target's permissions.
     class Editor
-      def initialize(creative, user, placement: creative)
-        @creative = creative
+      def initialize(rule, user)
+        @rule = rule
         @user = user
-        @placement = placement
       end
 
-      def as_json
+      def rule_json
+        parsed, errors = Rule.parse(@rule, validate_liquid: true)
         {
-          workflow_id: @creative.id,
-          rules: visible_rules.map { |rule| rule_json(rule) },
-          event_names: SystemEvents::Vocabulary.names,
-          sources_by_event: SystemEvents::Vocabulary.names.to_h do |name|
-            [ name, SystemEvents::Vocabulary.fetch(name).sources ]
-          end,
-          agents: agents,
-          permission_note: I18n.t("collavre.workflow.editor.permission_note"),
-          can_manage: admin_ids.include?(@placement.id)
-        }
-      end
-
-      def rule_json(creative)
-        parsed, errors = Rule.parse(creative, validate_liquid: true)
-        {
-          id: creative.id, description: creative.description,
-          rule: creative.data["workflow_rule"], errors: errors,
+          id: @rule.id, description: @rule.description,
+          rule: @rule.data["workflow_rule"], errors: errors,
           valid: parsed.present?, warnings: rule_warnings(parsed),
-          can_manage: admin_ids.include?(@creative.id) && admin_ids.include?(creative.id)
+          can_manage: manageable?
         }
+      end
+
+      # The rule plus what the inline panel offers: events with their sources
+      # and the agents this user may pick.
+      def as_json(*)
+        rule_json.merge(
+          events: SystemEvents::Vocabulary.names.map do |name|
+            { name: name, sources: SystemEvents::Vocabulary.fetch(name).sources }
+          end,
+          agents: visible_agents.order(:name, :id).map { |agent| { id: agent.id, name: agent.name } }
+        )
       end
 
       private
-
-      def visible_rules
-        ids = Creatives::PermissionFilter.new(user: @user).readable_ids(children.map(&:id))
-        children.select { |child| ids.include?(child.id) && child.workflow_rule? }
-      end
-
-      def children
-        @children ||= @creative.children.active.order(:sequence, :id).to_a
-      end
-
-      def admin_ids
-        @admin_ids ||= Creatives::PermissionFilter.new(user: @user)
-          .readable_ids([ @creative.id, @placement.id, *children.map(&:id) ], min_permission: :admin).to_set
-      end
-
-      def agents
-        @agents ||= visible_agents.map do |agent|
-          allowed = @creative.has_permission?(agent, :feedback)
-          { id: agent.id, name: agent.name, can_respond_here: allowed,
-            warnings: allowed ? [] : [ I18n.t("collavre.workflow.editor.agent_cannot_respond_here") ] }
-        end
-      end
-
-      def visible_agents
-        owned_or_searchable = User.accessible_ai_agents_for(@user)
-        shared = User.mentionable_for(@creative).ai_agents
-        owned_or_searchable.or(shared).chat_capable.order(:name, :id)
-      end
 
       def rule_warnings(rule)
         return [ I18n.t("collavre.workflow.runtime.non_emitting") ] if rule&.emits.present? && !rule.responder?
         return [] unless rule&.responder?
 
-        options = agents.index_by { |agent| agent[:id] }
-        rule.agent_ids.flat_map do |id|
-          option = options[id]
-          option ? option[:warnings] : [ I18n.t("collavre.workflow.editor.agent_unavailable") ]
-        end.uniq
+        # Where the rule applies is only known once a creative uses it as a
+        # context, so agent permissions are checked there (ContextAgentAccess).
+        visible = visible_agents(rule.agent_ids).pluck(:id)
+        return [] if (rule.agent_ids - visible).empty?
+
+        [ I18n.t("collavre.workflow.editor.agent_unavailable") ]
+      end
+
+      def visible_agents(ids = nil)
+        owned_or_searchable = User.accessible_ai_agents_for(@user)
+        shared = User.mentionable_for(@rule).ai_agents
+        agents = owned_or_searchable.or(shared).chat_capable
+        ids ? agents.where(id: ids) : agents
+      end
+
+      # Saving needs admin on the rule and on the document that holds it.
+      def manageable?
+        ids = [ @rule.id, @rule.parent_id ].compact
+        Creatives::PermissionFilter.new(user: @user).readable_ids(ids, min_permission: :admin).size == 2
       end
     end
   end
