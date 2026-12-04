@@ -29,6 +29,7 @@ en:
         imported_and_applied: Theme added and applied!
         imported_but_apply_failed: 'Theme added to your themes, but applying it failed: %{errors}'
         invalid_link: This theme link is invalid or the theme no longer exists.
+        no_safe_colors: This shared theme has no usable colors, so it can't be imported.
       alerts:
         description_empty: Theme description cannot be empty.
         generation_failed: Failed to generate theme. AI might be unavailable or returned

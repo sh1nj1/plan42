@@ -156,6 +156,23 @@ class UserThemesControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes style, "attacker.example"
   end
 
+  test "shared themes without any safe values cannot be previewed or imported" do
+    theme = users(:two).user_themes.create!(name: "Broken", variables: {
+      "--surface-bg" => "url(https://attacker.example/x.png)",
+      "--text-primary" => "red;position:fixed"
+    })
+
+    get collavre.import_user_themes_url(token: theme.share_token)
+    assert_redirected_to collavre.user_themes_url
+    assert_equal I18n.t("collavre.themes.share.no_safe_colors"), flash[:alert]
+
+    assert_no_difference -> { Collavre::UserTheme.count } do
+      post collavre.import_user_themes_url(token: theme.share_token), params: { apply: 1 }
+    end
+    assert_redirected_to collavre.user_themes_url
+    assert_equal I18n.t("collavre.themes.share.no_safe_colors"), flash[:alert]
+  end
+
   test "invalid share tokens are rejected" do
     theme = users(:two).user_themes.create!(name: "Ocean", variables: { "--surface-bg" => "#003366" })
     tokens = [ "bogus", theme.signed_id(purpose: :other) ]

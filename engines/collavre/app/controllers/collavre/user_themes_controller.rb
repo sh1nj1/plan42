@@ -1,5 +1,7 @@
 module Collavre
   class UserThemesController < ApplicationController
+    before_action :load_shared_theme, only: %i[preview_import import]
+
     def index
       prepare_theme_form
     end
@@ -52,16 +54,10 @@ module Collavre
       end
     end
 
-    def preview_import
-      @shared_theme = find_shared_theme
-      redirect_to user_themes_path, alert: t("collavre.themes.share.invalid_link") unless @shared_theme
-    end
+    def preview_import; end
 
     def import
-      shared_theme = find_shared_theme
-      return redirect_to(user_themes_path, alert: t("collavre.themes.share.invalid_link")) unless shared_theme
-
-      theme = Current.user.user_themes.create!(name: shared_theme.name, variables: shared_theme.safe_variables)
+      theme = Current.user.user_themes.create!(name: @shared_theme.name, variables: @shared_theme.safe_variables)
       return redirect_to(user_themes_path, notice: t("collavre.themes.share.imported")) if params[:apply].blank?
 
       if Current.user.update(theme: theme.id.to_s)
@@ -74,8 +70,12 @@ module Collavre
 
     private
 
-    def find_shared_theme
-      UserTheme.find_signed(params[:token], purpose: UserTheme::SHARE_PURPOSE)
+    def load_shared_theme
+      @shared_theme = UserTheme.find_signed(params[:token], purpose: UserTheme::SHARE_PURPOSE)
+      error = if @shared_theme.nil? then "invalid_link"
+      elsif @shared_theme.safe_variables.empty? then "no_safe_colors"
+      end
+      redirect_to user_themes_path, alert: t("collavre.themes.share.#{error}") if error
     end
 
     def prepare_theme_form
