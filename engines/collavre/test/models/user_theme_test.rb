@@ -29,4 +29,31 @@ class UserThemeTest < ActiveSupport::TestCase
     theme = @user.user_themes.create!(name: "OKLCH", variables: { "--surface-bg" => "oklch(50% 0.1 200)" })
     assert_not theme.dark?
   end
+  test "safe_variables keeps color values and drops unsafe declarations" do
+    theme = @user.user_themes.create!(name: "Mixed", variables: {
+      "--surface-bg" => "#ffffff",
+      "--surface-nav" => "oklch(50% 0.1 200)",
+      "--text-muted" => "rgba(0, 0, 0, 0.5)",
+      "--creative-h1-size" => "calc(1rem + 2px)",
+      "--creative-loading-emojis" => "🌱 🌿 🍀",
+      "--color-link" => "url(https://attacker.example/x.png)",
+      "--color-brand" => "image-set(\"x.png\" 1x)",
+      "--color-active" => "red;position:fixed",
+      "--color-danger" => "\\75 rl(x)",
+      "--color-warning" => "@import x",
+      "not-a-custom-property" => "#000000",
+      "--color-success" => 123
+    })
+
+    assert_equal(
+      {
+        "--surface-bg" => "#ffffff",
+        "--surface-nav" => "oklch(50% 0.1 200)",
+        "--text-muted" => "rgba(0, 0, 0, 0.5)",
+        "--creative-h1-size" => "calc(1rem + 2px)",
+        "--creative-loading-emojis" => "🌱 🌿 🍀"
+      },
+      theme.safe_variables
+    )
+  end
 end

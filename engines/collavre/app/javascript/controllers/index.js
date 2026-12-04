@@ -32,6 +32,7 @@ import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
 import CommentsPopupController from "./comments/popup_controller"
 import ClickTargetController from "./click_target_controller"
+import CopyLinkController from "./copy_link_controller"
 import TabsController from "./tabs_controller"
 import ToolCategoryController from "./tool_category_controller"
 import LinkCreativeController from "./link_creative_controller"
@@ -93,6 +94,7 @@ export {
   CommentsLoopStatusController,
   CommentsPopupController,
   ClickTargetController,
+  CopyLinkController,
   TabsController,
   ToolCategoryController,
   LinkCreativeController,
@@ -167,6 +169,14 @@ function registerAgentSettingsControllers(application) {
   application.register("tool-category", ToolCategoryController)
 }
 
+// Sharing UI: the share modal, its invite/user search, and copy-link buttons.
+function registerShareControllers(application) {
+  application.register("share-modal", ShareModalController)
+  application.register("share-invite", ShareInviteController)
+  application.register("share-user-search", ShareUserSearchController)
+  application.register("copy-link", CopyLinkController)
+}
+
 // Registration function for use with a Stimulus application
 export function registerControllers(application) {
   application.register("creative-move", CreativeMoveController)
@@ -199,11 +209,9 @@ export function registerControllers(application) {
   application.register("comment-agent-model", CommentAgentModelController)
   application.register("comment-user-menu", CommentUserMenuController)
   application.register("reaction-picker", ReactionPickerController)
-  application.register("share-invite", ShareInviteController)
-  application.register("share-user-search", ShareUserSearchController)
   application.register("comment-version", CommentVersionController)
   application.register("org-chart", OrgChartController)
-  application.register("share-modal", ShareModalController)
+  registerShareControllers(application)
   registerImageLightboxControllers(application)
   application.register("search-popup", SearchPopupController)
   application.register("comment-badge", CommentBadgeController)
