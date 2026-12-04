@@ -15,7 +15,8 @@ module CollavreGithub
       @link = CollavreGithub::RepositoryLink.create!(
         creative: @creative,
         github_account: @account,
-        repository_full_name: "owner/repo"
+        repository_full_name: "owner/repo",
+        repository_id: 123
       )
       @topic = Collavre::Topic.create!(creative: @creative, user: @user, name: "T")
       @channel = GithubPrChannel.create!(
@@ -38,9 +39,9 @@ module CollavreGithub
       sig = "sha256=" + OpenSSL::HMAC.hexdigest("SHA256", @link.webhook_secret, payload)
 
       dispatched_events = []
-      Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(event, _ctx) { dispatched_events << event; [] }) do
+      Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(event, _ctx, **) { dispatched_events << event; [] }) do
         assert_difference -> { Collavre::Comment.where(topic_id: @topic.id).count }, 1 do
-          post "/github/webhook",
+          post "/github/webhooks",
             params: payload,
             headers: {
               "Content-Type" => "application/json",
@@ -69,12 +70,12 @@ module CollavreGithub
         "X-Hub-Signature-256" => sig
       }
 
-      Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(_event, _ctx) { [] }) do
+      Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(_event, _ctx, **) { [] }) do
         # GitHub redelivers a webhook when the receiver 5xx's. The second
         # delivery must short-circuit (row lock + state re-check) instead of
         # injecting another "PR #321 was merged" comment into the topic.
         assert_difference -> { Collavre::Comment.where(topic_id: @topic.id).count }, 1 do
-          2.times { post "/github/webhook", params: payload, headers: headers }
+          2.times { post "/github/webhooks", params: payload, headers: headers }
         end
       end
 

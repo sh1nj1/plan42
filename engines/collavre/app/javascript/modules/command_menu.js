@@ -1,9 +1,96 @@
 import CommonPopup from '../lib/common_popup'
-import { getCaretClientRect } from '../utils/caret_position'
+import { caretAnchor } from '../utils/caret_position'
 import CommandArgsForm from './command_args_form'
-import { escapeHtmlText } from '../utils/html_escape'
+import { openCreativeLinkPicker } from './creative_link_picker'
 
 let commandMenuInitialized = false
+let commandSubmissionSequence = 0
+
+const escapeHtml = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;')
+
+// The command list is fetched from the server and includes registered MCP
+// tools, whose label/description/args are supplied when the tool is registered
+// rather than fixed by the app — so every interpolated field is escaped.
+function renderCommand(command, moreLabel) {
+  const aliasLabel = command.aliases?.length
+    ? `<span class="command-aliases">(${escapeHtml(command.aliases.join(', '))})</span>`
+    : ''
+  const args = command.args ? `<span class="command-args">${escapeHtml(command.args)}</span>` : ''
+  const description = command.description
+    ? `<div class="command-description">${escapeHtml(command.description)}</div>`
+    : ''
+  const details = command.details
+    ? `<button type="button" class="command-more" data-command-more aria-expanded="false" aria-keyshortcuts="ArrowRight ArrowLeft">${escapeHtml(moreLabel)}</button>
+       <div class="command-details" hidden>${escapeHtml(command.details)}</div>`
+    : ''
+  return `
+    <div class="command-item">
+      <span class="command-label">${escapeHtml(command.label)}</span>
+      ${aliasLabel}
+      ${args}
+    </div>
+    ${description}
+    ${details}
+  `
+}
+
+// "More" expands a tool's details in place. Handled in the capture phase so the
+// item's own touchstart/touchend/click never see it and the command is not chosen.
+// touchstart is left uncancelled so a swipe starting on the button still scrolls;
+// touchend toggles only when the finger stayed within the tap threshold.
+const TAP_THRESHOLD_PX = 10
+
+function bindDetailsToggle(list, labels, onToggle) {
+  let touchStartY = null
+  const toggle = (event) => {
+    const button = event.target.closest?.('[data-command-more]')
+    if (!button || !list.contains(button)) return
+    event.stopPropagation()
+    if (event.type === 'touchstart') {
+      touchStartY = event.touches[0].clientY
+      return
+    }
+    if (event.type === 'touchend') {
+      const moved = touchStartY === null ||
+        Math.abs(event.changedTouches[0].clientY - touchStartY) >= TAP_THRESHOLD_PX
+      touchStartY = null
+      if (moved) return
+    }
+    event.preventDefault()
+    setDetailsExpanded(button, button.getAttribute('aria-expanded') !== 'true', labels)
+    onToggle()
+  }
+  for (const type of ['touchstart', 'touchend', 'click']) list.addEventListener(type, toggle, true)
+}
+
+function setDetailsExpanded(button, expanded, labels) {
+  button.setAttribute('aria-expanded', String(expanded))
+  button.textContent = expanded ? labels.less : labels.more
+  button.nextElementSibling.hidden = !expanded
+}
+
+// Focus stays in the textarea while the menu is open (Tab/Enter select the
+// active command), so the toggle is driven from there: ArrowRight expands the
+// active command's details, ArrowLeft collapses them. Both only apply with a
+// collapsed caret at the end of the text so they never steal caret movement.
+function handleDetailsKey(event, list, labels) {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return false
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+  const button = list.querySelector('.active [data-command-more]')
+  if (!button) return false
+  const expand = event.key === 'ArrowRight'
+  if (expand === (button.getAttribute('aria-expanded') === 'true')) return false
+  const { selectionStart, selectionEnd, value } = event.target
+  if (selectionStart !== selectionEnd || selectionEnd !== value.length) return false
+  event.preventDefault()
+  setDetailsExpanded(button, expand, labels)
+  return true
+}
 
 if (!commandMenuInitialized) {
   commandMenuInitialized = true
@@ -15,7 +102,9 @@ if (!commandMenuInitialized) {
     if (!textarea || !menu || !popup) return
 
     const list = menu.querySelector('[data-popup-list]')
+    const labels = { more: menu.dataset.moreLabel || 'More', less: menu.dataset.lessLabel || 'Less' }
     const commandCache = new Map()
+    let skipNextMenuInput = false
 
     const argsForm = new CommandArgsForm({
       container: popup,
@@ -34,12 +123,53 @@ if (!commandMenuInitialized) {
       },
       onSubmit: (commandText) => {
         popupMenu.hide()
+        // clearCommandText() stripped only the "/" token, so anything still in
+        // the box is the draft the user had typed before opening the menu. The
+        // command is submitted on its own, so the draft cannot ride along with
+        // it — hand it to the form controller, which puts it back once the send
+        // settles, rather than dropping it on the floor here.
+        const draft = textarea.value
+        if (draft.trim()) {
+          textarea.dispatchEvent(new CustomEvent('comments--form:stash-draft', {
+            bubbles: true,
+            detail: { draft }
+          }))
+        }
         textarea.value = commandText
+        // Keep the normal input listeners (drafts, resize, submit state) in
+        // sync without treating this programmatic command as a new typeahead
+        // query. A schema command with no entered values is just "/name", so
+        // the command menu would otherwise reopen as soon as the form closes.
+        skipNextMenuInput = true
         textarea.dispatchEvent(new Event('input', { bubbles: true }))
         // Trigger form submission directly
         const submitBtn = document.querySelector('#new-comment-form [data-comments--form-target="submit"]')
         if (submitBtn) {
+          const submissionId = String(++commandSubmissionSequence)
+          let submissionStarted = false
+          const markSubmission = (event) => { event.commandSubmissionId = submissionId }
+          const onSubmissionStarted = (event) => {
+            if (event.detail?.submissionId === submissionId) submissionStarted = true
+          }
+          // Keep focus out of the textarea while its value is still the command
+          // being sent. The form announces settlement after success/failure
+          // cleanup, so typing cannot append to the in-flight command.
+          const onSubmissionSettled = (event) => {
+            if (event.detail?.submissionId !== submissionId) return
+            popup.removeEventListener('comments--form:submit-settled', onSubmissionSettled)
+            const active = document.activeElement
+            if (!active || active === document.body) textarea.focus()
+          }
+          submitBtn.addEventListener('click', markSubmission, { capture: true, once: true })
+          popup.addEventListener('comments--form:submit-started', onSubmissionStarted)
+          popup.addEventListener('comments--form:submit-settled', onSubmissionSettled)
           submitBtn.click()
+          submitBtn.removeEventListener('click', markSubmission, true)
+          popup.removeEventListener('comments--form:submit-started', onSubmissionStarted)
+          if (!submissionStarted) {
+            popup.removeEventListener('comments--form:submit-settled', onSubmissionSettled)
+            textarea.focus()
+          }
         }
       },
       onCancel: () => {
@@ -50,26 +180,7 @@ if (!commandMenuInitialized) {
 
     const popupMenu = new CommonPopup(menu, {
       listElement: list,
-      // The command list is fetched from the server and includes registered MCP
-      // tools, whose label/description are supplied when the tool is registered
-      // rather than fixed by the app — so treat all four fields as untrusted.
-      renderItem: (command) => {
-        const aliasLabel = command.aliases?.length
-          ? `<span class="command-aliases">(${escapeHtmlText(command.aliases.join(', '))})</span>`
-          : ''
-        const args = command.args ? `<span class="command-args">${escapeHtmlText(command.args)}</span>` : ''
-        const description = command.description
-          ? `<div class="command-description">${escapeHtmlText(command.description)}</div>`
-          : ''
-        return `
-          <div class="command-item">
-            <span class="command-label">${escapeHtmlText(command.label)}</span>
-            ${aliasLabel}
-            ${args}
-          </div>
-          ${description}
-        `
-      },
+      renderItem: (command) => renderCommand(command, labels.more),
       onSelect: (command) => {
         if (command.type === 'popup' && command.popup_type === 'creative_picker') {
           openCreativePicker(textarea)
@@ -90,6 +201,8 @@ if (!commandMenuInitialized) {
         textarea.focus()
       }
     })
+
+    bindDetailsToggle(list, labels, () => popupMenu.reposition())
 
     function currentTopicIdFromController(popupEl) {
       // Prefer the form controller's locally-cached topic id — the same value
@@ -119,18 +232,25 @@ if (!commandMenuInitialized) {
       textarea.setSelectionRange(cleaned.length, cleaned.length)
     }
 
+    // Cached by creative id, and cached as the *promise* rather than its result:
+    // the list is fetched on every keystroke, so caching only after the response
+    // lands would fire one request per character of "/task" before the first one
+    // returns. In-flight callers share the request instead.
     function fetchCommands(creativeId) {
       if (!creativeId) return Promise.resolve([])
-      if (commandCache.has(creativeId)) return Promise.resolve(commandCache.get(creativeId))
+      if (commandCache.has(creativeId)) return commandCache.get(creativeId)
 
-      return fetch(`/creatives/${creativeId}/comments/commands`, { headers: { Accept: 'application/json' } })
+      const request = fetch(`/creatives/${creativeId}/comments/commands`, { headers: { Accept: 'application/json' } })
         .then((response) => (response.ok ? response.json() : []))
-        .then((data) => {
-          const list = Array.isArray(data) ? data : []
-          commandCache.set(creativeId, list)
-          return list
+        .then((data) => (Array.isArray(data) ? data : []))
+        .catch(() => {
+          // Don't leave a failed lookup cached — the next keystroke retries.
+          commandCache.delete(creativeId)
+          return []
         })
-        .catch(() => [])
+
+      commandCache.set(creativeId, request)
+      return request
     }
 
     function insert(command) {
@@ -162,45 +282,37 @@ if (!commandMenuInitialized) {
       }
 
       popupMenu.setItems(filtered)
-      const caretRect = getCaretClientRect(textarea) || textarea.getBoundingClientRect()
-      popupMenu.showAt(caretRect)
+      popupMenu.showAt(caretAnchor(textarea))
     }
 
     function openCreativePicker(textarea) {
-      const modal = document.getElementById('link-creative-modal')
-      if (!modal) return
-
-      const controller = window.Stimulus?.getControllerForElementAndIdentifier(modal, 'link-creative')
-      if (!controller) return
-
-      // Clear the command text (e.g. "/crea", "/creative") from textarea
-      clearCommandText()
-
-      const caretRect = getCaretClientRect(textarea) || textarea.getBoundingClientRect()
-      controller.open(
-        caretRect,
-        (item) => {
-          // Insert markdown link at cursor position
-          const link = `[${item.label}](/creatives/${item.id})`
-          const curPos = textarea.selectionStart
-          const beforeCur = textarea.value.slice(0, curPos)
-          const afterCur = textarea.value.slice(curPos)
-          textarea.value = beforeCur + link + ' ' + afterCur
-          const newPos = curPos + link.length + 1
-          textarea.setSelectionRange(newPos, newPos)
-          textarea.focus()
-        },
-        () => {
-          textarea.focus()
-        }
-      )
+      openCreativeLinkPicker(textarea, {
+        triggerRange: { start: 0, end: textarea.selectionStart },
+      })
     }
 
     textarea.addEventListener('keydown', function (event) {
+      if (popupMenu.isOpen() && handleDetailsKey(event, list, labels)) {
+        popupMenu.reposition()
+        return
+      }
       if (popupMenu.handleKey(event)) return
     })
 
+    // Bumped by every input event, so a lookup that resolves after the user has
+    // typed on (or deleted the "/" entirely) is dropped instead of rendering the
+    // menu from a query that no longer matches the box — the late response would
+    // otherwise pop the menu back up over an unrelated draft.
+    let queryToken = 0
+
     textarea.addEventListener('input', function () {
+      const token = ++queryToken
+      if (skipNextMenuInput) {
+        skipNextMenuInput = false
+        popupMenu.hide()
+        return
+      }
+
       // If args form is open, don't show command menu
       if (argsForm.isOpen()) return
 
@@ -217,7 +329,10 @@ if (!commandMenuInitialized) {
       const query = match[1]
 
       fetchCommands(creativeId)
-        .then((commands) => show(commands, query))
+        .then((commands) => {
+          if (token !== queryToken) return
+          show(commands, query)
+        })
     })
   })
 }

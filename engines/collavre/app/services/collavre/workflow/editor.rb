@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module Collavre
+  module Workflow
+    # Presents a rule's authoring data only; dispatch still applies the target's permissions.
+    class Editor
+      def initialize(rule, user)
+        @rule = rule
+        @user = user
+      end
+
+      def rule_json
+        parsed, errors = Rule.parse(@rule, validate_liquid: true)
+        {
+          id: @rule.id, description: @rule.description,
+          rule: @rule.data["workflow_rule"], errors: errors,
+          valid: parsed.present?, warnings: rule_warnings(parsed),
+          can_manage: RuleSettings.new(@rule, @user).manageable?
+        }
+      end
+
+      # The rule plus what the inline panel offers: events with their sources
+      # and the agents this user may pick.
+      def as_json(*)
+        rule_json.merge(
+          events: SystemEvents::Vocabulary.names.map do |name|
+            { name: name, sources: SystemEvents::Vocabulary.fetch(name).sources }
+          end,
+          agents: visible_agents.order(:name, :id).map { |agent| { id: agent.id, name: agent.name } }
+        )
+      end
+
+      private
+
+      def rule_warnings(rule)
+        return [ I18n.t("collavre.workflow.runtime.non_emitting") ] if rule&.emits.present? && !rule.responder?
+        return [] unless rule&.responder?
+
+        # Where the rule applies is only known once a creative uses it as a
+        # context, so agent permissions are checked there (ContextAgentAccess).
+        visible = visible_agents(rule.agent_ids).pluck(:id)
+        return [] if (rule.agent_ids - visible).empty?
+
+        [ I18n.t("collavre.workflow.editor.agent_unavailable") ]
+      end
+
+      def visible_agents(ids = nil)
+        owned_or_searchable = User.accessible_ai_agents_for(@user)
+        shared = User.mentionable_for(@rule).ai_agents
+        agents = owned_or_searchable.or(shared).chat_capable
+        ids ? agents.where(id: ids) : agents
+      end
+    end
+  end
+end

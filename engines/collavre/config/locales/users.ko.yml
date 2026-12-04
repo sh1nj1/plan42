@@ -1,5 +1,8 @@
 ---
 ko:
+  time:
+    formats:
+      collavre_users_joined_at: "%Y-%m-%d %H:%M"
   collavre:
     users:
       app_header:
@@ -14,7 +17,6 @@ ko:
         back_to_sign_in: 로그인 화면으로 돌아가기
         success_sign_up: 회원가입이 완료되었습니다. 이메일을 확인해 인증해주세요.
       add_ai_user: AI 에이전트 추가
-      details_ai_notice: 이 사용자는 AI 에이전트입니다. 설정 및 도구를 구성할 수 있습니다.
       new_ai:
         title: AI 에이전트 추가
         id_label: 아이디
@@ -23,14 +25,24 @@ ko:
         vendor_label: LLM 벤더
         vendor_help: 이 에이전트에 사용할 AI 제공업체를 선택하세요
         model_label: 모델
+        reasoning_effort_label: "기본 Thinking 레벨"
+        reasoning_effort_blank: "로컬 Codex / Claude 설정 사용"
+        reasoning_effort_help: "채팅 Thinking 설정 → 에이전트 기본값 → 로컬 Codex / Claude 설정 순서로 적용됩니다. 비워 두면 채팅 설정이 없을 때 로컬 설정을 따릅니다."
+        codex_fast_mode_label: Codex Fast 모드
+        codex_fast_mode_help: 워크스페이스 매니페스트에 실려 프록시가 sync할 때 적용됩니다. Codex local(gpt-5.4 이상) 전용이며 사용량이 더 듭니다.
+        remove_model: 모델 목록에서 삭제
+        remove_model_failed: 모델을 목록에서 삭제하지 못했습니다.
         api_key_label: API Key
         api_key_help: 입력하면 시스템 기본값 대신 이 키가 사용됩니다. 암호화되어 저장됩니다.
         gateway_url_label: Gateway URL
         gateway_url_help: OpenClaw 사용 시 필수입니다. OpenClaw 게이트웨이의 URL을 입력하세요.
+        agent_gateway_label: Agent Gateway
+        agent_gateway_blank: CLI Proxy 게이트웨이를 선택하세요
+        agent_gateway_help: LLM 벤더가 CLI Proxy일 때만 필요합니다.
+        manage_gateways: 게이트웨이 관리
         searchable_label: 이 AI를 검색 및 멘션 가능하게 허용
         searchable_help: 활성화하면 다른 사용자가 이름으로 이 AI를 찾고 멘션할 수 있습니다.
         submit: AI 에이전트 추가
-        tools_note: 에이전트 생성 후 사용 가능한 도구를 확인하고 테스트할 수 있습니다.
         trigger_label: 트리거
         trigger_auto: 자동 응답
         trigger_auto_help: 새 댓글에 자동으로 응답합니다.
@@ -46,16 +58,19 @@ ko:
       copy_ai:
         link: 복사
       edit_ai:
+        profile_title: AI 에이전트 프로필
+        read_only_notice: 소유자 또는 시스템 관리자만 이 에이전트를 수정할 수 있습니다.
         title: AI 에이전트 수정
         link: 수정
         not_an_ai: 이 사용자는 AI 에이전트가 아닙니다.
-        tools_title: 사용 가능한 도구
-        tools_description: 에이전트가 사용할 수 있는 도구 목록입니다.
+        meta_skills_title: Collavre 메타 스킬
+        meta_skills_description: 선택한 도구만 이 에이전트가 실행할 수 있습니다. meta_tool 및 CLI 콜백 호출에도 권한을 검사합니다. meta_tool을 선택해도 내부에서 호출하는 도구의 권한은 별도로 필요합니다.
+        gateway_mode: "워크스페이스 모드: %{mode}. 선택한 게이트웨이 설정에서 변경할 수 있습니다."
         no_tools_found: 사용 가능한 도구가 없습니다.
+        clear_api_key_label: 저장된 API 키 삭제
+        clear_api_key_help: 저장 후 시스템 기본 키 또는 키가 필요 없는 게이트웨이를 사용합니다.
         agent_conf_label: "에이전트 설정 (YAML)"
-        agent_conf_help: "에이전트 동작을 위한 YAML 설정. chat_history: 최대 이전 메시지 수 (기본 50), chat_history_size: 최대 총 문자 수 (기본 100000), context.creative_children_level: 크리에이티브 컨텍스트에 포함할 자식 깊이 (기본 nil → 사용자 설정 따름, 0=자식 없음, 1=직접 자식, 2=손자까지)."
-        chat_title: 에이전트와 대화하기
-        chat_placeholder: 에이전트를 테스트하려면 메시지를 입력하세요...
+        agent_conf_help: "에이전트 동작을 위한 YAML 설정. chat_history: 최대 이전 메시지 수 (기본 50), chat_history_size: 최대 총 문자 수 (기본 100000), context.creative_children_level: 크리에이티브 컨텍스트에 포함할 자식 깊이 (기본 nil → 사용자 설정 따름, 0=자식 없음, 1=직접 자식, 2=손자까지), context.referenced_creative_size: 채팅에 링크된 크리에이티브를 본문째 넣을 최대 문자 수 (기본 4000, 초과 시 참조 카드만 전달), context.referenced_creative_total_size: 한 턴에 링크된 크리에이티브 전체 최대 문자 수 (기본 12000), context.creative_context_size: 현재 크리에이티브 하위 트리의 최대 문자 수 (기본 100000, 초과 시 깊은 단계부터 생략), context.context_creatives_total_size: Context Creative 전체 최대 문자 수 (기본 50000), context.max_prompt_chars: 프롬프트 전체 상한 (기본 500000, 초과 시 오래된 히스토리와 기타 컨텍스트부터 제외)."
       update_ai:
         success: AI 에이전트가 수정되었습니다.
       sessions:
@@ -64,7 +79,6 @@ ko:
           try_again_later: 잠시 후 다시 시도하세요.
           try_another_email_or_password: 이메일 주소나 비밀번호를 다시 확인하세요.
           email_not_verified: 이메일 인증 후에 로그인할 수 있습니다.
-          provider_disabled: 이 인증 방법은 현재 비활성화되어 있습니다.
           account_locked: 로그인 시도 횟수 초과로 계정이 잠겼습니다. %{minutes}분 후에 다시 시도해 주세요.
           account_locked_now: 로그인 시도 횟수 초과로 계정이 잠겼습니다. %{minutes}분 후에 다시 시도해 주세요.
           sign_in_with_google: 구글 계정으로 로그인
@@ -74,15 +88,10 @@ ko:
         add: 패스키 추가
         manage: 패스키 관리
         nickname: 기기 이름
-        register: 등록
-        registered_on: '등록일: %{date}'
-        credential_not_found: 등록된 패스키가 없습니다. 비밀번호로 로그인 후 프로필 설정에서 패스키를 등록해주세요.
         not_supported: 이 기기 또는 브라우저에서는 패스키가 지원되지 않습니다.
         date: 등록일
         list_empty: 등록된 패스키가 없습니다.
-        confirm_delete: 이 패스키를 삭제하시겠습니까?
         delete: 삭제
-        deleted: 패스키가 삭제되었습니다.
       details: 사용자 정보
       name: 이름
       email: 이메일
@@ -90,14 +99,12 @@ ko:
       tabs:
         profile: 프로파일
         user_management: 사용자 관리
-        org_chart: 조직도
       profile: 프로파일
       avatar: 아바타
       avatar_url: 아바타 URL
       current_avatar: 현재 아바타
       new_avatar_preview: 새 아바타 미리보기
       update_profile: 프로파일 업데이트
-      update: 업데이트
       delete: 삭제
       make_system_admin: 시스템 관리자 지정
       make_normal_user: 일반 사용자로 변경
@@ -106,32 +113,19 @@ ko:
       index_title: 사용자 목록
       push_token_present: 푸시 토큰 있음
       push_token_absent: 푸시 토큰 없음
-      display_level: 최대 표시 레벨
-      completion_mark: 완료 표시 문자
       theme: 테마
       calendar_id: 캘린더 ID
       notifications_enabled: 알림 사용
+      creative_workspace:
+        enabled: 3단 크리에이티브 작업 공간 사용
+        description: 왼쪽 크리에이티브 트리를 유지하고 전체 페이지 새로고침 없이 중앙 내용을 전환하며 오른쪽에 채팅을 표시합니다.
+      justify_creative_descriptions: 크리에이티브 설명 좌우 정렬
       locale: 언어
       locales:
         en: 영어
         ko: 한국어
       timezone: 시간대
-      typo_correction:
-        legend: 오타 자동 수정
-        manage: 오타 자동 수정 설정
-        description: 입력하는 동안 오타를 자동으로 제안하고 수정합니다. 아래의 타이핑 장치와 입력 위치가 모두 켜져 있을 때만 동작합니다.
-        enabled: 오타 자동 수정 사용
-        threshold: 자동 적용 기준
-        threshold_hint: 이 신뢰도(0-100) 이상이면 자동으로 적용되고, 낮으면 후보로만 표시됩니다.
-        device_legend: 타이핑 장치
-        on_voice: 음성 입력
-        on_soft_keyboard: 화면(소프트) 키보드
-        on_physical_keyboard: 물리 키보드(블루투스/유선)
-        location_legend: 입력 위치
-        in_chat: 채팅 메시지 입력
-        in_editor: 크리에이티브 편집기
       profile_updated: 프로파일이 업데이트되었습니다.
-      avatar_updated: 아바타가 변경되었습니다.
       password_updated: 비밀번호가 성공적으로 변경되었습니다.
       password_update_failed: 비밀번호 변경에 실패했습니다.
       current_password_incorrect: 현재 비밀번호가 올바르지 않습니다.
@@ -143,10 +137,8 @@ ko:
       forgot_password: 비밀번호를 잊으셨나요?
       send_password_reset_instructions: 비밀번호 재설정 이메일 보내기
       email_verified: 이메일 인증이 완료되었습니다.
-      verification_invalid: 인증 링크가 유효하지 않거나 만료되었습니다.
       email_verification:
         invalid_token: 인증 링크가 유효하지 않거나 만료되었습니다.
-      admin_required: 시스템 관리자만 접근할 수 있습니다.
       system_admin:
         granted: 시스템 관리자 권한이 부여되었습니다.
         revoked: 시스템 관리자 권한이 해제되었습니다.
@@ -170,6 +162,7 @@ ko:
         avatar: 아바타
         name: 이름
         email: 이메일
+        joined_at: 가입일
         last_login_at: 마지막 로그인
         last_login_unknown: 로그인 기록 없음
         push_token: 푸시 토큰
@@ -179,7 +172,11 @@ ko:
         notifications_unset: 설정되지 않음
         actions: 작업
         current_user: 현재 사용자
-        system_admin: 시스템 관리자
+      pagination:
+        label: 사용자 목록 페이지
+        prev: 이전
+        next: 다음
+        page_info: "%{current} / %{total} 페이지"
     user_mailer:
       email_verification:
         subject: 이메일 인증

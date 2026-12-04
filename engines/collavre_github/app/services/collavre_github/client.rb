@@ -1,6 +1,7 @@
 module CollavreGithub
   class Client
     MOCK_SERVER_DEFAULT = "http://localhost:4567"
+    RepositoryIdentity = Data.define(:id, :full_name)
 
     def initialize(account)
       options = { access_token: account.token }
@@ -38,6 +39,29 @@ module CollavreGithub
       nil
     end
 
+    def pull_request_discussion(repo_full_name, endpoint)
+      client.paginate("repos/#{repo_full_name}/#{endpoint}").map { |item| item.to_h.deep_stringify_keys }
+    rescue Octokit::Error, Faraday::Error => e
+      Rails.logger.warn("GitHub PR discussion fetch failed: #{e.class}")
+      []
+    end
+
+    def pull_request_check_runs(repo_full_name, sha)
+      client.check_runs_for_ref(repo_full_name, sha).check_runs
+    rescue Octokit::Error, Faraday::Error => e
+      Rails.logger.warn("GitHub check runs fetch failed: #{e.class}")
+      []
+    end
+
+    def pull_request_commit_statuses(repo_full_name, sha)
+      client.paginate("repos/#{repo_full_name}/commits/#{sha}/status") do |data, response|
+        data.statuses.concat(response.data.statuses)
+      end.statuses
+    rescue Octokit::Error, Faraday::Error => e
+      Rails.logger.warn("GitHub commit statuses fetch failed: #{e.class}")
+      []
+    end
+
     def pull_request_commit_messages(repo_full_name, number)
       client
         .pull_request_commits(repo_full_name, number)
@@ -69,6 +93,19 @@ module CollavreGithub
     rescue Octokit::Error, Faraday::Error => e
       Rails.logger.warn("GitHub hooks fetch failed for #{repo_full_name}: #{e.message}")
       []
+    end
+
+    # The same listing, with the failure reported instead of swallowed. A
+    # caller asking whether a specific hook still exists cannot use the form
+    # above: an empty array would mean "GitHub says it is gone" and "GitHub did
+    # not answer" alike, and those two demand opposite actions.
+    def repository_hooks!(repo_full_name)
+      client.hooks(repo_full_name)
+    end
+
+    def repository_identity(repo_full_name)
+      repository = client.repository(repo_full_name)
+      RepositoryIdentity.new(id: repository.id, full_name: repository.full_name)
     end
 
     def create_repository_webhook(repo_full_name, url:, secret:, events:, content_type: "json")

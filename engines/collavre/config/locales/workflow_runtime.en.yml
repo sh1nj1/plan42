@@ -1,0 +1,10 @@
+en:
+  collavre:
+    workflow:
+      runtime:
+        title: "Action needed"
+        action_needed: "A workflow needs your attention. Open the conversation."
+        source_message: "Workflow source message (%{link}):\n%{content}"
+        non_emitting: "This handler never emits an event; the configured emits value has no effect."
+        child_added: "Added item: %{link}"
+        child_added_stage: "Added to: %{link} (the parent creative it was placed under)"

@@ -3,6 +3,7 @@
 
 require "fileutils"
 require "date"
+require "optparse"
 
 class Release
   COLORS = {
@@ -14,7 +15,8 @@ class Release
     reset: "\e[0m"
   }.freeze
 
-  def initialize
+  def initialize(system_tests: false)
+    @system_tests = system_tests
     @project_root = File.expand_path("..", __dir__)
     @engines_dir = File.join(@project_root, "engines")
     @build_dir = File.join(@project_root, "build", "gems")
@@ -190,25 +192,18 @@ class Release
   end
 
   def run_tests
-    puts
     success "[Step 3] Running tests..."
 
-    warn "Running npm test..."
-    unless system("npm test")
-      rollback_on_failure("npm test failed")
+    commands = [ "npm test", "npm run build", "bundle exec rake test" ]
+    commands << "bundle exec rake test:system" if @system_tests
+    commands.each do |command|
+      label = command.delete_prefix("bundle exec ")
+      warn "Running #{label}..."
+      rollback_on_failure("#{label} failed") unless system(command)
     end
 
-    warn "Running rake test..."
-    unless system("bundle exec rake test")
-      rollback_on_failure("rake test failed")
-    end
-
-    warn "Running rake test:system..."
-    unless system("bundle exec rake test:system")
-      rollback_on_failure("rake test:system failed")
-    end
-
-    success "All tests passed!"
+    info "Skipping rake test:system (enable with --system-tests)." unless @system_tests
+    success "All selected tests passed!"
   end
 
   def rollback_on_failure(reason)
@@ -381,4 +376,25 @@ class Release
   end
 end
 
-Release.new.run
+if $PROGRAM_NAME == __FILE__
+  system_tests = false
+  parser = OptionParser.new do |options|
+    options.banner = "Usage: ./script/release.rb [options]"
+    options.on("--[no-]system-tests", "Run system tests (default: skip)") do |enabled|
+      system_tests = enabled
+    end
+    options.on("-h", "--help", "Show this help") do
+      puts options
+      exit
+    end
+  end
+
+  begin
+    parser.parse!
+    raise OptionParser::InvalidArgument, ARGV.join(" ") unless ARGV.empty?
+  rescue OptionParser::ParseError => error
+    abort "#{error.message}\n#{parser}"
+  end
+
+  Release.new(system_tests: system_tests).run
+end

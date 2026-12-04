@@ -31,7 +31,7 @@ Collavre uses a Rails 8 multi-engine architecture (see
 |--------|---------|
 | `engines/collavre/` | Core (users, creatives, permissions) |
 | `engines/collavre_openclaw/` | AI agent integration |
-| `engines/collavre_notion/` | Notion export |
+| `engines/collavre_github/` | GitHub integration |
 
 ### Separation Rules
 
@@ -44,13 +44,16 @@ Collavre uses a Rails 8 multi-engine architecture (see
 
 ```ruby
 # Good: Association injection via initializer
-initializer "collavre_notion.associations" do
-  Collavre.user_class.has_one :notion_account, class_name: "CollavreNotion::NotionAccount"
+initializer "collavre_github.associations" do
+  Collavre.user_class.has_one :github_account, class_name: "CollavreGithub::Account"
 end
 
 # Bad: Direct engine dependency
 require "collavre_openclaw/some_service"
 ```
+
+Rule 2's one-directional half is enforced by `EngineBoundaryTest`: no source
+file under `engines/collavre/` may name a `Collavre*` satellite constant.
 
 ## Internationalization (i18n)
 
@@ -122,12 +125,23 @@ engines/collavre_openclaw/config/locales/
 ```bash
 # Required before every PR
 ./bin/rubocop -a          # Auto-fix style issues
+bin/complexity_check      # Complexity ratchet, Ruby + JavaScript (~8s, needs `npm ci`)
 bin/rails test            # Unit/integration tests
 bin/rails test:system     # System tests
 ```
 
 **No merge without CI passing.** See [testing.md](testing.md) for the full test
 conventions.
+
+### Complexity Ratchet
+
+No class, module, function, method, or block may grow past the size it has at
+the merge base, and anything new must fit the budget — `.rubocop_metrics.yml`
+for Ruby app code, `.eslint_metrics.yml` for the core engine's JavaScript. CI
+measures both sides in one run, so there is no file to keep in sync and a
+refactor that shrinks something needs no bookkeeping. Both budgets may only
+tighten. Run `bin/complexity_check` locally to see what a PR would report. See
+[complexity_budget.md](complexity_budget.md).
 
 ## PR Merge Principles (CTO Perspective)
 
@@ -167,7 +181,7 @@ conventions.
 Collavre::Creative
 Collavre::User
 CollavreOpenclaw::OpenclawAccount
-CollavreNotion::NotionAccount
+CollavreGithub::Account
 ```
 
 ### Namespaced ViewComponents
@@ -201,7 +215,7 @@ See [permissions.md](permissions.md) for the full permission architecture.
 ### Engine Route Helpers (Tests)
 ```ruby
 main_app.creative_github_integration_path(@creative)
-notion_engine.creative_notion_integration_path(@creative)
+github_engine.creative_github_integration_path(@creative)
 ```
 
 ## WebSocket Conventions

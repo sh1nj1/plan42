@@ -11,6 +11,8 @@ import {
   setExpanded,
   syncParentHasChildren,
 } from './dom';
+import { MOVE_STATUSES, executeMoveCommand } from './move_command';
+import { branchShownElsewhere, refreshMovedBranchProgress } from '../row_progress';
 
 export function createMoveContext(draggedState, targetRow, draggedChildren) {
   return {
@@ -28,6 +30,18 @@ export function createMoveContext(draggedState, targetRow, draggedChildren) {
   };
 }
 
+// Whether a move leaves the tree showing what the server will hold, so its
+// completion needs no refetch. A row dropped into a branch whose children were
+// never fetched is the only one on screen there, and a branch that is drawn a
+// second time (a linked placement) changes in rows this move does not touch.
+function leavesTreeRendered(direction, moveContext, targetContainer) {
+  const { draggedRow, targetRow } = moveContext;
+  const joinedId = targetRow.getAttribute(direction === 'child' ? 'creative-id' : 'parent-id');
+  if (branchShownElsewhere(draggedRow.getAttribute('creative-id')) || branchShownElsewhere(joinedId)) return false;
+  if (direction !== 'child' || !moveContext.targetPreviousHasChildren) return true;
+  return targetContainer?.dataset.loaded === 'true';
+}
+
 export function applyMove({
   direction,
   targetRow,
@@ -39,6 +53,8 @@ export function applyMove({
   let newParentId;
   let newLevel;
   let targetContainer = direction === 'child' ? getChildrenContainer(targetRow) : null;
+  // Read before the branch below marks that container as loaded.
+  moveContext.rendered = leavesTreeRendered(direction, moveContext, targetContainer);
 
   if (direction === 'child') {
     targetContainer = targetContainer || ensureChildrenContainer(targetRow);
@@ -113,4 +129,61 @@ export function revertMove(context, attemptedParentId) {
 
   syncParentHasChildren(originalParentId);
   syncParentHasChildren(attemptedParentId);
+}
+
+/**
+ * Right-hand tree adapter: run a move command with optimistic-DOM recovery.
+ *
+ * The creative tree moves the row the instant the pointer is released, so the
+ * DOM is ahead of the server for the length of one request. Anything short of
+ * an outright success has to be undone — a `partial` link result included,
+ * since a half-applied move on screen is a lie either way.
+ *
+ * Recovery lives here, not in `move_command.js`: the command is DOM-free by
+ * contract so the left workspace tree and the keyboard move menu can reuse it
+ * with their own (or no) repaint strategy. Pass `moveContext: null` when there
+ * was no optimistic move to undo and this becomes a plain command runner.
+ *
+ * @param {object} options
+ * @param {object} options.command move command (or plain intent) to execute
+ * @param {object|null} [options.moveContext] context from {@link createMoveContext}
+ * @param {string|null} [options.attemptedParentId] parent the row was moved into
+ * @param {Function} [options.execute] command runner, injectable for tests
+ * @param {object} [options.api] API overrides forwarded to the command runner
+ * @returns {Promise<object>} the move result; rejects only for an invalid command
+ */
+export function runMoveWithDomRecovery({
+  command,
+  moveContext = null,
+  attemptedParentId = null,
+  execute = executeMoveCommand,
+  api,
+} = {}) {
+  const recoverDom = () => {
+    if (moveContext) revertMove(moveContext, attemptedParentId);
+  };
+
+  let running;
+  try {
+    running = Promise.resolve(execute(command, { api }));
+  } catch (error) {
+    // A synchronous throw from a non-async `execute` still leaves the row in
+    // the wrong place.
+    recoverDom();
+    return Promise.reject(error);
+  }
+
+  return running.then(
+    (result) => {
+      if (!result || result.status !== MOVE_STATUSES.SUCCESS) recoverDom();
+      // A move the list keeps as rendered gets no refetch, so the progress of
+      // the branches it left and joined is brought up to date here.
+      else if (moveContext?.rendered) refreshMovedBranchProgress(moveContext.originalParentId, attemptedParentId);
+      return result;
+    },
+    (error) => {
+      recoverDom();
+      throw error;
+    }
+  );
 }

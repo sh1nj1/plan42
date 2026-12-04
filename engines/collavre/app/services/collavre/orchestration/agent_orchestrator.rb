@@ -12,62 +12,260 @@ module Collavre
     #   AgentOrchestrator.dispatch("comment_created", context)
     #
     class AgentOrchestrator
-      def self.dispatch(event_name, context)
-        new(event_name: event_name, context: context).dispatch
+      include WorkflowDispatch
+      include JobEnqueue
+      def self.dispatch(event_name, context, records: nil, **options)
+        new(event_name: event_name, context: context, records: records).dispatch(**options)
       end
 
+      def self.dispatch_with_outcome(event_name, context, records: nil, **options)
+        new(event_name: event_name, context: context, records: records).dispatch_with_outcome(**options)
+      end
+
+      def self.select(event_name, context) = new(event_name: event_name, context: context).select
+
+      def self.prepare_selection(event_name, context, **options) = new(event_name: event_name, context: context).prepare_selection(**options)
+
       def self.dequeue_next_for_topic(topic_id, creative_id = nil)
-        task = Task.queued_for_topic(topic_id, creative_id).first
-        return unless task
+        task = claim_next_waiter(topic_id, creative_id)
+        promote_claimed!(task, topic_id, creative_id) if task
+      rescue StandardError
+        # Whatever failed after the claim — the refresh, the enqueue — left the
+        # row pending with no job behind it, holding the slot where no recovery
+        # looks. Back in the queue, orphan recovery promotes it again.
+        Task.where(id: task.id, status: "pending").update_all(status: "queued", updated_at: Time.current) if task
+        raise
+      end
 
-        updated = Task.where(id: task.id, status: "queued").update_all(status: "pending")
-        if updated > 0
-          task.reload
-          cleanup_waiting_notices!(task)
+      def self.promote_claimed!(task, topic_id, creative_id)
+        # Fold the waiters left behind this one into it. dequeue promotes the
+        # oldest *eligible* queued task, so its same-agent siblings are all
+        # newer — they would each be promoted in turn and, because
+        # refresh_deferred_context! points every one of them at the same
+        # latest comment, replay the same answer. Absorb them here instead;
+        # the refresh below then moves the anchor forward and keeps the
+        # absorbed triggers in "merged_comment_ids".
+        coalesce_promoted!(task)
+
+        # `task` is the snapshot claim_next_waiter took, and the row can be
+        # cancelled from outside between that claim and here: deleting the
+        # comment it answers cancels a `pending` task through
+        # Comment#cancel_pending_tasks, which holds no lock this path waits
+        # on. TaskCoalescer re-reads the survivor under its own lock and
+        # declines to fold onto a cancelled row — but declining leaves this
+        # object still saying `pending`, and everything below reads it: the
+        # refresh would write a payload onto a dead row and the check at the
+        # bottom would enqueue it, where AiAgentJob reloads and returns
+        # without draining. Re-read once, here, rather than at each of them.
+        unless task.reload.status == "cancelled"
+          WaitingNoticeManager.cleanup_waiting_notices_if_drained!(task)
           refresh_deferred_context!(task)
+          revalidate_waiting_task!(task) unless task.status == "cancelled"
+        end
 
-          if task.status == "cancelled"
-            # refresh_deferred_context! cancelled this task (no eligible comment),
-            # try the next queued task for this topic.
-            dequeue_next_for_topic(topic_id, creative_id)
-          else
-            AiAgentJob.perform_later(task)
+        if task.status == "cancelled"
+          # The anchor was deleted under it, refresh_deferred_context! found
+          # no eligible comment, or revalidate_waiting_task! rejected the assigned
+          # agent. Try the next queued task.
+          dequeue_next_for_topic(topic_id, creative_id)
+        else
+          job = AiAgentJob.perform_later(task)
+          # A rejected enqueue would leave the row pending with no job behind
+          # it, holding the slot where no recovery looks. Back in the queue,
+          # orphan recovery promotes it again.
+          if job.respond_to?(:successfully_enqueued?) && !job.successfully_enqueued?
+            Task.where(id: task.id, status: "pending").update_all(status: "queued", updated_at: Time.current)
           end
         end
       end
+      private_class_method :promote_claimed!
 
-      # Remove waiting notice comments (system messages) for this task's creative/topic.
-      def self.cleanup_waiting_notices!(task)
-        context = task.trigger_event_payload
-        creative_id = context&.dig("creative", "id")
-        topic_id = context&.dig("topic", "id")
-        return unless creative_id
+      # Promote the oldest waiter this topic can actually run, moving it
+      # queued -> pending (a status that occupies the slot) so the claim is
+      # visible to every other admission the moment it commits.
+      #
+      # Promotion is a slot hand-out just like AiAgentJob's admission, so it
+      # takes the same lock and asks the same question. Without that, a caller
+      # that merely observed *a* task finish would promote into a topic that is
+      # still full (every terminal task in the topic calls here, including ones
+      # that never held this slot), or hand a second concurrent turn to an agent
+      # that is already running one — which TaskCoalescer, folding only `queued`
+      # rows, could never merge after the fact.
+      #
+      # The oldest waiter is not always eligible: with topic_max > 1 the head of
+      # the queue may belong to a busy agent while a later waiter can run now.
+      # Stopping at the queue head would strand the whole queue behind it, so
+      # scan in order for the first waiter that fits.
+      def self.claim_next_waiter(topic_id, creative_id)
+        claimed = nil
 
-        Comment.where(creative_id: creative_id, topic_id: topic_id, user_id: nil)
-               .where("content LIKE ?", "⏳%")
-               .find_each do |notice|
-          # System promotion, not user abandonment: do not let the destroy
-          # callback cancel other still-queued waiters in this topic.
-          notice.suppress_waiter_cancellation = true
-          notice.destroy
+        Task.transaction do
+          TopicSlot.lock!(topic_id, creative_id)
+
+          candidate = Task.queued_for_topic(topic_id, creative_id).find do |waiter|
+            TopicSlot.available_for?(
+              waiter.agent_id, topic_id, creative_id, waiter.trigger_event_payload
+            )
+          end
+          next if candidate.nil?
+
+          updated = Task.where(id: candidate.id, status: "queued").update_all(status: "pending", updated_at: Time.current)
+          claimed = candidate.reload if updated > 0
         end
+
+        claimed
       end
-      private_class_method :cleanup_waiting_notices!
+      private_class_method :claim_next_waiter
+
+      def self.coalesce_promoted!(task)
+        return unless PolicyResolver.new(task.trigger_event_payload || {})
+                        .coalesce_pending_tasks_for?(task.agent)
+
+        TaskCoalescer.coalesce!(task, scope: :all)
+      end
+      private_class_method :coalesce_promoted!
+
+      # Fold one last time, at the moment execution actually begins.
+      #
+      # Promotion claims the slot (queued -> pending) and folds the waiters that
+      # exist at that instant, but the task then sits `pending` until its
+      # AiAgentJob runs. A comment arriving in that gap parks a waiter that
+      # enqueue-time coalescing cannot reach: TaskCoalescer supersedes only
+      # `queued` rows, and the claimed task has already left that status. Both
+      # turns were still un-started — which is the invariant coalescing is
+      # defined over, not "present when the slot was claimed" — so the last
+      # un-started moment has to fold too.
+      #
+      # Serialized on the row admission locks. A concurrent dispatch either
+      # commits its waiter before this reads the siblings, and is folded, or
+      # after, and keeps its own turn against a task that is by then executing.
+      # The re-anchor runs inside the same lock for the same reason: outside it,
+      # the refresh could move the anchor onto a comment whose waiter is still
+      # queued, and that comment would be answered twice.
+      #
+      # Only a `pending` task qualifies. That is the claimed-but-not-started
+      # status; a resumed pending_approval task has already delivered its
+      # trigger and run part of its turn, so folding new comments into it would
+      # swallow them rather than answer them.
+      def self.coalesce_at_start!(task)
+        return Workflow::FixedAnchor.validate!(task) if task.workflow?
+        return unless task.status == "pending"
+
+        context = task.trigger_event_payload || {}
+        return unless context.key?("topic")
+        return unless PolicyResolver.new(context).coalesce_pending_tasks_for?(task.agent)
+
+        absorbed = []
+        Task.transaction do
+          TopicSlot.lock!(task.topic_id, task.creative_id)
+          absorbed = TaskCoalescer.coalesce!(task, scope: :all)
+          refresh_deferred_context!(task, absorbed_only: true) if absorbed.any?
+        end
+        return if absorbed.empty?
+
+        # The folded waiters may have been everything the topic's "⏳" notice
+        # described, and nothing else will take it down: removal happens when a
+        # promotion drains a *queued* waiter, and this fold left none.
+        WaitingNoticeManager.cleanup_waiting_notices_if_drained!(task)
+      end
 
       # Refresh trigger_event_payload so the deferred agent sees the latest
       # conversation state instead of the stale snapshot from enqueue time.
       # Skips AI agent's own comments to prevent self-response loops.
       # Cancels the task if no eligible comment remains.
-      def self.refresh_deferred_context!(task)
+      #
+      # `absorbed_only` narrows the destination to the comments this turn is
+      # actually answering — its anchor plus what coalescing folded into it.
+      # A comment commits in its own transaction and its AiAgentJob creates the
+      # queued task afterwards, so a comment can be visible here with no task
+      # behind it yet: the topic lock orders task creation, not comment
+      # visibility. Moving the anchor onto one of those has this turn answer a
+      # comment it never absorbed, and when that job does run it parks a waiter
+      # against the now-claimed task — the same comment answered twice.
+      #
+      # Only coalesce_at_start! passes it. Promotion's refresh has always taken
+      # the newest comment in the topic ("the latest state, not the enqueue-time
+      # snapshot" is the whole reason it exists) and that is a wider question
+      # than this call site.
+      def self.refresh_deferred_context!(task, absorbed_only: false)
         context = task.trigger_event_payload
         creative_id = context&.dig("creative", "id")
         return unless creative_id && context&.key?("topic")
 
+        # Keeping a review out of TaskCoalescer is only half the boundary: the
+        # refresh is the other door onto the anchor, and moving it forward turns
+        # the in-place revision into a plain reply just as surely. A review
+        # answers the comment it quotes or nothing at all, so leave it alone.
+        #
+        # "Not moved" is not "not checked", though. An ordinary anchor is
+        # revalidated by having to be re-selected through the eligibility scope
+        # below; a review that skips straight past it keeps whatever
+        # trigger_event_payload cached, and the anchor is the one part of the
+        # payload MessageBuilder renders without a filter. ReviewHandler#eligible?
+        # only asks whether the *quoted* comment is private, so a review request
+        # the user withdrew — or that was moved out of this turn's scope — while
+        # it waited would still be delivered, and still drive an in-place
+        # revision of the agent's comment.
+        if fixed_reply_anchor?(task, context)
+          task.update!(status: "cancelled") unless anchor_still_in_turn?(context)
+          return
+        end
+
         topic_id = context.dig("topic", "id")
-        scope = Comment.public_only.without_approval_action
-          .where(creative_id: creative_id, topic_id: topic_id)
-          .where.not(user_id: [ task.agent_id, nil ])
-          .order(created_at: :desc)
+        previous_anchor_id = context.dig("comment", "id")
+        delivered_ids = delivered_comment_ids(task, context)
+
+        # ...and a review is no better as a *destination* than as an anchor. The
+        # coalescer leaves a queued review alone, so an ordinary waiter promoted
+        # first would re-anchor onto it and run ReviewHandler over a comment it
+        # was never asked to revise — then the real review task repeats the
+        # revision later. Skip reviews and take the newest ordinary comment,
+        # which in the worst case is the waiter's own anchor (a no-op refresh)
+        # rather than nothing, so this cannot strand a live waiter.
+        scope = DeferredTriggerScope.for(task, context)
+
+        # Narrowing the destination closes the door this call site opens, but the
+        # promotion door still moves the anchor onto the newest comment in the
+        # topic — deliberately, since that is the reason the refresh exists. So
+        # ask the question from the delivery side as well: a comment already
+        # handed to this agent is not handed to it again, whichever door moved
+        # the anchor onto it. Asking here rather than at dispatch is what keeps
+        # it loss-free — by promotion time the covering turn's status says
+        # whether it actually delivered anything.
+        scope = scope.where.not(id: delivered_ids) if delivered_ids.any?
+
+        # When the filter above removed the waiter's *own* anchor, falling back
+        # to an older comment is not a rescue.
+        #
+        # The refresh's worst case used to be a no-op: the waiter's own anchor
+        # was always among the candidates, so "the newest eligible comment" was
+        # never older than the comment the waiter was dispatched for. Delivery
+        # filtering can now take that anchor away, and what is next is older —
+        # a comment this waiter was not dispatched for, that predates the one it
+        # was, and that the covering turn had in view when it answered the
+        # anchor. Answering it is a second reply to settled conversation.
+        #
+        # Scoped to exactly that cause rather than a blanket "never move
+        # backwards": an anchor that has left the turn for some other reason
+        # (moved to another creative, made private) is a different question with
+        # its own answer, and widening the floor to cover it would change what
+        # promotion does to waiters this feature never touched.
+        #
+        # With nothing at or above the anchor left, `latest_comment` is nil and
+        # the branch below cancels the waiter — which is the right outcome:
+        # everything it could have said has been said.
+        if previous_anchor_id && delivered_ids.include?(previous_anchor_id.to_i)
+          scope = scope.where("id >= ?", previous_anchor_id)
+        end
+
+        if absorbed_only
+          candidate_ids = (Array(context[TaskCoalescer::PAYLOAD_KEY]) + [ previous_anchor_id ])
+            .compact.map(&:to_i).uniq
+          return if candidate_ids.empty?
+
+          scope = scope.where(id: candidate_ids)
+        end
+
         latest_comment = scope.first
 
         unless latest_comment
@@ -75,99 +273,276 @@ module Collavre
           return
         end
 
-        context["comment"] = {
-          "id" => latest_comment.id,
-          "content" => latest_comment.content,
-          "user_id" => latest_comment.user_id
-        }
-        context["chat"] = { "content" => latest_comment.content }
+        # Moving the anchor forward must not drop what the task was originally
+        # going to answer. A session-backed agent only receives the :trigger
+        # message (SessionContextResolver#incremental_payload), so a silently
+        # replaced anchor is a comment the agent never sees at all.
+        #
+        # reanchor_payload also records the move when it is one, which is what
+        # delivered_comment_ids reads below: a comment this turn was handed
+        # without having been created for it.
+        context = DeferredTriggerScope.reanchor_payload(task, context, latest_comment)
+        # absorb_into_payload also drops the new anchor from the merged list, so
+        # a comment promoted from "merged" back to "trigger" is not sent twice.
+        context = TaskCoalescer.absorb_into_payload(context, [ previous_anchor_id ].compact)
+        # The merged list is rendered into the trigger exactly like the anchor, so
+        # keeping the anchor off a delivered comment is only half of it: the
+        # comment the refresh just displaced can itself be one an earlier turn
+        # already answered.
+        if delivered_ids.any?
+          context[TaskCoalescer::PAYLOAD_KEY] = Array(context[TaskCoalescer::PAYLOAD_KEY]) - delivered_ids
+        end
         task.update!(trigger_event_payload: context)
       end
       private_class_method :refresh_deferred_context!
 
-      def initialize(event_name:, context:)
+      # Statuses that mean this agent was actually handed the task's trigger.
+      #
+      # `queued` and `pending` are excluded because nothing has been delivered
+      # yet — those are the un-started rows TaskCoalescer folds, and treating a
+      # merely claimed task as an answer is what would make this lossy.
+      # `failed`, `cancelled` and `escalated` are excluded deliberately: a turn
+      # that died may never have delivered anything, so the comments it held
+      # stay answerable. That direction trades a possible duplicate after a
+      # failure for never silencing a comment no task is left to answer.
+      #
+      # The in-flight three would be unsound here if they were reachable: a
+      # `running` turn's record says it assembled, not that it handed anything
+      # over, and this reader *cancels a waiter* — the one removal this feature
+      # makes that writes nothing down, so a later failure has no row to undo it
+      # with. They are inert instead, and TopicSlot is why: an agent that
+      # occupies a slot in this scope may not be promoted into a second turn, so
+      # at the moment the refresh runs this agent has no running, delegated,
+      # pending or pending_approval task here — and `others` is scoped to this
+      # agent, so a concurrent turn (necessarily another agent's, for the same
+      # reason) is not read at all. The only covering turn this ever decides
+      # against is one that has already ended, which is what makes the decision
+      # sound. DeliveredHistoryDispatchTest holds both halves; relax TopicSlot's
+      # per-agent exclusion and they fail rather than this quietly losing a
+      # comment.
+      DELIVERED_STATUSES = %w[running delegated pending_approval done].freeze
+
+      # Comment ids this agent has already been given in this topic by a turn that
+      # was not created to answer them. MessageBuilder renders merged blocks into
+      # the trigger exactly like the anchor, so both count as delivery.
+      #
+      # The distinction matters more than the delivery: the ordinary history of a
+      # topic is one comment answered by its own turn, and *that* must silence
+      # nothing, or every waiter standing behind an answered comment would be
+      # cancelled. Two shapes say "this turn was not created for that comment",
+      # and neither needs anything new recorded:
+      #
+      # - it sits in the turn's merged list — coalescing put it there, and the
+      #   task it belonged to was superseded, so this turn is its only delivery;
+      # - it is the anchor, and the payload records that the anchor was moved
+      #   onto it — the refresh acquired it, which is the window this closes.
+      #
+      # An anchor a task was created for is that task's original trigger and is
+      # deliberately not counted. Which of the two it is comes from the payload
+      # (TaskCoalescer::ACQUIRED_ANCHOR_KEY, written by whichever door moved it)
+      # rather than from comparing the comment's clock with the task's.
+      #
+      # Scoped by topic and creative so a delivery is only ever matched against
+      # comments in the same conversation. Same trigger_event_name for the same
+      # reason TaskCoalescer folds only within one — a different event over the
+      # same comment is a different question.
+      def self.delivered_comment_ids(task, context)
+        others = Task.where(
+          agent_id: task.agent_id,
+          topic_id: context.dig("topic", "id"),
+          creative_id: context.dig("creative", "id"),
+          trigger_event_name: task.trigger_event_name,
+          status: DELIVERED_STATUSES
+        ).where.not(id: task.id).select(:id, :trigger_event_payload).to_a
+
+        # A resumed turn can carry both records legitimately: an earlier
+        # attempt handed off, then a later attempt failed before handoff. The
+        # failure invalidates inferred turn-wide delivery, but not the comment
+        # ids the earlier successful attempt recorded explicitly.
+        handed_off = others.flat_map { |other|
+          DeliveryRecord.handed_off_ids_in(other.trigger_event_payload)
+        }
+        delivered_turns = others.reject { |other|
+          # `done` is in DELIVERED_STATUSES because a finished turn delivered
+          # what it read — except when the request never reached the provider,
+          # which AiClient#chat swallows and AiAgentJob still finishes as
+          # `done`. Such a turn silences nothing, for the same reason `failed`
+          # is left out of the list; it just cannot be recognised by status.
+          DeliveryRecord.handoff_failed?(other.trigger_event_payload)
+        }
+
+        acquired_anchors = delivered_turns.filter_map { |other| acquired_anchor_id_in(other) }
+        merged = delivered_turns.flat_map { |other|
+          Array(other.trigger_event_payload&.dig(TaskCoalescer::PAYLOAD_KEY)).compact.map(&:to_i)
+        }
+        # The third shape, and the one the dispatch doors cannot catch: a
+        # non-session turn re-reads the topic when it assembles its payload, so
+        # a comment that landed after that turn was dispatched can be swept into
+        # its history window without ever being merged or re-anchored. A waiter
+        # parked before the covering turn assembled is only discoverable here.
+        swallowed = delivered_turns.flat_map { |other|
+          DeliveryRecord.ids_in(other.trigger_event_payload)
+        }
+
+        (acquired_anchors + merged + swallowed + handed_off).uniq
+      end
+      private_class_method :delivered_comment_ids
+
+      # The anchor of `other`, but only when `other` acquired it rather than
+      # being created for it. The recorded id is compared against the anchor as
+      # it stands now: a payload moved on again since carries the older id in
+      # its merged list, which is counted separately.
+      def self.acquired_anchor_id_in(other)
+        payload = other.trigger_event_payload
+        acquired = payload&.dig(TaskCoalescer::ACQUIRED_ANCHOR_KEY)
+        anchor = payload&.dig("comment", "id")
+        return nil if acquired.nil? || anchor.nil?
+
+        anchor.to_i if acquired.to_i == anchor.to_i
+      end
+      private_class_method :acquired_anchor_id_in
+
+      # May this turn still deliver the comment it is anchored on?
+      #
+      # Asked through MergedTriggerComments.in_turn — the same predicate the
+      # renderer uses for the merged list and Matcher.permits_assignment? for the
+      # mention — so an anchor cannot be delivered under rules the rest of the
+      # payload is filtered by: public_only, no approval surface, and still in
+      # this turn's creative/topic.
+      def self.fixed_reply_anchor?(task, context)
+        KeepLoop.fenced_turn?(context) ||
+          task.trigger_event_name.in?(%w[claude_channel_approval async_approval]) || review_anchor?(context)
+      end
+      private_class_method :fixed_reply_anchor?
+
+      def self.anchor_still_in_turn?(context)
+        anchor_id = context.dig("comment", "id")
+        return false if anchor_id.blank?
+
+        AiAgent::MergedTriggerComments.in_turn([ anchor_id ], context).exists?
+      end
+      private_class_method :anchor_still_in_turn?
+
+      def self.review_anchor?(context)
+        anchor_id = context.dig("comment", "id")
+        anchor_id.present? && Comment.own_turn_message_ids([ anchor_id ]).any?
+      end
+      private_class_method :review_anchor?
+
+      # Cancel a promoted waiter whose agent the topic's primary-agent assignment
+      # now excludes. A queued task keeps the agent chosen when it was dispatched,
+      # so a pin created or moved while it waited would otherwise be bypassed by
+      # the very work it is supposed to silence.
+      #
+      # Runs AFTER refresh_deferred_context! so the check judges what the agent is
+      # about to answer, not the stale snapshot: if the latest comment @mentions
+      # this agent, the mention outranks the assignment and the task survives.
+      # That refresh replaces the whole "chat" hash, dropping the resolved
+      # mentioned_user, so rebuild the context to recompute it from the content.
+      def self.revalidate_waiting_task!(task)
+        context = task.trigger_event_payload
+        return unless context&.key?("topic")
+
+        agent = task.agent
+        return unless agent
+        # AiAgentJob handles Claude Channel suspension for the specific session.
+        # Quota-blocked turns reach the execution guard, which suspends them for retry.
+        if !agent.claude_channel_agent? && !Quota::Recovery.window_blocked?(agent) && !agent.agent_online?
+          Rails.logger.info("[AgentOrchestrator] Cancelling queued task #{task.id}: agent #{agent.id} is offline")
+          return unless Workflow::FixedAnchor.validate!(task)
+
+          task.cancel_if_active!(statuses: %w[pending])
+          return
+        end
+
+        return if Matcher.prepare_waiting_task!(task)
+
+        Rails.logger.info(
+          "[AgentOrchestrator] Cancelling queued task #{task.id}: topic #{task.topic_id} " \
+          "no longer permits the recorded agent (agent=#{agent.id})"
+        )
+        return unless Workflow::FixedAnchor.validate!(task)
+        task.update!(status: "cancelled")
+      end
+      private_class_method :revalidate_waiting_task!
+
+      # `records` carries what the caller has already read (see
+      # DispatchRecords.for_comment); without it this dispatch still reads
+      # each record once, shared by every component that decides it.
+      def initialize(event_name:, context:, records: nil)
         @event_name = event_name
+        @records = records || DispatchRecords.new
         # Build context ONCE here - no more duplicate builds
-        @context = SystemEvents::ContextBuilder.new(context).build
+        @context = SystemEvents::ContextBuilder.new(context).build(records: @records)
         @context["event_name"] = event_name
       end
 
-      def dispatch
-        # Step 1: Find qualified agents (Matcher)
-        candidates = matcher.match
-        return [] if candidates.empty?
-
-        # Step 2: Select responders (Arbiter) - with policy-based floor control
-        selected = arbiter.select(candidates)
-        return [] if selected.empty?
-
-        # Step 3: Schedule execution (Scheduler) - Phase 3
-        # For now, immediate execution
-        decisions = scheduler.schedule(selected)
-
-        # Step 4: Enqueue jobs
-        enqueue_jobs(decisions)
+      def select
+        prepare_selection.commit!.agents
       end
+
+      def prepare_selection(**options) = Selection.new(@context, policy_resolver: policy_resolver, records: @records, **options).call
+
 
       private
 
-      def policy_resolver
-        @policy_resolver ||= PolicyResolver.new(@context)
+      def policy_resolver = @policy_resolver ||= PolicyResolver.new(@context, records: @records)
+
+      def scheduler = @scheduler ||= Scheduler.new(@context, policy_resolver: policy_resolver)
+
+      def context_for_agent(agent, context_for)
+        override = context_for&.call(agent)
+        override.present? ? @context.deep_merge(override.deep_stringify_keys) : @context
       end
 
-      def matcher
-        @matcher ||= Matcher.new(@context)
-      end
+      # Park this dispatch as a queued waiter and fold the earlier ones into it.
+      #
+      # A burst of comments queues one waiter each, and every one of them would
+      # answer the same latest comment on promotion. Fold them — merged, not
+      # dropped, so a session-backed agent still receives their content.
+      #
+      # Creating the row and folding its predecessors is ONE step, under the
+      # lock AiAgentJob#admit_or_defer! already takes for the other enqueue
+      # door. TaskCoalescer supersedes by `id < keep.id`, which reads as
+      # "everything already parked" only while id order and commit order agree.
+      # An unserialized insert lets them diverge: the higher-id waiter can
+      # commit and fold first, seeing nothing, and the lower-id one then folds
+      # nothing either because the survivor is newer than its guard allows.
+      # Both are still folded at promotion (scope: :all) and again at execution
+      # (coalesce_at_start!), so this is not a duplicate turn — but two doors
+      # onto one queue should not disagree about when a burst becomes one
+      # waiter, and only the serialized one holds without those later passes.
+      def park_waiter(agent, context)
+        topic_id = context.dig("topic", "id")
+        creative_id = context.dig("creative", "id")
+        coalescing = policy_resolver.coalesce_pending_tasks_for?(agent)
+        waiter = nil
 
-      def arbiter
-        @arbiter ||= Arbiter.new(@context, policy_resolver: policy_resolver)
-      end
+        Task.transaction do
+          next unless TopicSlot.matches_context?(TopicSlot.lock!(topic_id, creative_id), topic_id, creative_id)
 
-      def scheduler
-        @scheduler ||= Scheduler.new(@context, policy_resolver: policy_resolver)
-      end
-
-      def enqueue_jobs(decisions)
-        decisions.filter_map do |decision|
-          agent = decision[:agent]
-          log_decision(decision)
-
-          # Guard: skip if agent already has a running task for this comment
-          comment_id = @context.dig("comment", "id")
-          if comment_id && Task.duplicate_running_for_comment?(agent.id, comment_id)
-            Rails.logger.warn(
-              "[AgentOrchestrator] Skipping enqueue: agent #{agent.id} already has a running task " \
-              "for comment #{comment_id}"
-            )
-            next
-          end
-
-          case decision[:timing]
-          when :immediate
-            AiAgentJob.perform_later(agent.id, @event_name, @context)
-            agent
-          when :deferred
-            Task.create!(
-              name: "Response to #{@event_name}",
-              status: "queued",
-              trigger_event_name: @event_name,
-              trigger_event_payload: @context,
-              agent: agent,
-              topic_id: @context.dig("topic", "id"),
-              creative_id: @context.dig("creative", "id")
-            )
-            post_waiting_notice(agent, decision)
-            agent
-          when :delayed
-            AiAgentJob.set(wait: decision[:delay]).perform_later(
-              agent.id, @event_name, @context
-            )
-            post_waiting_notice(agent, decision)
-            agent
-          when :rejected
-            nil
-          end
+          next unless Workflow::TaskAdmission.permitted?(context, agent)
+          waiter = Task.create!(
+            **Workflow::TaskAdmission.attributes(context, agent),
+            name: "Response to #{@event_name}",
+            status: "queued",
+            trigger_event_name: @event_name,
+            trigger_event_payload: context,
+            agent: agent,
+            topic_id: topic_id,
+            creative_id: creative_id,
+            # Which notice speaks for this waiter, written with the row rather
+            # than inferred from the notices afterwards. post_waiting_notice
+            # decides it from the same policy answer, but posts in a later
+            # transaction: between the two, this waiter is queued with no notice
+            # naming it, and a shared notice deleted in that window would read it
+            # as one of its own and cancel work that was only ever deferred.
+            waiting_notice_scope: coalescing ? Comment::WAITING_NOTICE_TOPIC : Comment::WAITING_NOTICE_TASK
+          )
+          TaskCoalescer.coalesce!(waiter) if coalescing
         end
+
+        waiter
       end
 
       def log_decision(decision)
@@ -181,46 +556,15 @@ module Collavre
         )
       end
 
-      def post_waiting_notice(agent, decision)
-        creative_id = @context.dig("creative", "id")
-        topic_id = @context.dig("topic", "id")
-        return unless creative_id
-
-        creative = Creative.find_by(id: creative_id)
-        return unless creative
-
-        reason_text = waiting_reason_text(decision[:reason] || :unknown, topic_id, creative_id)
-
-        creative.comments.create!(
-          content: I18n.t("collavre.orchestration.waiting_notice", reason: reason_text),
-          topic_id: topic_id,
-          private: false,
-          skip_default_user: true,
-          # Only :deferred queues a topic waiter; mark it so its stop button can
-          # target the blocker. :delayed (busy / rate_limited) notices stay false.
-          topic_concurrency_defer: decision[:timing] == :deferred
-        )
-      end
-
-      # Human-readable reason for the "⏳" waiting notice. For topic-concurrency
-      # deferrals, name the agent(s) actually holding the topic's running slot so
-      # a waiting user can see *who* is blocking them (and reach that task's stop
-      # button) rather than an anonymous "another task is running" dead end.
-      def waiting_reason_text(reason_key, topic_id, creative_id)
-        if reason_key == :topic_concurrency && topic_id
-          names = Task.running_for_topic(topic_id, creative_id)
-                      .includes(:agent).filter_map { |t| t.agent&.name }.uniq
-          if names.any?
-            return I18n.t(
-              "collavre.orchestration.waiting_reasons.topic_concurrency_with_agent",
-              agent: names.join(", ")
-            )
-          end
-        end
-
-        I18n.t(
-          "collavre.orchestration.waiting_reasons.#{reason_key}",
-          default: reason_key.to_s.humanize
+      def post_waiting_notice(agent, decision, waiter: nil)
+        WaitingNoticeManager.post(
+          @context.dig("creative", "id"), @context.dig("topic", "id"),
+          decision[:reason] || :unknown,
+          deferred: decision[:timing] == :deferred,
+          waiter: waiter,
+          # No waiter to read the scope off means :delayed, which never parks
+          # one; ask the policy the same question park_waiter asked.
+          shared_without_waiter: -> { policy_resolver.coalesce_pending_tasks_for?(agent) }
         )
       end
     end

@@ -267,10 +267,6 @@ input[type="datetime-local"]::-webkit-datetime-edit-minute-field {
   background: var(--color-success);
 }
 
-.badge-danger {
-  background: var(--color-danger);
-}
-
 .badge-warning {
   background: var(--color-warning);
 }
@@ -289,12 +285,6 @@ input[type="datetime-local"]::-webkit-datetime-edit-minute-field {
   border: 1px solid var(--border-color);
 }
 
-.chip-active {
-  background: var(--color-brand);
-  color: var(--text-on-badge);
-  border-color: var(--color-brand);
-}
-
 /* --- Inline utility --- */
 .inline-block {
   display: inline-block;
@@ -307,20 +297,10 @@ body.dark-mode #comments-popup {
               0 0 20px color-mix(in srgb, var(--color-active) 25%, transparent);
 }
 
-body.dark-mode creative-tree-row.chat-active .creative-row {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--color-active) 45%, transparent),
-              0 0 20px color-mix(in srgb, var(--color-active) 25%, transparent);
-}
-
 @media (prefers-color-scheme: dark) {
   body:not(.light-mode):not(.dark-mode) #comments-popup {
     box-shadow: var(--shadow-3),
                 0 0 8px color-mix(in srgb, var(--color-active) 45%, transparent),
-                0 0 20px color-mix(in srgb, var(--color-active) 25%, transparent);
-  }
-
-  body:not(.light-mode):not(.dark-mode) creative-tree-row.chat-active .creative-row {
-    box-shadow: 0 0 8px color-mix(in srgb, var(--color-active) 45%, transparent),
                 0 0 20px color-mix(in srgb, var(--color-active) 25%, transparent);
   }
 }

@@ -2,9 +2,15 @@ ko:
   collavre:
     stuck_detection:
       task_stuck: "⚠️ '%{task_name}' 작업이 %{agent_name}에게 할당된 후 %{minutes}분 동안 진행되지 않고 있습니다."
-      creative_stalled: "⚠️ '%{creative_title}' Creative가 %{progress}%%에서 %{hours}시간 동안 정체되어 있습니다."
       system_comment: "[시스템] %{agent_name}의 '%{task_name}' 작업이 막힌 것 같습니다. 관리자 확인이 필요합니다."
     ai_agent:
+      chat_history:
+        omitted:
+          one: "(컨텍스트 한도 때문에 이전 코멘트 1개 생략)"
+          other: "(컨텍스트 한도 때문에 이전 코멘트 %{count}개 생략)"
+        omitted_with_lookup:
+          one: "(컨텍스트 한도 때문에 이전 코멘트 1개 생략 — topic_messages에 topic_ids=%{topic_id}, max_message_id=%{max_message_id}를 주면 이 지점부터 거슬러 읽을 수 있음. 이미 받은 코멘트가 함께 나올 수 있음)"
+          other: "(컨텍스트 한도 때문에 이전 코멘트 %{count}개 생략 — topic_messages에 topic_ids=%{topic_id}, max_message_id=%{max_message_id}를 주면 이 지점부터 거슬러 읽을 수 있음. 이미 받은 코멘트가 함께 나올 수 있음)"
       approval:
         message: |
           🔧 **도구 실행 승인 필요**
@@ -36,6 +42,10 @@ ko:
         human_completion_instruction: "- 완료되면 @%{sender_name}: 멘션으로 결과를 보고하세요"
       review:
         context: "사용자가 당신의 이전 메시지를 리뷰하고 변경을 요청하고 있습니다. 당신의 응답이 원본 메시지를 완전히 대체됩니다. 반드시 전체 응답을 빠짐없이 작성하세요 — 절대로 일부를 생략하거나 요약하지 마세요 (예: '2~5번은 이전과 동일' 같은 표현 금지). 원본이 없다고 생각하고 처음부터 끝까지 완전한 내용을 작성하세요."
+      creative_quote:
+        review: "문서 리뷰 요청: 사용자가 크리에이티브 #%{id} (\"%{title}\")의 일부를 선택해 수정을 요청했습니다. 크리에이티브 도구를 사용해 #%{id} 또는 그 하위 크리에이티브만 수정하세요 — 변경 내용을 설명만 하지 말고 실제로 수정하세요. 수정 내용은 사용자가 승인하거나 거절하기 전까지 draft로 보관되므로, 한 번에 완성된 수정안을 만들고 무엇을 바꿨는지 짧게 요약하세요."
+        question: "문서 질의: 사용자가 크리에이티브 #%{id} (\"%{title}\")의 일부를 선택해 질문하고 있습니다. 답변만 하세요. 어떤 크리에이티브도 수정하지 마세요 — 이번 턴에서는 쓰기 도구가 비활성화되어 있습니다."
+        location: "선택한 부분은 크리에이티브 #%{id}에 있습니다: %{excerpt}"
       collaboration:
         header: "## 협업 가능한 Agent"
         escalation_header: "### 에스컬레이션 대상 (문제 해결 불가 시)"

@@ -1,14 +1,13 @@
 module Collavre
   class SessionsController < ApplicationController
+    include Collavre::SuccessfulAuthentication
+
     allow_unauthenticated_access only: %i[ new create ]
     before_action -> { enforce_auth_provider!(:email) }, only: :create
 
-    # Read rate limiting from environment-driven configuration
-    limit_cfg = Rails.configuration.x.sessions_create_rate_limit || {}
-    rate_limit to: (limit_cfg[:to] || 10),
-               within: (limit_cfg[:within] || 3.minutes),
+    rate_limit(**Rails.configuration.x.sessions_create_rate_limit,
                only: :create,
-               with: -> { redirect_to new_session_url, alert: I18n.t("collavre.users.sessions.new.try_again_later") }
+               with: -> { redirect_to new_session_url, alert: I18n.t("collavre.users.sessions.new.try_again_later") })
 
     def new
     end
@@ -28,10 +27,7 @@ module Collavre
         if user.email_verified?
           user.reset_failed_login_attempts!
           handle_invitation_for(user) if params[:invite_token].present?
-          return_to = session[:return_to_after_authenticating]
-          reset_session
-          session[:return_to_after_authenticating] = return_to if return_to
-          start_new_session_for user
+          rotate_session_for(user)
           tz = params[:timezone]
           user.update(timezone: tz) if tz.present? && user.timezone != tz
           redirect_to after_authentication_url

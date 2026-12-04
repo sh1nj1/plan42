@@ -86,17 +86,15 @@ end
 Add to your application layout:
 
 ```erb
-<%= stylesheet_link_tag "collavre/creatives" %>
-<%= stylesheet_link_tag "collavre/actiontext" %>
-<%= stylesheet_link_tag "collavre/activity_logs" %>
-<%= stylesheet_link_tag "collavre/comments_popup" %>
-<%= stylesheet_link_tag "collavre/tables" %>
-<%= stylesheet_link_tag "collavre/dark_mode" %>
-<%= stylesheet_link_tag "collavre/mention_menu" %>
-<%= stylesheet_link_tag "collavre/popup" %>
-<%= stylesheet_link_tag "collavre/user_menu" %>
-<%= stylesheet_link_tag "collavre/print", media: 'print' %>
+<%= collavre_stylesheets %>
 ```
+
+The helper includes all engine stylesheets in order, including design tokens and
+workspace styles. It is mixed into `ActionView::Base` by the engine, so it is
+available in host layouts and host-controller views without including
+`Collavre::ApplicationHelper`. Existing hosts that link `collavre/creatives`
+individually continue to receive shared tree drag-and-drop styles with default
+values. Use the helper to receive the complete theme token and stylesheet set.
 
 ### 6. Install Assets (jsbundling-rails)
 
@@ -169,7 +167,6 @@ gem "rubyzip"
 | `Collavre::Comment` | Real-time chat messages within creatives |
 | `Collavre::Topic` | Conversation namespaces within creatives |
 | `Collavre::CreativeShare` | Permission grants for sharing creatives |
-| `Collavre::InboxItem` | User notifications |
 
 ## Permissions
 
@@ -201,6 +198,17 @@ user.update(
 ```
 
 System prompts support Liquid templates with access to context variables.
+
+Collavre uses RubyLLM `~> 2.1.0` with in-memory conversations, without RubyLLM's
+`acts_as` persistence. Collavre owns approval snapshots and token-usage records;
+approval snapshots use the RubyLLM 2.1 message and attachment format. Snapshots
+from RubyLLM 1.x are no longer supported. OpenAI chat requests and
+OpenAI-compatible CLI gateways explicitly use the Chat Completions protocol.
+Native OpenAI judgments use the Decisions operation; see the
+[decision adapter guide](../../docs/decision_adapter.md) for native and chat
+judgments, TypesafeAI setup, and agent capabilities.
+
+The host uses the released `rails_mcp_engine ~> 0.5.0` gem for RubyLLM 2.x tool schemas.
 
 ## Development
 

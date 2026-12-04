@@ -126,6 +126,38 @@ module Collavre
         assert_equal @system_prompt, result[:system_prompt]
       end
 
+      test "normalizes registered and stored vendors for incremental session payloads" do
+        AiClient.register_session_vendor(" Test-Stateful ")
+        agent = User.new(llm_vendor: " TEST-Stateful ")
+        messages_data = { messages: @full_messages, first_message: false, context_changed: false }
+
+        assert agent.supports_session?
+        result = SessionContextResolver.new(
+          agent: agent, messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+
+        assert_equal [ @full_messages.last ], result[:messages]
+        assert_nil result[:system_prompt]
+      ensure
+        AiClient.session_vendors.delete("test-stateful")
+      end
+
+      test "the omitted-history notice travels with history: kept without sessions, dropped with them" do
+        notice = { role: "user", kind: HistoryNotice::KIND, parts: [ { text: "(2 earlier comments omitted)" } ] }
+        messages_data = { messages: [ notice, *@full_messages ], first_message: true, context_changed: false }
+
+        plain = SessionContextResolver.new(
+          agent: build_agent(supports_session: false), messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+        session = SessionContextResolver.new(
+          agent: build_agent(supports_session: true), messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+
+        assert_includes plain[:messages], notice
+        assert_not_includes session[:messages], notice
+        assert_no_chat_history(session[:messages])
+      end
+
       private
 
       def build_agent(supports_session:)

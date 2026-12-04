@@ -15,6 +15,11 @@ module Collavre
     #   resolver.arbitration_config
     #   # => { "strategy" => "primary_first", "max_responders" => 1 }
     #
+    # A resolver is a snapshot for one decision: the enabled policies are read
+    # once, on first use, and every answer it gives comes from that read.
+    # Build a new resolver for each dispatch or job step rather than keeping
+    # one around; nothing is cached across resolvers.
+    #
     class PolicyResolver
       # Default configurations when no policy is set
       DEFAULTS = {
@@ -28,6 +33,13 @@ module Collavre
           "rate_limit_per_minute" => 20,
           "backoff_strategy" => "exponential",
           "topic_max_concurrent_jobs" => 1,
+          # Fold un-started tasks for the same agent/topic/creative into one so a
+          # burst of comments produces one answer instead of one per comment.
+          "coalesce_pending_tasks" => true,
+          # Drop a dispatch whose comment an in-flight turn has already been
+          # given, instead of parking it as a waiter (see
+          # Orchestration::DeliveryRecord).
+          "drop_delivered_dispatches" => true,
           # Loop breaker settings
           "loop_breaker_enabled" => true,
           "ping_pong_threshold" => 5,           # Max back-and-forth between same agents
@@ -40,7 +52,6 @@ module Collavre
         "stuck_detection" => {
           "enabled" => true,
           "task_stuck_threshold_minutes" => 30,            # Task running for > N minutes
-          "creative_stall_threshold_minutes" => 120,       # Creative no progress for > N minutes
           "queued_orphan_threshold_minutes" => 5,          # Queued waiter with no live blocker for > N minutes
           "create_system_comment" => true                  # Create system comment on escalation
         },
@@ -55,8 +66,20 @@ module Collavre
         }
       }.freeze
 
-      def initialize(context)
+      # `records` is the dispatch's DispatchRecords, when it has one, so the
+      # topic the Matcher read is not read again for its primary agent.
+      # `policies` is shared by #ignoring_topic_primary; callers leave it out.
+      def initialize(context, ignore_topic_primary: false, records: nil, policies: nil)
         @context = context
+        @ignore_topic_primary = ignore_topic_primary
+        @records = records
+        @policies = policies || Policies.new(context)
+      end
+
+      # The same decision without the topic's primary-agent pin, reading the
+      # policies this resolver has already loaded.
+      def ignoring_topic_primary
+        self.class.new(@context, ignore_topic_primary: true, records: @records, policies: @policies)
       end
 
       # Get merged arbitration config
@@ -69,8 +92,7 @@ module Collavre
         base = merge_policies("scheduling")
 
         # Layer agent-specific policies on top
-        agent_policies = OrchestratorPolicy.for_agent(agent.id, policy_type: "scheduling")
-        agent_policies.each do |policy|
+        @policies.for_agent(agent.id, "scheduling").each do |policy|
           base = base.merge(policy.config)
         end
 
@@ -87,6 +109,43 @@ module Collavre
         scheduling_config["topic_max_concurrent_jobs"]
       end
 
+      # Whether un-started tasks for the same agent/topic/creative are folded
+      # into a single one (see Orchestration::TaskCoalescer).
+      #
+      # Resolved per agent, because that is the granularity of the thing being
+      # switched: coalescing folds *same-agent* siblings, and a User-scoped
+      # scheduling policy is how an administrator turns it off for one agent
+      # without touching the others in the topic. #scheduling_config excludes
+      # agent policies by construction, so asking it here silently ignored that
+      # opt-out on every enqueue, promotion, start and notice path.
+      #
+      # There is deliberately no agent-less variant to fall back to: a second
+      # door onto this question is how the two answers drift, and every caller
+      # has the agent to hand. `nil` is accepted only for a dispatch with no
+      # agent resolved yet, where the global answer is the only one there is.
+      def coalesce_pending_tasks_for?(agent)
+        config = agent ? scheduling_config_for(agent) : scheduling_config
+        config["coalesce_pending_tasks"] != false
+      end
+
+      # Whether a dispatch is dropped outright when an in-flight turn has
+      # already delivered its comment (see Orchestration::DeliveryRecord).
+      #
+      # Resolved per agent for the same reason coalescing is: delivery is a
+      # same-agent question, and a User-scoped scheduling policy is how an
+      # administrator turns this off for one agent without touching the others
+      # in the topic.
+      #
+      # Only the *drop* is switched. The record itself keeps being written
+      # whatever this says — it is evidence of what an agent was sent, and the
+      # promotion door reads it to keep a parked waiter from replaying a
+      # delivered comment. Gating the write here would make turning the switch
+      # off mid-burst leave that door reading a record with a hole in it.
+      def drop_delivered_dispatches_for?(agent)
+        config = agent ? scheduling_config_for(agent) : scheduling_config
+        config["drop_delivered_dispatches"] != false
+      end
+
       # Convenience methods
       def arbitration_strategy
         return "primary_first" if topic_primary_agent_id.present?
@@ -100,6 +159,21 @@ module Collavre
 
       def primary_agent_id
         topic_primary_agent_id || arbitration_config["primary_agent_id"]
+      end
+
+      # Read the effective topic pin, preserving session exclusivity.
+      #
+      # Public because the two sources of a primary agent carry different
+      # strength: a topic-column assignment is exclusive, while a policy-level
+      # primary_agent_id is only a preference. The Arbiter needs to tell them
+      # apart even though #primary_agent_id collapses both.
+      def topic_primary_agent_id
+        return nil if @ignore_topic_primary
+
+        topic_id = @context.dig("topic", "id")
+        return nil unless topic_id
+        topic = @records ? @records.find(Topic, topic_id) : Topic.find_by(id: topic_id)
+        topic&.effective_primary_agent&.id
       end
 
       # Bid strategy specific
@@ -154,7 +228,7 @@ module Collavre
         config = DEFAULTS[policy_type]&.dup || {}
 
         # Get applicable policies in priority order
-        policies = OrchestratorPolicy.for_context(@context, policy_type: policy_type)
+        policies = @policies.for_context(policy_type)
 
         # Merge each policy's config (later policies override earlier)
         policies.each do |policy|
@@ -164,12 +238,23 @@ module Collavre
         config
       end
 
-      # Read primary_agent_id directly from the topics table
-      def topic_primary_agent_id
-        topic_id = @context.dig("topic", "id")
-        return nil unless topic_id
+      # The enabled policies one decision reads: every context policy in a
+      # single query, and each agent's policies once per type.
+      class Policies
+        def initialize(context)
+          @context = context
+          @agent_policies = {}
+        end
 
-        Topic.where(id: topic_id).pick(:primary_agent_id)
+        def for_context(policy_type)
+          @by_type ||= OrchestratorPolicy.for_context_by_type(@context)
+          @by_type.fetch(policy_type, [])
+        end
+
+        def for_agent(agent_id, policy_type)
+          @agent_policies[[ agent_id, policy_type ]] ||=
+            OrchestratorPolicy.for_agent(agent_id, policy_type: policy_type).to_a
+        end
       end
     end
   end

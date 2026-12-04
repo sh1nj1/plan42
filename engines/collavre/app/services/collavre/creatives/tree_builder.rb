@@ -48,12 +48,17 @@ module Creatives
 
       preload_permissions(creatives)
       preload_comment_badges(creatives)
+      preload_cron_tasks(creatives)
+      preload_automation(creatives)
 
       return if children_suppressed?
 
-      children_index.index(creatives)
-      expanding = creatives.select { |creative| load_children_now?(creative) }
-      children_index.load(expanding) if expanding.any?
+      expanding, collapsed = creatives.partition { |creative| load_children_now?(creative) }
+      children_index.index_presence(collapsed)
+      return if expanding.empty?
+
+      children_index.index(expanding)
+      children_index.load(expanding)
     end
 
     # Batch effective-origin permission ranks via the single PermissionFilter
@@ -82,8 +87,8 @@ module Creatives
 
     def can_write?(creative)
       return false unless user
-      # Read-only-source creatives are never writable
-      return false if creative.read_only_source?
+      # Linked shells inherit their effective origin's read-only capability.
+      return false if creative.effective_origin.read_only_source?
 
       allowed?(creative, :write)
     end
@@ -97,7 +102,36 @@ module Creatives
       visible = creatives.reject(&:archived?).select { |creative| can_feedback?(creative) }
       return if visible.empty?
 
-      comment_badge_index.index(visible.map(&:effective_origin))
+      comment_badge_index.index(visible.map(&:effective_origin), include_visible_counts: false)
+    end
+
+    # ⚡ badges and loop indicators of the rows this level renders.
+    def preload_automation(creatives)
+      rendered = creatives.reject { |creative| skip_creative?(creative) }
+      index = AutomationIndex.new(rendered)
+      rendered.each { |creative| automation_payloads[creative.id] = index.payload_for(creative) }
+    end
+
+    def automation_payloads
+      @automation_payloads ||= {}
+    end
+
+    def cron_filter_active?
+      raw_params["has_cron"].present?
+    end
+
+    def preload_cron_tasks(creatives)
+      return unless cron_filter_active?
+
+      index = Collavre::Crons::RecurringTaskIndex.for_creatives(creatives)
+      creatives.each do |creative|
+        origin_id = creative.effective_origin.id
+        cron_tasks_by_creative_id[origin_id] = index.tasks_for(origin_id)
+      end
+    end
+
+    def cron_tasks_by_creative_id
+      @cron_tasks_by_creative_id ||= {}
     end
 
     def build_nodes(creatives, level:)
@@ -106,12 +140,14 @@ module Creatives
 
       prepare_level(creatives)
 
+      rendered = creatives.reject { |creative| skip_creative?(creative) }
+      descriptions = DescriptionImageDimensions.new(rendered, variation_id: raw_params["tags"]&.first)
       creatives.flat_map do |creative|
-        build_nodes_for_creative(creative, level: level)
+        build_nodes_for_creative(creative, level: level, descriptions: descriptions)
       end
     end
 
-    def build_nodes_for_creative(creative, level:)
+    def build_nodes_for_creative(creative, level:, descriptions:)
       if progress_map && progress_map.key?(creative.id.to_s)
         creative.filtered_progress = progress_map[creative.id.to_s]
       end
@@ -146,7 +182,7 @@ module Creatives
           github_source: creative.read_only_source?,
           sequence: creative.sequence,
           link_url: view_context.collavre.creative_path(creative),
-          templates: template_payload_for(creative, has_children: has_children, can_write: can_write),
+          templates: template_payload_for(creative, descriptions:, has_children: has_children, can_write: can_write),
           inline_editor_payload: inline_editor_payload_for(creative, can_write: can_write),
           children_container: children_container_payload(
             creative,
@@ -168,13 +204,13 @@ module Creatives
       false
     end
 
-    # The chats feed and flat search render rows, not a tree: no node has children
+    # The chats feed and flat text/reaction searches render rows: no node has children
     # there, so the whole child resolution is skipped.
     def children_suppressed?
       return @children_suppressed if defined?(@children_suppressed)
 
       @children_suppressed = raw_params["comment"] == "true" ||
-        (raw_params["search"].present? && raw_params["search_mode"] != "tree")
+        ((raw_params["search"].present? || raw_params["reaction_emoji"].present?) && raw_params["search_mode"] != "tree")
     end
 
     def load_children_now?(creative)
@@ -194,17 +230,22 @@ module Creatives
       end
     end
 
-    def template_payload_for(creative, has_children: nil, can_write: nil)
-      description_html = view_context.embed_youtube_iframe(creative.effective_description(raw_params["tags"]&.first))
+    def template_payload_for(creative, descriptions:, has_children: nil, can_write: nil)
+      description_html = view_context.embed_youtube_iframe(descriptions.html_for(creative))
       can_feedback = can_feedback?(creative)
-      progress_html = view_context.render_creative_progress(
-        creative,
+      cron_tasks = cron_filter_active? ? cron_tasks_by_creative_id.fetch(creative.effective_origin.id, []) : []
+      progress_options = {
         select_mode: !!select_mode,
         has_children: has_children,
         can_write: can_write,
         can_feedback: can_feedback,
         unread_count: can_feedback ? comment_badge_index.unread_count_for(creative.effective_origin) : nil
-      )
+      }
+      if cron_tasks.any?
+        progress_options[:cron_tasks] = cron_tasks
+        progress_options[:can_delete_cron] = allowed?(creative, :write)
+      end
+      progress_html = view_context.render_creative_progress(creative, **progress_options)
 
       {
         description_html: description_html,
@@ -224,7 +265,10 @@ module Creatives
         origin_id: creative.origin_id,
         content_type: effective.data&.dig("content_type"),
         markdown_source: origin_writable ? effective.data&.dig("markdown_source") : nil,
-        markdown_editor: effective.data&.dig("editor")
+        markdown_editor: effective.data&.dig("editor"),
+        creative_type: effective.creative_type,
+        **CreativeTypes.tree_icon_payload(effective.creative_type),
+        automation: automation_payloads[creative.id]
       }
     end
 

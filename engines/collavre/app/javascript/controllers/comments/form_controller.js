@@ -1,9 +1,19 @@
+import { getCreativeLabelFromDom } from '../../lib/dnd/creative_label'
+import { createDragDropRegistry } from '../../lib/dnd/registry'
+import { getDragKind, readDragData } from '../../lib/dnd/envelope'
+import { previewDrop } from '../../lib/dnd/preview'
 import { Controller } from '@hotwired/stimulus'
 import { renderMarkdownInContainer } from '../../lib/utils/markdown'
 import { wrapHtmlInCodeBlocks } from '../../lib/html_code_block_wrapper'
-import { refreshCsrfToken } from '../../lib/api/csrf_fetch'
+import { fetchCommentRequest, parseCommentRequestResponse } from './comment_form_request'
 import ReviewQuotesStore from './review_quotes_store'
+import FormDraftManager from './form_draft_manager'
+import { appendRunOptions } from './run_options_controller'
 import { alertDialog } from '../../lib/utils/dialog'
+import chatDrafts from '../../lib/chat_drafts'
+import { focusWhenAvailable } from '../../lib/utils/focus'
+import { openingFocusOptions } from './popup_focus'
+import { applyQuoteTarget, creativeQuoteSource, creativeQuoteTarget, scrollToQuoteSource } from '../../lib/creative_quote'
 
 // In-flight comment sends, keyed by creative id. This lives at module scope —
 // not on the controller instance — so the duplicate-submit guard survives a
@@ -34,16 +44,28 @@ export default class extends Controller {
     'quoteCancelButton',
   ]
 
+  get _drafts() {
+    this.__drafts ||= new FormDraftManager(this)
+    return this.__drafts
+  }
+
   connect() {
+    this.dnd = createDragDropRegistry({ root: this.formTarget, getKind: getDragKind, readData: readDragData })
+    this.dnd.registerDropZone({ selector: '#new-comment-form', accepts: ['creative'],
+      preview: previewDrop, dropEffect: 'copy',
+      onDrop: ({ ids, event }) => {
+        event.stopPropagation()
+        this.insertCreativeLinks(ids.map(id => ({ id, label: this.getCreativeLabelFromDom(id) || `Creative #${id}` })))
+      } })
     this.creativeId = null
-    this.editingId = null
+    this.editingId ??= null
     this.sending = false
-    this._reviewStore = new ReviewQuotesStore()
+    this._reviewStore ||= new ReviewQuotesStore()
     this.cachedImageFiles = null
 
     this.handleSubmit = this.handleSubmit.bind(this)
     this.handleSend = this.handleSend.bind(this)
-    this.defaultSubmitHTML = this.submitTarget.innerHTML
+    this.defaultSubmitHTML ??= this.submitTarget.innerHTML
     this.handlePointerSend = this.handlePointerSend.bind(this)
     this.handleTouchSend = this.handleTouchSend.bind(this)
     this.handleCancel = this.handleCancel.bind(this)
@@ -56,7 +78,6 @@ export default class extends Controller {
     this.handleImageButtonClick = this.handleImageButtonClick.bind(this)
     this.handleImageChange = this.handleImageChange.bind(this)
     this.handleDragOver = this.handleDragOver.bind(this)
-    this.handleDragLeave = this.handleDragLeave.bind(this)
     this.handleDrop = this.handleDrop.bind(this)
 
     this.formTarget.addEventListener('submit', this.handleSubmit)
@@ -70,7 +91,6 @@ export default class extends Controller {
     this.imageButtonTarget?.addEventListener('click', this.handleImageButtonClick)
     this.imageInputTarget?.addEventListener('change', this.handleImageChange)
     this.formTarget.addEventListener('dragover', this.handleDragOver)
-    this.formTarget.addEventListener('dragleave', this.handleDragLeave)
     this.formTarget.addEventListener('drop', this.handleDrop)
     this.handlePaste = this.handlePaste.bind(this)
     this.textareaTarget.addEventListener('paste', this.handlePaste)
@@ -89,11 +109,17 @@ export default class extends Controller {
     }
     this.textareaTarget.addEventListener('input', this._autoResize)
 
+    this._drafts.connect()
+
     this.textareaTarget.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         this.presenceController?.cancelAllAgentTasks()
         return
       }
+      // While an IME is composing (Korean, Japanese, Chinese), Enter confirms
+      // the pending syllable rather than submitting. keyCode 229 covers
+      // browsers that leave isComposing unset on the keydown itself.
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key === 'Enter' && !event.shiftKey) {
         if (this.isMentionMenuVisible()) return
         this.handleSend(event)
@@ -107,13 +133,23 @@ export default class extends Controller {
 
     this.handleListLoaded = () => this._updateInboxReplyMode()
     this.element.addEventListener('comments--list:loaded', this.handleListLoaded)
+
+    // A slash command with an input schema takes over the textarea and submits
+    // itself (modules/command_menu.js), so a draft the user had already typed
+    // cannot go out with it. The menu hands the draft over here instead of
+    // discarding it, and we put it back once the send settles.
+    this.handleStashDraft = this.handleStashDraft.bind(this)
+    this.element.addEventListener('comments--form:stash-draft', this.handleStashDraft)
   }
 
   handleTopicChange(event) {
+    this._drafts.handleTopicChange()
     this.currentTopicId = event.detail.topicId
+    this.readOnlyTopic = event.detail.readOnly || false
     this._isInbox = event.detail.isInbox || false
     this._systemTopicId = event.detail.systemTopicId || null
     this._mainTopicId = event.detail.mainTopicId || null
+    this.updateFormVisibility()
     this._updateInboxReplyMode()
   }
 
@@ -125,6 +161,8 @@ export default class extends Controller {
   }
 
   disconnect() {
+    this.dnd?.destroy()
+    this._drafts.disconnect()
     this.formTarget.removeEventListener('submit', this.handleSubmit)
     this.submitTarget.removeEventListener('click', this.handleSend)
     this.submitTarget.removeEventListener('pointerup', this.handlePointerSend)
@@ -137,11 +175,11 @@ export default class extends Controller {
     this.imageInputTarget?.removeEventListener('change', this.handleImageChange)
     this.textareaTarget.removeEventListener('input', this._autoResize)
     this.formTarget.removeEventListener('dragover', this.handleDragOver)
-    this.formTarget.removeEventListener('dragleave', this.handleDragLeave)
     this.formTarget.removeEventListener('drop', this.handleDrop)
     this.textareaTarget.removeEventListener('paste', this.handlePaste)
     this.element.removeEventListener('comments--topics:change', this.handleTopicChange)
     this.element.removeEventListener('comments--list:loaded', this.handleListLoaded)
+    this.element.removeEventListener('comments--form:stash-draft', this.handleStashDraft)
   }
 
   get listController() {
@@ -152,37 +190,59 @@ export default class extends Controller {
     return this.application.getControllerForElementAndIdentifier(this.element, 'comments--presence')
   }
 
-  onPopupOpened({ creativeId, canComment }) {
+  onPopupOpened({ creativeId, canComment, openingControl }) {
     this.creativeId = creativeId
     this.element.dataset.creativeId = creativeId || ''
+    if (canComment) this._drafts._draftSaveSuspendedForPermission = false
     // Stale topic ids from the previous creative are cleared by the popup
     // controller BEFORE topics loadTopics() dispatches comments--topics:change,
     // so by the time we get here, currentTopicId already reflects the new
     // creative's restored topic. Do not re-clear it.
-    this.formTarget.style.display = canComment ? '' : 'none'
+    this.canComment = canComment
+    this.updateFormVisibility()
+    // Capture input entered while topics were loading before reset clears it.
+    // Without a pending input timer, a blank textarea must not erase a draft
+    // that is waiting in storage to be restored below.
+    if (this._drafts._draftSaveTimer) this._flushDraftSave()
     this.resetForm()
+    this._drafts._draftSaveSuspendedForPermission = !canComment
     if (canComment && this.shouldAutoFocusOnOpen()) {
-      requestAnimationFrame(() => this.textareaTarget.focus())
+      this.focusTextarea({ openingControl })
     }
+    this._restoreDraft()
+  }
+
+  onChatWillOpen({ creativeId }) {
+    this._drafts.onChatWillOpen({ creativeId })
   }
 
   onPopupClosed() {
+    this._flushDraftSave()
+    this._drafts._activeDraftKey = null
+    this._drafts._activeDraftCreativeId = null
+    this._drafts._awaitingEffectiveDraftKeyFor = null
     this.stopSpeechRecognition()
     this.resetForm()
   }
 
+  discardDraft() {
+    this._drafts.discardDraft()
+  }
+
   setCommentPermission(canComment) {
-    this.formTarget.style.display = canComment ? '' : 'none'
+    this.canComment = canComment
+    this.updateFormVisibility()
 
     if (!canComment) {
+      this._flushDraftSave()
+      this._drafts._draftSaveSuspendedForPermission = true
       this.stopSpeechRecognition()
       this.resetForm()
       return
     }
 
-    if (this.shouldAutoFocusOnOpen()) {
-      requestAnimationFrame(() => this.textareaTarget.focus())
-    }
+    this._drafts._draftSaveSuspendedForPermission = false
+    this._restoreDraft()
   }
 
   onSelectionChanged({ size, moving }) {
@@ -190,16 +250,21 @@ export default class extends Controller {
   }
 
   shouldAutoFocusOnOpen() {
+    if (this.readOnlyTopic) return false
     if (window.innerWidth <= 768) return false
     return this.element.dataset.autoFocusOnOpen !== 'false'
   }
 
-  focusTextarea() {
-    if (this.formTarget.style.display === 'none') return
-    requestAnimationFrame(() => this.textareaTarget.focus())
+  updateFormVisibility() {
+    this.formTarget.style.display = this.canComment && !this.readOnlyTopic ? '' : 'none'
+  }
+
+  focusTextarea(options) {
+    focusWhenAvailable(this.textareaTarget, options)
   }
 
   startEditing({ id, content, private: isPrivate }) {
+    this._flushDraftSave()
     this.editingId = id
     this.textareaTarget.value = content || ''
     if (this.privateCheckboxTarget) {
@@ -210,7 +275,19 @@ export default class extends Controller {
     this.submitTarget.textContent = this.element.dataset.updateCommentText
     if (this.cancelTarget) this.cancelTarget.style.display = ''
     requestAnimationFrame(() => this._autoResize())
-    this.focusTextarea()
+    this.focusTextarea({ explicit: true })
+  }
+
+  handleStashDraft(event) {
+    this._drafts.handleStashDraft(event)
+  }
+
+  _stashedDraftBelongsToCurrentCreative() {
+    return this._drafts._stashedDraftBelongsToCurrentCreative()
+  }
+
+  _restoreStashedDraft(submittedText) {
+    this._drafts._restoreStashedDraft(submittedText)
   }
 
   resetForm() {
@@ -221,12 +298,35 @@ export default class extends Controller {
     this.submitTarget.classList.remove('review-submit-btn')
     this.submitTarget.classList.remove('inbox-reply-btn')
     if (this.cancelTarget) this.cancelTarget.style.display = 'none'
-    this.presenceController?.clearManualTypingMessage()
     this.clearImageAttachments()
     this.cancelQuote()
-    this.textareaTarget.placeholder = ''
+    this.textareaTarget.placeholder = this._defaultPlaceholder()
     // Reset textarea height after clearing content
     this.textareaTarget.style.height = 'auto'
+  }
+
+  _flushDraftSave() {
+    this._drafts._flushDraftSave()
+  }
+
+  _restoreDraft() {
+    this._drafts._restoreDraft()
+  }
+
+  _draftPersistenceDisabled(namespace) {
+    return this._drafts._draftPersistenceDisabled(namespace)
+  }
+
+  _observeDraft(...args) {
+    this._drafts._observeDraft(...args)
+  }
+
+  _clearMigratedSubmittedSources(submission) {
+    this._drafts._clearMigratedSubmittedSources(submission)
+  }
+
+  _persistFailedSubmissionDraft(submission) {
+    this._drafts._persistFailedSubmissionDraft(submission)
   }
 
   setSendingState(isSending) {
@@ -248,6 +348,7 @@ export default class extends Controller {
 
   handleSend(event) {
     event.preventDefault()
+    const commandSubmissionId = event.commandSubmissionId || null
 
     // If active quote exists, handle based on type
     const store = this._reviewStore
@@ -271,64 +372,191 @@ export default class extends Controller {
     this.sending = true
     this.setSendingState(true)
     this.presenceController?.stoppedTyping()
+    if (commandSubmissionId) {
+      this.element.dispatchEvent(new CustomEvent('comments--form:submit-started', {
+        detail: { submissionId: commandSubmissionId },
+      }))
+    }
+
+    // Cancel any pending input debounce before capturing the submission. A
+    // write while the request is in flight looks like a newer draft and can
+    // restore the already-sent text on success. Failures persist below.
+    if (this._drafts._draftSaveTimer) {
+      clearTimeout(this._drafts._draftSaveTimer)
+      this._drafts._draftSaveTimer = null
+    }
 
     // Build final content from review quotes + user text
     if (hasQuotes) {
       store.backup(this.textareaTarget.value)
+      this._pendingCreativeQuote = creativeQuoteTarget(store.creativeQuotes)
       this.textareaTarget.value = store.buildContent(this.textareaTarget.value)
       this._pendingReviewType = 'review'
     }
 
     const wasPrivate = this.privateCheckboxTarget?.checked ?? false
 
+    // Captured after the review-quote rewrite above, so it is the exact content
+    // going to the server. _restoreStashedDraft compares against it to tell a
+    // failure that left the command text behind from text typed mid-flight.
+    const submittedText = this.textareaTarget.value
+    const initialSubmittedDraftKey = this._drafts._activeDraftKey
+    const submittedDraftNamespace = chatDrafts.namespace()
+    const initialSubmittedDraftRevisionKey =
+      `${submittedDraftNamespace}:${initialSubmittedDraftKey}`
+    const initialSubmittedDraft = chatDrafts.snapshot(initialSubmittedDraftKey)
+    const submittedHadStash = this._stashedDraftBelongsToCurrentCreative()
+    const submittedBackup = chatDrafts.latestSubmissionBackup(initialSubmittedDraftKey)
+    const submittedBackupUpdatedAt = Math.max(
+      Date.now(),
+      (initialSubmittedDraft.updatedAt || 0) + 1,
+    )
+    const observedSubmittedText =
+      this._drafts._observedDrafts?.get(initialSubmittedDraftRevisionKey)
+    const observedSubmittedStoredRevision =
+      this._drafts._observedStoredDraftRevisions?.get(initialSubmittedDraftRevisionKey) || null
+    const submittedTextChangedOutsideController =
+      observedSubmittedText !== initialSubmittedDraft.text
+    const submittedRevisionChangedOutsideController =
+      observedSubmittedStoredRevision !== initialSubmittedDraft.revision
+    const submittedStoredDraftChangedOutsideController =
+      this._drafts._observedDrafts?.has(initialSubmittedDraftRevisionKey) &&
+      (submittedTextChangedOutsideController || submittedRevisionChangedOutsideController)
+    const submittedDraft = {
+      key: initialSubmittedDraftKey,
+      namespace: submittedDraftNamespace,
+      revisionKey: initialSubmittedDraftRevisionKey,
+      storedChangedOutsideController: submittedStoredDraftChangedOutsideController,
+      keyRevision: this._drafts._draftRevisions?.get(initialSubmittedDraftRevisionKey) || 0,
+      storedRevision: initialSubmittedDraft.revision,
+      storedUpdatedAt: initialSubmittedDraft.updatedAt,
+      backupUpdatedAt: submittedBackupUpdatedAt,
+      text: submittedText,
+      hadStash: submittedHadStash,
+      backupKey: submittedBackup?.text === submittedText ? submittedBackup.key : null,
+      migratedSources: [],
+    }
+    this._drafts._pendingDraftSubmissions ||= new Set()
+    this._drafts._pendingDraftSubmissions.add(submittedDraft)
+    const submittedEditingId = this.editingId
+    const submittedHadReview = hasQuotes
+    submittedDraft.editing = Boolean(submittedEditingId)
+    submittedDraft.hadReview = submittedHadReview
+    if (submittedHadStash) {
+      this._drafts._stashedDraft.submittedText = submittedText
+    }
+
     const formData = new FormData(this.formTarget)
     const effectiveTopicId = this.currentTopicId || this._mainTopicId
     if (effectiveTopicId) {
       formData.append('comment[topic_id]', effectiveTopicId)
     }
-    if (this._pendingReviewType) {
-      formData.append('comment[review_type]', this._pendingReviewType)
-      this._pendingReviewType = null
-    }
+    this._appendPendingReview(formData)
 
     let url = `/creatives/${this.creativeId}/comments`
     let method = 'POST'
-    if (this.editingId) {
-      url += `/${this.editingId}`
+    if (submittedEditingId) {
+      url += `/${submittedEditingId}`
       method = 'PATCH'
     }
 
-    const doFetch = () => fetch(url, {
-      method,
-      headers: { 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content },
-      body: formData,
-    })
+    let settlementUi = Promise.resolve()
+    const doFetch = () => fetchCommentRequest(url, { method, body: formData })
 
     doFetch()
-      .then((response) => {
-        if (response.ok) return response.text()
-        // On 422, the CSRF token may have gone stale (e.g. after an OS
-        // window switch).  Refresh the token and retry once before giving up.
-        if (response.status === 422 && !this._hasRetried) {
-          this._hasRetried = true
-          return refreshCsrfToken().then(() => doFetch()).then((retryResp) => {
-            if (retryResp.ok) return retryResp.text()
-            return retryResp.json().then((json) => {
-              throw new Error(json.errors?.join(', ') || 'Unable to save comment')
-            })
-          })
-        }
-        return response.json().then((json) => {
-          throw new Error(json.errors?.join(', ') || 'Unable to save comment')
-        })
-      })
+      .then((response) => parseCommentRequestResponse(response, doFetch, this))
       .then((html) => {
-        const wasEditing = this.editingId
+        if (submittedDraft.backupKey) {
+	  chatDrafts.clearSubmissionBackupsThrough(
+            submittedDraft.backupKey,
+            submittedDraft.namespace,
+          )
+          submittedDraft.backupKey = null
+        }
+        if (
+          submittedDraft.invalidated ||
+          submittedDraft.namespace !== chatDrafts.namespace()
+        ) return
+
+        const {
+          key: submittedDraftKey,
+          namespace: submittedDraftNamespace,
+          revisionKey: submittedDraftRevisionKey,
+          storedChangedOutsideController: submittedStoredDraftChangedOutsideController,
+          keyRevision: submittedDraftKeyRevision,
+          storedRevision: submittedDraftStoredRevision,
+          hadStash: submittedHadStash,
+        } = submittedDraft
+        const ownsSubmittedDraftNamespace =
+          !submittedDraft.invalidated &&
+          submittedDraftNamespace === chatDrafts.namespace()
+        const switchedChats =
+          ownsSubmittedDraftNamespace &&
+          submittedDraftKey &&
+          this._drafts._activeDraftKey &&
+          String(submittedDraftKey) !== String(this._drafts._activeDraftKey)
+        const submittedChatStillActive =
+          submittedDraftKey &&
+          this._drafts._activeDraftKey &&
+          String(submittedDraftKey) === String(this._drafts._activeDraftKey)
+        const hasNewerActiveDraft =
+          ownsSubmittedDraftNamespace &&
+          !submittedEditingId &&
+          !submittedHadReview &&
+          submittedChatStillActive &&
+          (this._drafts._draftRevisions?.get(submittedDraftRevisionKey) || 0) !==
+            submittedDraftKeyRevision
+        const hasNewerStoredDraft =
+          ownsSubmittedDraftNamespace &&
+          !submittedEditingId &&
+          !submittedHadReview &&
+          submittedDraftKey &&
+          (
+            (this._drafts._draftRevisions?.get(submittedDraftRevisionKey) || 0) !==
+              submittedDraftKeyRevision ||
+            submittedStoredDraftChangedOutsideController ||
+            chatDrafts.revision(submittedDraftKey) !== submittedDraftStoredRevision
+          )
+        const hasNewerDraft = hasNewerActiveDraft || hasNewerStoredDraft
+        const newerDraft = hasNewerActiveDraft
+          ? (
+            this._drafts._draftSaveSuspendedForPermission
+              ? chatDrafts.get(submittedDraftKey)
+              : this.textareaTarget.value
+          )
+          : null
+        if (switchedChats) this._flushDraftSave()
+        clearTimeout(this._drafts._draftSaveTimer)
+        this._drafts._draftSaveTimer = null
         this.resetForm()
-        if (wasEditing) {
+        if (submittedEditingId) {
+          if (ownsSubmittedDraftNamespace) this._restoreDraft()
           // If editing, just replace the item in place
           this.renderCommentHtml(html, { replaceExisting: true })
         } else {
+          if (submittedHadReview && ownsSubmittedDraftNamespace) {
+            this._restoreDraft()
+          } else if (hasNewerActiveDraft) {
+            this.textareaTarget.value = newerDraft
+            this._autoResize()
+            this._updateSubmitButton()
+            chatDrafts.set(submittedDraftKey, newerDraft)
+						this._observeDraft(submittedDraftKey, newerDraft, { namespace: submittedDraftNamespace })
+          } else if (hasNewerStoredDraft && submittedChatStillActive) {
+            this._restoreDraft()
+          } else if (
+            !submittedHadStash &&
+            !hasNewerDraft &&
+            submittedDraftKey &&
+            ownsSubmittedDraftNamespace
+          ) {
+            chatDrafts.clear(submittedDraftKey)
+						this._observeDraft(submittedDraftKey, null, { namespace: submittedDraftNamespace })
+          }
+          if (ownsSubmittedDraftNamespace && !submittedHadReview) {
+            this._clearMigratedSubmittedSources(submittedDraft)
+          }
+          if (switchedChats && !submittedHadReview) this._restoreDraft()
           // New Comment:
           // 1. If we are in "History Mode" (scrolled up), sending a message should jump us to the latest.
           // 2. Ideally, we just reload the "Latest" page to ensure sync and Live Mode.
@@ -363,6 +591,8 @@ export default class extends Controller {
         }
       })
       .catch((error) => {
+        if (submittedDraft.invalidated) return
+
         // Restore review quotes state on failure so user doesn't lose work
         if (this._reviewStore.hasBackup()) {
           const restoredText = this._reviewStore.restore()
@@ -370,12 +600,28 @@ export default class extends Controller {
           this._renderReviewQuoteChips()
           this._updateSubmitButton()
         }
-        alertDialog(error?.message || 'Failed to submit comment')
+        this._persistFailedSubmissionDraft(submittedDraft)
+        settlementUi = alertDialog(error?.message || 'Failed to submit comment')
       })
       .finally(() => {
+        this._drafts._pendingDraftSubmissions.delete(submittedDraft)
         inFlightSends.delete(sendKey)
         this._hasRetried = false
         this.setSendingState(false)
+        if (
+          !submittedDraft.invalidated &&
+          submittedDraft.namespace === chatDrafts.namespace()
+        ) {
+          this._restoreStashedDraft(submittedText)
+        } else {
+          this._drafts._stashedDraft = null
+        }
+        const announceSettlement = () => {
+          this.element.dispatchEvent(new CustomEvent('comments--form:submit-settled', {
+            detail: { submissionId: commandSubmissionId },
+          }))
+        }
+        settlementUi.then(announceSettlement, announceSettlement)
       })
   }
 
@@ -393,12 +639,12 @@ export default class extends Controller {
   handleCancel(event) {
     event.preventDefault()
     this.resetForm()
+    this._restoreDraft()
   }
 
   handleSearch(event) {
     event.preventDefault()
     const query = this.textareaTarget.value.trim()
-    this.presenceController?.clearManualTypingMessage()
     this.listController?.applySearchQuery(query || null)
   }
 
@@ -432,9 +678,8 @@ export default class extends Controller {
   }
 
   startSpeechRecognition() {
-    if (!this.setupSpeechRecognition()) return
-    if (this.listening) return
-
+    if (!this.setupSpeechRecognition() || this.listening) return
+    this.voiceFocusOptions = openingFocusOptions(this.voiceButtonTarget)
     this.listening = true
     this.tryStartRecognition()
   }
@@ -488,8 +733,7 @@ export default class extends Controller {
     const transcript = Array.from(latestResult || [])
       .map((result) => result?.transcript)
       .filter(Boolean)
-      .join(' ')
-      .trim()
+      .join(' ').trim()
 
     if (!transcript) return
 
@@ -497,7 +741,7 @@ export default class extends Controller {
     const needsSpace = currentValue && !currentValue.endsWith(' ')
     this.textareaTarget.value = `${currentValue}${needsSpace ? ' ' : ''}${transcript}`
     this.textareaTarget.dispatchEvent(new Event('input'))
-    this.focusTextarea()
+    this.focusTextarea(this.voiceFocusOptions)
   }
 
   handleRecognitionError() {
@@ -565,38 +809,13 @@ export default class extends Controller {
   }
 
   handleDragOver(event) {
-    const isCreative = this.hasCreativeFromDataTransfer(event.dataTransfer)
-    const isImage = this.hasImageFromDataTransfer(event.dataTransfer)
-    if (isImage || isCreative) {
+    if (getDragKind(event.dataTransfer) === 'creative' || this.hasImageFromDataTransfer(event.dataTransfer)) {
       event.preventDefault()
       event.stopPropagation()
-      if (isCreative) {
-        this.formTarget.classList.add('creative-drop-hover')
-      }
-    }
-  }
-
-  handleDragLeave(event) {
-    // Only remove highlight if truly leaving the form
-    if (!this.formTarget.contains(event.relatedTarget)) {
-      this.formTarget.classList.remove('creative-drop-hover')
     }
   }
 
   handleDrop(event) {
-    this.formTarget.classList.remove('creative-drop-hover')
-
-    // Handle creative drop — stop propagation so contexts_controller doesn't intercept
-    if (this.hasCreativeFromDataTransfer(event.dataTransfer)) {
-      event.preventDefault()
-      event.stopPropagation()
-      const creativeData = this.extractCreativeData(event.dataTransfer)
-      if (creativeData) {
-        this.insertCreativeLink(creativeData)
-      }
-      return
-    }
-
     // Handle image drop
     const imageFiles = this.extractImageFiles(event.dataTransfer)
     if (!imageFiles.length) return
@@ -605,37 +824,13 @@ export default class extends Controller {
     this.updateAttachmentList()
   }
 
-  hasCreativeFromDataTransfer(dataTransfer) {
-    if (!dataTransfer || !dataTransfer.types) return false
-    return Array.from(dataTransfer.types).includes('application/x-collavre-creative')
-  }
-
-  extractCreativeData(dataTransfer) {
-    if (!dataTransfer) return null
-    const raw = dataTransfer.getData('application/x-collavre-creative') || dataTransfer.getData('text/plain')
-    if (!raw) return null
-    try {
-      const parsed = JSON.parse(raw)
-      if (!parsed || !parsed.creativeId) return null
-      const label = this.getCreativeLabelFromDom(parsed.creativeId)
-      return { id: parsed.creativeId, label: label || `Creative #${parsed.creativeId}` }
-    } catch {
-      return null
-    }
-  }
-
   getCreativeLabelFromDom(creativeId) {
-    const row = document.querySelector(`creative-tree-row[creative-id="${creativeId}"]`)
-    if (!row) return null
-    const descriptionHtml = row.descriptionHtml || row.dataset?.descriptionHtml || ''
-    if (!descriptionHtml) return null
-    const tmp = document.createElement('div')
-    tmp.innerHTML = descriptionHtml
-    return (tmp.textContent || tmp.innerText || '').trim()
+    return getCreativeLabelFromDom(creativeId)
   }
 
-  insertCreativeLink({ id, label }) {
-    const link = `[${label}](/creatives/${id})`
+  insertCreativeLinks(creatives) {
+    if (!creatives.length) return
+    const link = creatives.map(({ id, label }) => `[${label}](/creatives/${id})`).join(' ')
     const textarea = this.textareaTarget
     const pos = textarea.selectionStart
     const before = textarea.value.substring(0, pos)
@@ -645,7 +840,7 @@ export default class extends Controller {
     const newPos = pos + (needsSpace ? 1 : 0) + link.length + (after ? 0 : 1)
     textarea.setSelectionRange(newPos, newPos)
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
-    textarea.focus()
+    this.focusTextarea({ explicit: true })
   }
 
   extractImageFiles(dataTransfer) {
@@ -713,35 +908,33 @@ export default class extends Controller {
     })
   }
 
-  quoteComment(commentId, selectedText) {
-    if (!commentId || !selectedText) return
-    this.quotedCommentIdTarget.value = commentId
-    this.quotedTextTarget.value = selectedText
-    this.quoteIndicatorTarget.style.display = ''
-    this.quoteIndicatorTextTarget.textContent = selectedText.length > 80
-      ? selectedText.substring(0, 80) + '…'
-      : selectedText
-    this.focusTextarea()
+  // review_type (and a document-mode quote target) staged by handleSend.
+  _appendPendingReview(formData) {
+    if (!this._pendingReviewType) return
+    formData.append('comment[review_type]', this._pendingReviewType)
+    if (this._pendingCreativeQuote) applyQuoteTarget(formData, this._pendingCreativeQuote)
+    this._pendingReviewType = null
+    this._pendingCreativeQuote = null
   }
 
   // Append a review quote as a visual chip above the textarea.
-  appendReviewQuote(commentId, selectedText) {
+  // options: { type, creativeId, label } — creativeId marks a document-mode quote.
+  appendReviewQuote(commentId, selectedText, options = {}) {
     if (!selectedText) return
 
     const store = this._reviewStore
+    if (store.isEmpty) this._flushDraftSave()
     store.saveActiveFeedback(this.textareaTarget.value)
 
-    if (commentId) {
-      this.quotedCommentIdTarget.value = commentId
-    }
+    if (commentId && !options.creativeId) this.quotedCommentIdTarget.value = commentId
 
-    store.add(commentId, selectedText)
+    store.add(commentId, selectedText, options)
     this._renderReviewQuoteChips()
     this._updateSubmitButton()
 
     this.textareaTarget.value = ''
     this.textareaTarget.placeholder = this._getI18nText('reviewFeedbackPlaceholder', 'Write feedback for this quote...')
-    this.focusTextarea()
+    this.focusTextarea({ explicit: true })
   }
 
   _commitActiveQuote() {
@@ -751,7 +944,7 @@ export default class extends Controller {
     this.textareaTarget.placeholder = this._getI18nText('reviewSummaryPlaceholder', 'Overall comment (optional)...')
     this._renderReviewQuoteChips()
     this._updateSubmitButton()
-    this.focusTextarea()
+    this.focusTextarea({ explicit: true })
   }
 
   // Send a single question quote immediately as a standalone comment.
@@ -767,7 +960,7 @@ export default class extends Controller {
     this.textareaTarget.value = ''
 
     if (store.isEmpty) {
-      this.textareaTarget.placeholder = ''
+      this._restoreOrdinaryDraft()
     } else if (!store.hasActive) {
       this.textareaTarget.placeholder = this._getI18nText('reviewSummaryPlaceholder', 'Overall comment (optional)...')
     }
@@ -779,39 +972,18 @@ export default class extends Controller {
     const formData = new FormData()
     formData.append('comment[content]', content)
     formData.append('comment[review_type]', 'question')
-    if (quote.commentId) {
-      formData.append('comment[quoted_comment_id]', quote.commentId)
-    }
+    applyQuoteTarget(formData, quote)
     const isPrivate = this.privateCheckboxTarget?.checked ?? false
     if (isPrivate) formData.append('comment[private]', '1')
+    appendRunOptions(this.formTarget, formData)
     const effectiveTopicId = this.currentTopicId || this._mainTopicId
-    if (effectiveTopicId) {
-      formData.append('comment[topic_id]', effectiveTopicId)
-    }
+    if (effectiveTopicId) formData.append('comment[topic_id]', effectiveTopicId)
 
     const url = `/creatives/${this.creativeId}/comments`
-    const doFetch = () => fetch(url, {
-      method: 'POST',
-      headers: { 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content },
-      body: formData,
-    })
+    const doFetch = () => fetchCommentRequest(url, { method: 'POST', body: formData })
 
     doFetch()
-      .then((response) => {
-        if (response.ok) return response.text()
-        if (response.status === 422 && !this._hasRetried) {
-          this._hasRetried = true
-          return refreshCsrfToken().then(() => doFetch()).then((retryResp) => {
-            if (retryResp.ok) return retryResp.text()
-            return retryResp.json().then((json) => {
-              throw new Error(json.errors?.join(', ') || 'Unable to save comment')
-            })
-          })
-        }
-        return response.json().then((json) => {
-          throw new Error(json.errors?.join(', ') || 'Unable to save comment')
-        })
-      })
+      .then((response) => parseCommentRequestResponse(response, doFetch, this))
       .then((html) => {
         this.renderCommentHtml(html)
         const listCtrl = this.application.getControllerForElementAndIdentifier(
@@ -832,7 +1004,7 @@ export default class extends Controller {
         this.sending = false
       })
 
-    this.focusTextarea()
+    this.focusTextarea({ explicit: true })
   }
 
   _renderReviewQuoteChips() {
@@ -878,19 +1050,14 @@ export default class extends Controller {
         : quote.text
       textSpan.textContent = preview
       textSpan.title = quote.text
+      if (quote.creativeId) textSpan.prepend(creativeQuoteSource(quote, this._getI18nText('creativeQuotePrefix', 'Doc')))
 
       // Click chip to edit its feedback
       textSpan.addEventListener('click', () => {
         if (quote.id === store.activeId) {
-          const commentEl = document.querySelector(`[data-comment-id="${quote.commentId}"]`)
-          if (commentEl) {
-            // Programmatic list scroll — drop the prev-message anchor so the next
-            // previous-message click resolves from the quoted comment now in view.
-            this.listController?.notifyProgrammaticScroll()
-            commentEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            commentEl.classList.add('comment-highlight')
-            setTimeout(() => commentEl.classList.remove('comment-highlight'), 2000)
-          }
+          // A programmatic list scroll drops the prev-message anchor so the next
+          // previous-message click resolves from the quoted comment now in view.
+          scrollToQuoteSource(quote, () => this.listController?.notifyProgrammaticScroll())
           return
         }
         store.saveActiveFeedback(this.textareaTarget.value)
@@ -899,7 +1066,7 @@ export default class extends Controller {
         this.textareaTarget.placeholder = this._getI18nText('reviewFeedbackPlaceholder', 'Write feedback for this quote...')
         this._renderReviewQuoteChips()
         this._updateSubmitButton()
-        this.focusTextarea()
+        this.focusTextarea({ explicit: true })
       })
 
       // Feedback preview (shown when not active and has feedback)
@@ -924,7 +1091,7 @@ export default class extends Controller {
         store.remove(quote.id)
         if (wasActive) this.textareaTarget.value = ''
         if (store.isEmpty) {
-          this.textareaTarget.placeholder = ''
+          this._restoreOrdinaryDraft()
         } else if (!store.hasActive) {
           this.textareaTarget.placeholder = this._getI18nText('reviewSummaryPlaceholder', 'Overall comment (optional)...')
         }
@@ -959,8 +1126,20 @@ export default class extends Controller {
     this.submitTarget.textContent = labels[state]
   }
 
+  _restoreOrdinaryDraft() {
+    this.quotedCommentIdTarget.value = ''
+    this.quotedTextTarget.value = ''
+    this.textareaTarget.value = ''
+    this.textareaTarget.placeholder = this._defaultPlaceholder()
+    this._restoreDraft()
+  }
+
   _getI18nText(key, fallback) {
     return this.element.dataset[key] || fallback
+  }
+
+  _defaultPlaceholder() {
+    return this._getI18nText('chatInputHint', 'Type a message, or use / for commands')
   }
 
   // --- Inbox inline reply mode ---
@@ -1024,10 +1203,7 @@ export default class extends Controller {
       }
     }
     // Get the content element from the latest system message
-    if (latest) {
-      return latest.querySelector('.comment-content')
-    }
-    return null
+    return latest?.querySelector('.comment-content') || null
   }
 
   cancelQuote() {
@@ -1038,7 +1214,7 @@ export default class extends Controller {
     this._reviewStore.clear()
     this._renderReviewQuoteChips()
     this._updateSubmitButton()
-    this.textareaTarget.placeholder = ''
+    this.textareaTarget.placeholder = this._defaultPlaceholder()
     // Re-apply inbox reply mode indicator if we're in inbox System topic
     if (this._isInboxSystemTopic) {
       requestAnimationFrame(() => this._updateInboxReplyMode())
@@ -1054,6 +1230,20 @@ export default class extends Controller {
     const commentElement = doc.querySelector('.comment-item')
     if (!commentElement) return
 
+    // A search-filtered list is the result set of a server-side query, and a
+    // freshly posted comment carries no verdict on whether it matches. Splicing
+    // it in drops an unrelated message among the results and — when there were
+    // none — takes the "no results" notice with it, since removePlaceholder
+    // below clears whatever empty state is on screen. Leave search and reload
+    // the live list instead, the same exit the history-mode branch takes.
+    // Edits are exempt: that comment is already in the result set, matching the
+    // stream path, which blocks `append` but never `replace`/`remove`.
+    const listCtrl = this.listController
+    if (!replaceExisting && listCtrl?.manualSearchQuery) {
+      listCtrl.resetToLatest()
+      return
+    }
+
     this.removePlaceholder()
 
     const existing = listElement.querySelector(`#${commentElement.id}`)
@@ -1063,6 +1253,14 @@ export default class extends Controller {
       listElement.appendChild(commentElement)
     }
 
+    // The submit response can win the race against its Turbo Stream echo. Keep
+    // the All Messages read snapshot in step with this visible local append;
+    // the stream then deduplicates without getting a second chance to do it.
+    const addedTopic = listCtrl?.recordRenderedAllTopicWatermarks(
+      commentElement,
+      { includeNewTopics: !replaceExisting },
+    )
+    if (addedTopic) listCtrl?.reportRenderedAllTopics()
     renderMarkdownInContainer(commentElement)
     if (replaceExisting) {
       this.listController?.markCommentsRead()
@@ -1071,7 +1269,9 @@ export default class extends Controller {
 
   removePlaceholder() {
     const listElement = document.getElementById('comments-list')
-    const placeholder = listElement?.querySelector('#no-comments')
-    if (placeholder) placeholder.remove()
+    // Every empty-list state carries .comments-placeholder: the discovery
+    // cards (#no-comments) and the no-search-results notice. Either can be on
+    // screen when the user posts.
+    listElement?.querySelectorAll('.comments-placeholder').forEach((el) => el.remove())
   }
 }

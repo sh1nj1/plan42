@@ -25,6 +25,76 @@ class AdminSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "https://new.example.com", SystemSetting.help_menu_link
   end
 
+  test "an administrator can configure screening" do
+    sign_in_as(@admin, password: "password")
+    patch collavre.admin_settings_path, params: { auth_providers: [ "email" ], screening_enabled: "1", screening_owner_turns: "1",
+      screening_threshold: "0.4", screening_block_threshold: "0.8" }
+
+    assert_redirected_to collavre.admin_settings_path
+    assert SystemSetting.screening_enabled?
+    assert SystemSetting.screening_owner_turns?
+    assert_equal 0.4, SystemSetting.screening_threshold
+    assert_equal 0.8, SystemSetting.screening_block_threshold
+
+    patch collavre.admin_settings_path, params: { auth_providers: [ "email" ], screening_enabled: "0", screening_owner_turns: "0",
+      screening_threshold: "0.5", screening_block_threshold: "0.9" }
+    assert_redirected_to collavre.admin_settings_path
+    refute SystemSetting.screening_enabled?
+    refute SystemSetting.screening_owner_turns?
+  end
+
+  test "Typesafe settings are editable as integrations and used by the system screener" do
+    sign_in_as(@admin, password: "password")
+    key = "administrative-typesafe-secret"
+    base = "https://judge.example.test"
+    patch collavre.bulk_update_admin_integrations_path, params: { integration_setting: {
+      typesafe_api_key: key, typesafe_api_base: base
+    } }
+    assert_redirected_to collavre.admin_integrations_path
+
+    follow_redirect!
+    assert_select "input[name='integration_setting[typesafe_api_key]'].masked-secret-field"
+    assert_select "input[name='integration_setting[typesafe_api_base]'][placeholder='#{base}']"
+    assert_not_includes response.body, key
+
+    agent = users(:ai_bot)
+    task = Collavre::Task.create!(name: "Screen", agent: agent, status: "running")
+    client = Object.new
+    def client.judge(*) = "judged"
+    Collavre::AiClient.stub(:new, ->(**options) {
+      assert_equal [ key, base ], options.values_at(:llm_api_key, :gateway_url)
+      client
+    }) do
+      assert_equal "judged", Collavre::Screening::Screener.system(agent: agent, task: task).judge("text")
+    end
+  end
+
+  test "an administrator can choose the screening error policy" do
+    sign_in_as(@admin, password: "password")
+    params = { auth_providers: [ "email" ], screening_enabled: "1", screening_threshold: "0.5", screening_block_threshold: "0.9" }
+    patch collavre.admin_settings_path, params: params.merge(screening_error_policy: "pass")
+    assert_redirected_to collavre.admin_settings_path
+    assert_equal "pass", SystemSetting.screening_error_policy
+
+    follow_redirect!
+    assert_select "select[name='screening_error_policy'] option[selected][value='pass']"
+
+    patch collavre.admin_settings_path, params: params.merge(screening_error_policy: "allow")
+    assert_equal "pass", SystemSetting.screening_error_policy
+    patch collavre.admin_settings_path, params: params
+    assert_equal "pass", SystemSetting.screening_error_policy
+  end
+
+  test "invalid screening thresholds do not change settings" do
+    sign_in_as(@admin, password: "password")
+    patch collavre.admin_settings_path, params: { auth_providers: [ "email" ], screening_enabled: "1",
+      screening_threshold: "0.8", screening_block_threshold: "0.3" }
+
+    assert_response :unprocessable_entity
+    refute SystemSetting.screening_enabled?
+    assert_equal 0.5, SystemSetting.screening_threshold
+  end
+
   test "password_min_length is clamped to floor of 8" do
     sign_in_as(@admin, password: "password")
 
@@ -64,6 +134,58 @@ class AdminSettingsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "input[name='password_min_length'][min='#{SystemSetting::DEFAULT_PASSWORD_MIN_LENGTH}'][max='72']"
+  end
+
+  test "ai_agent_turn_deadline_seconds persists and floors at 60" do
+    sign_in_as(@admin, password: "password")
+
+    patch collavre.admin_settings_path, params: { ai_agent_turn_deadline_seconds: 900, auth_providers: [ "email" ] }
+    assert_redirected_to collavre.admin_settings_path
+    Rails.cache.clear
+    assert_equal 900, SystemSetting.ai_agent_turn_deadline_seconds
+
+    patch collavre.admin_settings_path, params: { ai_agent_turn_deadline_seconds: 10, auth_providers: [ "email" ] }
+    assert_redirected_to collavre.admin_settings_path
+    Rails.cache.clear
+    assert_equal SystemSetting::DEFAULT_AI_AGENT_TURN_DEADLINE_SECONDS,
+                 SystemSetting.ai_agent_turn_deadline_seconds,
+                 "below-floor values fall back to the default"
+  end
+
+  test "creative history retention settings persist and enforce minimums" do
+    sign_in_as(@admin, password: "password")
+
+    patch collavre.admin_settings_path, params: {
+      creative_history_retention_count: 25,
+      creative_history_retention_days: 45,
+      auth_providers: [ "email" ]
+    }
+    assert_redirected_to collavre.admin_settings_path
+    Rails.cache.clear
+    assert_equal 25, SystemSetting.creative_history_retention_count
+    assert_equal 45, SystemSetting.creative_history_retention_days
+
+    patch collavre.admin_settings_path, params: {
+      creative_history_retention_count: 9,
+      creative_history_retention_days: 6,
+      auth_providers: [ "email" ]
+    }
+    assert_redirected_to collavre.admin_settings_path
+    Rails.cache.clear
+    assert_equal SystemSetting::DEFAULT_CREATIVE_HISTORY_RETENTION_COUNT,
+                 SystemSetting.creative_history_retention_count
+    assert_equal SystemSetting::DEFAULT_CREATIVE_HISTORY_RETENTION_DAYS,
+                 SystemSetting.creative_history_retention_days
+  end
+
+  test "creative history retention fields expose their minimums" do
+    sign_in_as(@admin, password: "password")
+
+    get collavre.admin_settings_path
+
+    assert_response :success
+    assert_select "input[name='creative_history_retention_count'][min='10'][value='50']"
+    assert_select "input[name='creative_history_retention_days'][min='7'][value='90']"
   end
 
   test "update saves both home_page_path and home_page_path_authenticated" do

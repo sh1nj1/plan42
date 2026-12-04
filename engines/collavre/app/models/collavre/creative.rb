@@ -63,16 +63,23 @@ module Collavre
     end
 
     after_update :register_subtree_touch_after_commit, if: :saved_change_to_parent_id?
-    after_save :fire_drop_trigger_on_move, if: :saved_change_to_parent_id?
-    after_create_commit :fire_drop_trigger_on_create, if: :parent_id?
+    after_save :mark_child_added_pending, if: :saved_change_to_parent_id?
+    after_commit :enqueue_child_added, if: :child_added_pending?
     after_create :create_main_topic
+    before_create :capture_creation_event_actor
 
+    include TypeSelectable
     include Linkable
     include Permissible
+    include Publishable
     include Describable
     include RealtimeBroadcastable
+    include Contextual
+    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers
 
     has_many :comments, class_name: "Collavre::Comment", dependent: :destroy
+    has_many :quoting_comments, class_name: "Collavre::Comment", foreign_key: :quoted_creative_id,
+                                inverse_of: :quoted_creative, dependent: :nullify
     has_many :comment_read_pointers, class_name: "Collavre::CommentReadPointer", dependent: :delete_all
     has_many :comment_snapshots, class_name: "Collavre::CommentSnapshot", dependent: :destroy
 
@@ -86,14 +93,27 @@ module Collavre
 
     # --- Inbox ---
     scope :inboxes, -> { where("data->>'kind' = 'inbox'") }
+    # Own kind only; a linked creative's origin type is checked in Ruby.
+    scope :counting_toward_progress, -> {
+      kinds = CreativeTypes.all.reject(&:counts_toward_progress).map(&:key)
+      kinds.empty? ? all : where("COALESCE(data->>'kind', '') NOT IN (?)", kinds)
+    }
 
     SYSTEM_TOPIC_NAME = "System"
     MAIN_TOPIC_NAME = "Main"
     CONTENT_TOPIC_NAME = "Content"
 
     def inbox?
-      data&.dig("kind") == "inbox"
+      data.is_a?(Hash) && data["kind"] == "inbox"
     end
+
+    def workflow_rule?
+      data.is_a?(Hash) && data["kind"] == "workflow_rule"
+    end
+
+    # Set by bulk importers so their many new creatives do not each raise a
+    # child_added event.
+    attr_accessor :bulk_imported
 
     # Bypass the read-only-source guard for a single save (used by the vendor
     # sync services that legitimately write the synced content into core).
@@ -117,20 +137,6 @@ module Collavre
     # from the neutral read-only behavior above).
     def github_markdown?
       source_type == "github_markdown"
-    end
-
-    # Find or create the "System" topic for this inbox creative.
-    # Re-creates it if the user deletes it.
-    def system_topic(fallback_user: user)
-      topics.find_or_create_by!(name: SYSTEM_TOPIC_NAME) do |topic|
-        topic.user = fallback_user
-      end
-    end
-
-    def main_topic(fallback_user: user)
-      topics.find_or_create_by!(name: MAIN_TOPIC_NAME) do |topic|
-        topic.user = fallback_user
-      end
     end
 
     def content_topic(fallback_user: user)
@@ -212,48 +218,8 @@ module Collavre
     after_save :mark_mcp_tools_sync_pending, if: :saved_change_to_description?
     after_commit :enqueue_mcp_tools_sync, if: :mcp_tools_sync_pending?
 
-    # --- Drop Trigger ---
-    def drop_trigger_enabled?
-      data&.dig("trigger", "on_child_enter") == true
-    end
-
-    # --- Context IDs ---
-    # Returns the directly-configured context creative IDs for this creative.
-    def context_ids
-      Array(data&.dig("context_ids"))
-    end
-
-    # Returns the directly-configured disabled context IDs for this creative.
-    def disabled_context_ids
-      Array(data&.dig("disabled_context_ids"))
-    end
-
-    # Returns the effective context IDs: own + inherited from ancestors (deduplicated).
-    def effective_context_ids(visited_ids = Set.new)
-      return [] if visited_ids.include?(id)
-
-      visited_ids.add(id)
-      own = context_ids
-      parent_ctx = parent&.effective_context_ids(visited_ids) || []
-      (own + parent_ctx).uniq
-    end
-
-    # Returns the effective disabled context IDs: own + inherited from ancestors (deduplicated).
-    def effective_disabled_context_ids(visited_ids = Set.new)
-      return [] if visited_ids.include?(id)
-
-      visited_ids.add(id)
-      own = disabled_context_ids
-      parent_disabled = parent&.effective_disabled_context_ids(visited_ids) || []
-      (own + parent_disabled).uniq
-    end
-
-    # Returns context creatives (excludes self to avoid duplication).
-    def context_creatives
-      ids = effective_context_ids
-      ids -= [ id ]
-      Creative.where(id: ids)
-    end
+    # --- Repeat loops (/keep, rule run: until_done) ---
+    include TriggerLoop
 
     # Compatibility helper: ancestry gem exposes `subtree_ids`, while
     # closure_tree typically uses `self_and_descendants`.
@@ -285,6 +251,8 @@ module Collavre
     end
 
     def update_parent_progress
+      return unless affects_parent_progress?
+
       progress_service.update_parent_progress!
 
       if saved_change_to_parent_id?
@@ -295,66 +263,16 @@ module Collavre
       end
     end
 
-    # --- Archive ---
-    def archived?
-      archived_at.present?
-    end
-
-    def archive!
-      now = Time.current
-      self.class.transaction do
-        # Archive self and descendants
-        self_and_descendants.where(archived_at: nil).update_all(archived_at: now)
-
-        # If this is a linked creative, also archive the origin and its descendants
-        origin = effective_origin(Set.new)
-        if origin != self
-          origin.self_and_descendants.where(archived_at: nil).update_all(archived_at: now)
-          # Archive all other linked creatives of the origin
-          origin.linked_creatives.where.not(id: id).find_each do |linked|
-            linked.self_and_descendants.where(archived_at: nil).update_all(archived_at: now)
-          end
-        end
-
-        # Also archive any linked creatives that point to this one
-        linked_creatives.find_each do |linked|
-          linked.self_and_descendants.where(archived_at: nil).update_all(archived_at: now)
-        end
-
-        reload
-        parent&.reload
-        Collavre::Creatives::ProgressService.new(parent).update_progress_from_children! if parent
-      end
-    end
-
-    def unarchive!
-      self.class.transaction do
-        # Unarchive self and descendants
-        self_and_descendants.where.not(archived_at: nil).update_all(archived_at: nil)
-
-        # If this is a linked creative, also unarchive the origin and its descendants
-        origin = effective_origin(Set.new)
-        if origin != self
-          origin.self_and_descendants.where.not(archived_at: nil).update_all(archived_at: nil)
-          # Unarchive all other linked creatives of the origin
-          origin.linked_creatives.where.not(id: id).find_each do |linked|
-            linked.self_and_descendants.where.not(archived_at: nil).update_all(archived_at: nil)
-          end
-        end
-
-        # Also unarchive any linked creatives that point to this one
-        linked_creatives.find_each do |linked|
-          linked.self_and_descendants.where.not(archived_at: nil).update_all(archived_at: nil)
-        end
-
-        reload
-        parent&.reload
-        Collavre::Creatives::ProgressService.new(parent).update_progress_from_children! if parent
-      end
-    end
-
-
     private
+
+    # Capture before commit: an enclosing transaction can outlive History.track.
+    # An explicit nil actor denotes system work, not the inherited tree owner.
+    attr_reader :creation_event_actor
+
+    def capture_creation_event_actor
+      context = Current.creative_history_context
+      @creation_event_actor = context ? context[:actor] : (Current.user || user)
+    end
 
     def assign_default_user
       return if user.present?
@@ -399,23 +317,22 @@ module Collavre
       end
     end
 
-    def fire_drop_trigger_on_move
-      # Skip on create — after_create_commit handles that case
-      return if previously_new_record?
-
-      new_parent_id = parent_id
-      return unless new_parent_id
-
-      new_parent = Creative.find_by(id: new_parent_id)
-      return unless new_parent&.drop_trigger_enabled?
-
-      DropTriggerJob.perform_later(new_parent.id, id)
+    # child_added fires for a creative created under, or moved into, a parent.
+    # Rules, inboxes and bulk imports never fire it; a tree without any linked
+    # context has no rule to run, so the job is not even enqueued.
+    def mark_child_added_pending
+      @child_added_pending = parent_id.present? && !bulk_imported && !workflow_rule? && !inbox?
     end
 
-    def fire_drop_trigger_on_create
-      return unless parent&.drop_trigger_enabled?
+    def child_added_pending?
+      @child_added_pending == true
+    end
 
-      DropTriggerJob.perform_later(parent_id, id)
+    def enqueue_child_added
+      @child_added_pending = false
+      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data["context_ids"].present? }
+
+      ChildAddedJob.perform_later(id, parent_id)
     end
 
     def create_main_topic

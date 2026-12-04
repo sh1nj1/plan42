@@ -58,7 +58,14 @@ module Collavre
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks middleware omniauth])
+    # complexity_ratchet.rb and its directory back bin/complexity_check, a
+    # CI-only lint tool. They have no business being eager loaded into a booted
+    # app, and bin/ runs them outside Rails anyway. js_complexity is the same
+    # tool's JavaScript half and holds no Ruby at all. perf/ is the load-test
+    # harness that script/perf/ requires explicitly.
+    config.autoload_lib(
+      ignore: %w[assets tasks middleware omniauth complexity_ratchet complexity_ratchet.rb js_complexity perf]
+    )
 
     config.app_version = Collavre::VERSION
 

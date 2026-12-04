@@ -41,7 +41,7 @@ module Collavre
       latest_alarm = @creative.comments
         .where(topic: @comment.topic, user_id: nil)
         .where("comments.id < ?", @comment.id)
-        .order(created_at: :desc)
+        .order(id: :desc)
         .first
 
       return nil unless latest_alarm
@@ -62,6 +62,7 @@ module Collavre
         creative: original.creative,
         topic: original.topic,
         content: @comment.content,
+        agent_run_options: @comment.agent_run_options,
         user: @comment.user,
         quoted_comment: original,
         # quoted_comment is set only for linkage to the message being answered.

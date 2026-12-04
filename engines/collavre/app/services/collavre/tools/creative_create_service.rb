@@ -5,19 +5,32 @@ module Tools
   class CreativeCreateService
     extend T::Sig
     extend ToolMeta
+    include CreativeTypeFields
 
     tool_name "creative_create_service"
-    tool_description "Create a new Creative (task/content block) in the hierarchical structure. Creatives function like tasks in a tree structure, with automatic progress calculation.\n\nUse this to:\n- Create new tasks under a parent Creative\n- Add sub-items to organize work\n- Build hierarchical project structures\n\nNote: The description field is written as Markdown."
+    tool_description "Create a new Creative (task/content block) in the hierarchical structure. Creatives function like tasks in a tree structure, with automatic progress calculation.\n\nUse this to:\n- Create new tasks under a parent Creative\n- Add sub-items to organize work\n- Build hierarchical project structures\n\nNote: The description field is written as Markdown. A parent with inherited ai_write_policy=review stores a draft in History for approval. To create a Ruby MCP tool, put a fenced ruby code block using the rails_mcp_engine ToolMeta DSL in description. Saving only requests owner approval; discover and run the approved tool with meta_tool.\n\nTo create an automation rule, pass creative_type: \"workflow_rule\" and rule settings under a document (Automation, a workflow stage, ...). Rules cannot be created where ai_write_policy=review applies."
 
     tool_param :description, description: "The content/title of the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Plain text is stored as-is. Example: '# Title\\n\\n- item one\\n- item two'.", required: true
     tool_param :parent_id, description: "ID of the parent Creative. Required to create under a specific parent. If omitted, creates a root Creative.", required: false
     tool_param :progress, description: "Initial progress value (0.0 to 1.0). Default is 0.", required: false
     tool_param :after_id, description: "ID of a sibling Creative to insert after. Used for ordering.", required: false
     tool_param :before_id, description: "ID of a sibling Creative to insert before. Used for ordering.", required: false
+    tool_param :creative_type, description: TYPE_PARAM_DESCRIPTION, required: false
+    tool_param :rule, description: RULE_PARAM_DESCRIPTION, required: false
 
-    sig { params(description: String, parent_id: T.nilable(Integer), progress: T.nilable(Numeric), after_id: T.nilable(Integer), before_id: T.nilable(Integer)).returns(T::Hash[Symbol, T.untyped]) }
-    def call(description:, parent_id: nil, progress: nil, after_id: nil, before_id: nil)
+    sig do
+      params(
+        description: String, parent_id: T.nilable(Integer), progress: T.nilable(Numeric),
+        after_id: T.nilable(Integer), before_id: T.nilable(Integer),
+        creative_type: T.nilable(String), rule: T.nilable(T::Hash[String, T.untyped])
+      ).returns(T::Hash[Symbol, T.untyped])
+    end
+    def call(description:, parent_id: nil, progress: nil, after_id: nil, before_id: nil, creative_type: nil, rule: nil)
       raise "Current.user is required" unless Current.user
+
+      if parent_id.blank? && Kollavy::AccessScope.restricted?
+        return { error: I18n.t("collavre.kollavy.parent_required") }
+      end
 
       # Validate parent permission if specified
       parent = nil
@@ -31,6 +44,28 @@ module Tools
         end
       end
 
+      targets = review_targets(parent, before_id, after_id)
+      return type_review_error(parent_id) if type_change_under_review?(creative_type, rule, targets)
+
+      Creatives::AiWritePolicy.capture(creatives: targets, anchor: parent) do
+        perform_create(
+          description: description, parent: parent, progress: progress,
+          after_id: after_id, before_id: before_id, creative_type: creative_type, rule: rule
+        )
+      end
+    end
+
+    private
+
+    def review_targets(parent, before_id, after_id)
+      targets = [ parent, parent&.effective_origin ]
+      targets.concat(Creatives::ProgressPropagationTargets.new(parent.effective_origin).call) if parent
+      return targets unless before_id.present? || after_id.present?
+
+      targets.concat(parent ? parent.children.to_a : Creative.roots.to_a)
+    end
+
+    def perform_create(description:, parent:, progress:, after_id:, before_id:, creative_type:, rule:)
       # Build the creative. The description is authored as Markdown: store it as
       # the canonical markdown_source and let Describable#convert_markdown_to_html
       # render it to the HTML description (markdown_editor defaults to the
@@ -44,10 +79,10 @@ module Tools
 
       # Set user based on parent or current user
       creative.user = parent ? parent.user : Current.user
+      creative.creative_type = creative_type unless creative_type.nil?
 
-      unless creative.save
-        return { error: "Failed to create Creative", details: creative.errors.full_messages }
-      end
+      error = save_with_rule(creative, rule)
+      return error if error
 
       # Handle ordering
       handle_ordering(creative, before_id: before_id, after_id: after_id)
@@ -61,11 +96,26 @@ module Tools
         id: creative.id,
         description: creative.description,
         parent_id: creative.parent_id,
-        progress: creative.progress
+        progress: creative.progress,
+        **type_result(creative)
       }
     end
 
-    private
+    # The type is validated on the first save; rule settings need the saved
+    # rule (TypeTransition refuses a non-rule that already carries settings),
+    # so both saves share one transaction.
+    def save_with_rule(creative, rule)
+      error = nil
+      Creative.transaction(requires_new: true) do
+        unless creative.save
+          error = { error: "Failed to create Creative", details: creative.errors.full_messages }
+          raise ActiveRecord::Rollback
+        end
+        error = save_rule(creative, rule, created: true) unless rule.nil?
+        raise ActiveRecord::Rollback if error
+      end
+      error
+    end
 
     def handle_ordering(creative, before_id:, after_id:)
       return unless before_id.present? || after_id.present?
@@ -87,7 +137,13 @@ module Tools
         end
       end
 
-      siblings.each_with_index { |c, idx| c.update_column(:sequence, idx) }
+      resequence(siblings)
+    end
+
+    def resequence(siblings)
+      Creatives::History.record_bulk(siblings, operation: "reorder") do
+        siblings.each_with_index { |creative, index| creative.update_column(:sequence, index) }
+      end
     end
   end
 end

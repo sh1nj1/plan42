@@ -3,6 +3,16 @@ require "json"
 
 module CollavreOpenclaw
   class OpenclawAdapter
+    class LifecycleCheckError < StandardError
+      attr_reader :original
+
+      def initialize(original)
+        @original = original
+        super(original.message)
+        set_backtrace(original.backtrace)
+      end
+    end
+
     # Pure transport adapter for OpenClaw AI Gateway.
     # Session context filtering (full vs incremental) is handled upstream
     # by SessionContextResolver — this adapter sends exactly what it receives.
@@ -16,19 +26,62 @@ module CollavreOpenclaw
     #   Same Topic, multiple users → shared context
     #   Different Topics → isolated sessions
 
-    def initialize(user:, system_prompt:, context: {})
+    # lifecycle_check: callable polled during a chat so the turn can observe
+    # an external terminal status or its wall-clock deadline. It has to be
+    # injected here because this adapter's tools run remotely on the gateway —
+    # there is no local tool-call boundary, and the caller's streaming block
+    # fires only on text, which a tool-only run never emits. A raise from it
+    # (Collavre::CancelledError or a subclass) unwinds past both transports'
+    # fallback rescues.
+    def initialize(user:, system_prompt:, context: {}, lifecycle_check: nil, request_timeout_seconds: nil)
       @user = user
       @system_prompt = system_prompt
       @context = context
+      @lifecycle_check = wrap_lifecycle_check(lifecycle_check)
+      @request_timeout_seconds = request_timeout_seconds
+      @last_handoff_failed = false
+      @handed_off = false
+    end
+
+    # Did the last #chat end without the gateway ever receiving the payload?
+    #
+    # The same question Collavre::AiClient#last_handoff_failed? answers for its
+    # own provider path, and it has to be answered here as well because
+    # AiClientExtension#chat routes past that method entirely: every failure
+    # below turns into a streamed error plus nil, and nil is also what an
+    # ordinary empty answer returns. Orchestration::DeliveryRecord needs the two
+    # apart, since a turn that handed the gateway nothing delivered nothing
+    # while AiAgentJob still marks it `done`.
+    #
+    # The proxy is the same one the base client uses: nothing streamed means
+    # nothing was handed over. An error *after* deltas is not one of these — the
+    # gateway had the payload and answered part of it, so the comments that turn
+    # swallowed did reach the agent.
+    #
+    # The question is asked of the whole #chat, not of a transport: one call can
+    # stream over the WebSocket and then fall back to HTTP, so each transport's
+    # own response buffer answers only for its own attempt. @handed_off spans
+    # both, and is reset once per #chat.
+    def last_handoff_failed?
+      @last_handoff_failed
+    end
+
+    # The same fact, asked positively — see AiClient#handed_off?. A turn the
+    # user stops mid-answer never reaches the line that sets the flag above.
+    def handed_off?
+      @handed_off
     end
 
     # @param messages_data [Hash] { messages:, first_message:, context_changed: }
     def chat(messages_data, &block)
+      @last_handoff_failed = false
+      @handed_off = false
       parse_messages_data!(messages_data)
 
       unless @user&.gateway_url.present?
         Rails.logger.error("[CollavreOpenclaw] No Gateway URL configured for user #{@user&.id}")
         yield "Error: OpenClaw Gateway URL not configured" if block_given?
+        @last_handoff_failed = true
         return nil
       end
 
@@ -36,6 +89,7 @@ module CollavreOpenclaw
         Rails.logger.error("[CollavreOpenclaw] No API key configured for user #{@user&.id}")
         yield "Error: OpenClaw API key not configured or decryption failed. " \
               "Please re-enter the API key in AI agent settings." if block_given?
+        @last_handoff_failed = true
         return nil
       end
 
@@ -96,6 +150,7 @@ module CollavreOpenclaw
 
     def chat_via_websocket(&block)
       response_content = +""
+      errored = false
 
       begin
         client = ConnectionManager.instance.connection_for(@user)
@@ -107,29 +162,55 @@ module CollavreOpenclaw
           session_key: session_key,
           message: payload[:message],
           attachments: payload[:attachments],
-          on_run_id: method(:persist_run_id_on_comment)
+          on_run_id: method(:handle_run_id),
+          lifecycle_check: @lifecycle_check
         ) do |event|
           case event[:state]
           when "delta"
             if event[:text].present?
               response_content << event[:text]
-              yield event[:text] if block_given?
+              @handed_off = true
+              emit_to_caller(event[:text], &block)
             end
           when "final"
             # If no deltas were streamed, final contains the full text
             if response_content.blank? && event[:text].present?
               response_content << event[:text]
-              yield event[:text] if block_given?
+              @handed_off = true
+              emit_to_caller(event[:text], &block)
             end
           when "error"
             error_msg = event[:text] || "Unknown error"
-            yield "OpenClaw Error: #{error_msg}" if block_given?
+            errored = true
+            emit_to_caller("OpenClaw Error: #{error_msg}", &block)
           when "aborted"
             # User or system aborted
           end
         end
 
+        # The gateway answered with an error and nothing else: see
+        # #last_handoff_failed?. Decided after the stream rather than in the
+        # branch above, so a delta that arrives either side of the error still
+        # counts as the payload having got through.
+        #
+        # Inert behind a client that surfaces a run id, since #handle_run_id has
+        # already answered by the time any event arrives. Kept for one that does
+        # not: an error event is then the only evidence either way, and reading
+        # it as a delivery would be the losing mistake.
+        @last_handoff_failed = true if errored && !@handed_off
         response_content.presence
+      rescue Collavre::CancelledError
+        # Raised out of the caller's streaming block when the task hit a
+        # terminal status or its turn deadline. The turn is already over —
+        # falling back to HTTP would issue a second provider request (and
+        # repeat tool side effects) instead of releasing this worker.
+        raise
+      rescue LifecycleCheckError => e
+        # A lifecycle poll is application control flow, not evidence that the
+        # WebSocket transport failed. In particular, falling back after the
+        # gateway acknowledged chat.send could submit the same tool-bearing
+        # payload twice. Restore the callback's original exception unchanged.
+        raise e.original
       rescue CollavreOpenclaw::ConnectionError,
              CollavreOpenclaw::TimeoutError => e
         Rails.logger.warn("[CollavreOpenclaw::WS] FALLBACK gateway=#{@user.gateway_url} reason=#{e.class}:#{e.message}")
@@ -138,6 +219,7 @@ module CollavreOpenclaw
         Rails.logger.error("[CollavreOpenclaw] WebSocket chat error: #{e.message}")
         error_msg = "OpenClaw Error: #{e.message}"
         yield error_msg if block_given?
+        @last_handoff_failed = !@handed_off
         nil
       rescue StandardError => e
         Rails.logger.error("[CollavreOpenclaw] WebSocket unexpected error: #{e.message}\n" \
@@ -145,6 +227,21 @@ module CollavreOpenclaw
         Rails.logger.info("[CollavreOpenclaw::WS] FALLBACK gateway=#{@user.gateway_url} reason=#{e.class}:#{e.message}")
         chat_via_http(&block)
       end
+    end
+
+    # The gateway answered chat.send with a run id, which is the handoff: it has
+    # the whole payload and the run may already be calling tools. Everything
+    # after this — a run that goes quiet until the read timeout, an HTTP
+    # fallback that fails before yielding — costs an *answer*, not the delivery,
+    # and the comments this turn swallowed are with the agent either way.
+    #
+    # Reaching here at all is the acknowledgement: WebsocketClient#chat_send
+    # calls this straight after send_rpc returns, and send_rpc raises on a read
+    # timeout and on an RPC error. Set before persisting, because the handoff
+    # happened whether or not we can write the run id down.
+    def handle_run_id(run_id)
+      @handed_off = true
+      persist_run_id_on_comment(run_id)
     end
 
     # Claim the run for the solicited reply so the same run's final, re-delivered
@@ -289,15 +386,27 @@ module CollavreOpenclaw
 
         stream_response(payload) do |chunk|
           response_content << chunk
-          yield chunk if block_given?
+          @handed_off = true
+          emit_to_caller(chunk, &block)
         end
 
         response_content.presence
+      rescue Collavre::CancelledError
+        # Same contract as the WebSocket path: a cancelled/deadline-failed
+        # turn must release the worker, not be rewritten as a provider error.
+        raise
+      rescue LifecycleCheckError => e
+        # Do not rewrite application/lifecycle failures into provider text.
+        raise e.original
       rescue StandardError => e
         Rails.logger.error("[CollavreOpenclaw] HTTP chat error: #{e.message}\n" \
                            "#{e.backtrace.first(5).join("\n")}")
         error_msg = "OpenClaw Error: #{e.message}"
         yield error_msg if block_given?
+        # Not `response_content.blank?`: this may be the fallback behind a
+        # WebSocket that already streamed, and that content is in the caller's
+        # hands even though this method's buffer is empty.
+        @last_handoff_failed = !@handed_off
         nil
       end
     end
@@ -318,9 +427,10 @@ module CollavreOpenclaw
     def build_session_key
       creative_id = extract_id(@context, :creative) || @context[:creative_id]
       topic_id = @context[:thread_id] || @context[:topic_id] || infer_topic_id
-      agent_id = extract_agent_id_from_email || "main"
+      parts = [ "agent", extract_agent_id_from_email || "main", "collavre", @user.id ]
+      # Evaluator calls must not reuse working or other evaluation transcripts.
+      return (parts + [ "evaluation", @context[:evaluation_session_id] ]).join(":") if @context[:evaluation_session_id].present?
 
-      parts = [ "agent", agent_id, "collavre", @user.id ]
       parts << "creative:#{creative_id}" if creative_id
       parts << "topic:#{topic_id}" if topic_id
 
@@ -443,7 +553,13 @@ module CollavreOpenclaw
           req.options.on_data = proc do |chunk, _size, env|
             if env&.status.nil? || (env.status >= 200 && env.status < 300)
               buffer << chunk
+              @handed_off = true if env&.response_headers&.[]("content-type")&.include?("application/json")
               process_sse_buffer(buffer, &block)
+              # A peer can keep the socket active indefinitely by sending an
+              # event without its terminating blank line. Completed events are
+              # checked inside the parser after handoff classification; poll
+              # here only when an unterminated fragment remains.
+              @lifecycle_check&.call if buffer.present?
             else
               buffer << chunk
             end
@@ -455,9 +571,15 @@ module CollavreOpenclaw
           raise parse_error_message(response.status, error_body)
         end
 
+        json_response = response.headers["content-type"]&.include?("application/json")
+        # A completed successful JSON response proves the gateway accepted the
+        # payload just as an SSE data event does. Record that before the final
+        # lifecycle check, which may abort parsing because the task became
+        # terminal while this response was in flight.
+        @handed_off = true if json_response
         process_sse_buffer(buffer, final: true, &block)
 
-        if response.headers["content-type"]&.include?("application/json")
+        if json_response
           handle_json_response(response.body, &block)
         end
 
@@ -465,16 +587,20 @@ module CollavreOpenclaw
       rescue Faraday::TimeoutError
         retries += 1
         if retries <= max_retries
+          @lifecycle_check&.call
           Rails.logger.warn("[CollavreOpenclaw] Timed out, retrying (#{retries}/#{max_retries})...")
           sleep(1 * retries)
+          @lifecycle_check&.call
           retry
         end
         raise "OpenClaw request timed out after #{max_retries + 1} attempts"
       rescue Faraday::ConnectionFailed => e
         retries += 1
         if retries <= max_retries
+          @lifecycle_check&.call
           Rails.logger.warn("[CollavreOpenclaw] Connection failed, retrying (#{retries}/#{max_retries})...")
           sleep(1 * retries)
+          @lifecycle_check&.call
           retry
         end
         raise "Failed to connect to OpenClaw after #{max_retries + 1} attempts: #{e.message}"
@@ -510,13 +636,57 @@ module CollavreOpenclaw
 
     def process_sse_buffer(buffer, final: false, &block)
       while (idx = buffer.index("\n\n"))
+        # The HTTP transport has no event loop to poll from; this parser is
+        # its one checkpoint that runs for every received chunk, including
+        # tool/comment events that never yield text to the caller's block.
         event_data = buffer.slice!(0, idx + 2)
+        # Record delivery first for application data: receiving a successful
+        # data event proves the gateway accepted the payload and may already
+        # have run tools, even when it contains no caller-visible text. SSE
+        # comments are transport keepalives, so they cross the lifecycle check
+        # without claiming the agent received anything.
+        @handed_off = true if sse_data_event?(event_data)
+        @lifecycle_check&.call
         parse_sse_event(event_data, &block)
       end
 
       if final && buffer.present?
+        @handed_off = true if sse_data_event?(buffer)
+        @lifecycle_check&.call
         parse_sse_event(buffer, &block)
         buffer.clear
+      end
+    end
+
+    def wrap_lifecycle_check(check)
+      return nil unless check
+
+      lambda do |*args|
+        check.call(*args)
+      rescue Collavre::CancelledError
+        raise
+      rescue StandardError => e
+        raise LifecycleCheckError.new(e)
+      end
+    end
+
+    # Exceptions raised by the service's streaming callback are application
+    # control flow, not transport failures. Wrap them so the adapter's rescue
+    # chain cannot start an HTTP fallback after WebSocket handoff.
+    def emit_to_caller(value)
+      return unless block_given?
+
+      yield value
+    rescue Collavre::CancelledError
+      raise
+    rescue StandardError => e
+      raise LifecycleCheckError.new(e)
+    end
+
+    def sse_data_event?(event_str)
+      event_str.each_line.any? do |line|
+        stripped = line.strip
+        stripped.start_with?("data:") && stripped.delete_prefix("data:").strip.present?
       end
     end
 
@@ -549,8 +719,15 @@ module CollavreOpenclaw
 
     def build_connection
       Faraday.new do |builder|
-        builder.options.timeout = CollavreOpenclaw.config.read_timeout
-        builder.options.open_timeout = CollavreOpenclaw.config.open_timeout
+        remaining_deadline = @request_timeout_seconds&.call
+        builder.options.timeout = [
+          CollavreOpenclaw.config.read_timeout,
+          remaining_deadline
+        ].compact.min
+        builder.options.open_timeout = [
+          CollavreOpenclaw.config.open_timeout,
+          remaining_deadline
+        ].compact.min
         builder.adapter Faraday.default_adapter
       end
     end

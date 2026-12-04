@@ -1,0 +1,15 @@
+<div class="creative-type-editor" data-creative-type-editor
+     data-protected-labels="<%= Collavre::CreativeTypes.protected_labels.to_json %>"
+     data-type-protection="<%= Collavre::CreativeTypes.protection_map.to_json %>"
+     data-options="<%= [{ value: "", name: t('collavre.creatives.types.general') }, { value: "workflow_rule", name: "#{Collavre::CreativeTypes.icon(:workflow_rule)} #{t('collavre.creatives.types.workflow_rule')}" }].to_json %>"
+     data-save-failed="<%= t('collavre.creatives.index.save_failed_alert') %>"
+     data-add-label="<%= t('collavre.creatives.types.add', name: '%{name}') %>">
+  <label for="inline-creative-type"><%= t('collavre.creatives.types.label') %></label>
+  <input id="inline-creative-type" type="text" role="combobox" autocomplete="off"
+         aria-label="<%= t('collavre.creatives.types.label') %>"
+         placeholder="<%= t('collavre.creatives.types.search') %>" maxlength="64">
+  <input type="hidden" name="creative[creative_type]" disabled>
+  <div class="common-popup" style="display:none;"><ul class="common-popup-list"></ul></div>
+  <button type="button" class="btn btn-secondary btn-sm"><%= t('collavre.creatives.types.cancel') %></button>
+  <span role="alert"></span>
+</div>

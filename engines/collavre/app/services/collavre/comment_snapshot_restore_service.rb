@@ -11,30 +11,20 @@ module Collavre
 
     def call
       ActiveRecord::Base.transaction do
-        # Lock the snapshot row to prevent concurrent restore (P2 fix)
-        locked_snapshot = CommentSnapshot.lock.find(@snapshot.id)
+        locked_snapshot = lock_snapshot
 
         if locked_snapshot.restored_at.present?
           raise RestoreError, I18n.t("collavre.comment_snapshots.already_restored")
         end
 
-        validate_permission!
+        validate_permission!(locked_snapshot)
 
         # Build a mapping from old comment IDs to new comments for quoted_comment_id restoration
         old_id_to_new = {}
 
         # First pass: recreate all comments without quoted_comment_id
         recreated = locked_snapshot.comments_data.map do |data|
-          comment = Comment.create!(
-            creative_id: locked_snapshot.creative_id,
-            user_id: data["user_id"],
-            topic_id: data["topic_id"],
-            content: data["content"],
-            private: data["private"] || false,
-            quoted_text: data["quoted_text"],
-            review_type: data["review_type"],
-            skip_default_user: true
-          )
+          comment = recreate_comment(locked_snapshot, data)
           # Re-attach images if blob IDs were preserved in the snapshot
           if data["image_blob_ids"].present?
             blobs = ActiveStorage::Blob.where(id: data["image_blob_ids"])
@@ -71,8 +61,30 @@ module Collavre
 
     private
 
-    def validate_permission!
-      creative = @snapshot.creative
+    def recreate_comment(snapshot, data)
+      Comment.create!(
+        creative_id: snapshot.creative_id,
+        user_id: data["user_id"],
+        topic_id: data["topic_id"],
+        content: data["content"],
+        private: data["private"] || false,
+        quoted_text: data["quoted_text"],
+        quoted_creative_id: Creative.exists?(id: data["quoted_creative_id"]) ? data["quoted_creative_id"] : nil,
+        review_type: data["review_type"],
+        agent_run_options: data["agent_run_options"],
+        skip_default_user: true
+      )
+    end
+
+    # TopicMove locks topic -> snapshots. Match that order so restoration
+    # cannot deadlock relocation while recreating comments.
+    def lock_snapshot
+      Topic.lock.find(@snapshot.topic_id) if @snapshot.topic_id
+      CommentSnapshot.lock.find(@snapshot.id)
+    end
+
+    def validate_permission!(snapshot)
+      creative = snapshot.creative
       unless creative.has_permission?(@user, :write)
         raise RestoreError, I18n.t("collavre.comment_snapshots.not_authorized")
       end

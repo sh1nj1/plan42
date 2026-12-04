@@ -2,9 +2,15 @@ en:
   collavre:
     stuck_detection:
       task_stuck: "⚠️ Task '%{task_name}' assigned to %{agent_name} has been stuck for %{minutes} minutes."
-      creative_stalled: "⚠️ Creative '%{creative_title}' has stalled at %{progress}%% for %{hours} hours."
       system_comment: "[System] Task '%{task_name}' by %{agent_name} appears stuck. Admin attention required."
     ai_agent:
+      chat_history:
+        omitted:
+          one: "(1 earlier comment omitted to fit the context budget.)"
+          other: "(%{count} earlier comments omitted to fit the context budget.)"
+        omitted_with_lookup:
+          one: "(1 earlier comment omitted to fit the context budget. To read it, call topic_messages with topic_ids=%{topic_id} and max_message_id=%{max_message_id}; the results may also include comments you already have.)"
+          other: "(%{count} earlier comments omitted to fit the context budget. To read them, call topic_messages with topic_ids=%{topic_id} and max_message_id=%{max_message_id}; the results may also include comments you already have.)"
       approval:
         message: |
           🔧 **Tool Approval Required**
@@ -36,6 +42,10 @@ en:
         human_completion_instruction: "- When done, report your results back to @%{sender_name}: via mention"
       review:
         context: "The user is reviewing your previous message and requesting changes. Your response will REPLACE the original message entirely. You MUST provide the complete response — never abbreviate, skip, or summarize any part (e.g., do NOT write 'items 2-5 remain the same'). Write the full content from start to finish as if the original never existed."
+      creative_quote:
+        review: "Document review request: the user selected a passage of creative #%{id} (\"%{title}\") and wants it revised. Edit only creative #%{id} or its descendants, using the creative tools — do not just describe the change. Your edit is held as a draft that the user approves or rejects before it is applied, so make one complete revision and briefly summarize what you changed."
+        question: "Document question: the user selected a passage of creative #%{id} (\"%{title}\") and is asking about it. Answer only. Do not modify any creative — write tools are disabled for this turn."
+        location: "The selection is in creative #%{id}: %{excerpt}"
       collaboration:
         header: "## Available Agents for Collaboration"
         escalation_header: "### Escalation Targets (when stuck)"

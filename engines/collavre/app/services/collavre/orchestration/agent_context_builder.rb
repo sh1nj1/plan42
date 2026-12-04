@@ -160,7 +160,7 @@ module Collavre
           .includes(:user)
           .each do |share|
             user = share.user
-            next unless user&.ai_user?
+            next unless user&.supports?(:chat)
             next if share.permission == "no_access"
 
             # Keep highest permission level
@@ -178,6 +178,8 @@ module Collavre
       end
 
       def extract_agent_description(user)
+        return "AI Agent" unless user.created_by_id && user.created_by_id == @agent.created_by_id
+
         prompt = user.system_prompt.to_s
         # Extract first meaningful line or sentence
         first_line = prompt.lines.find { |l| l.strip.present? && !l.start_with?("#") }

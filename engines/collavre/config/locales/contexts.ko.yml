@@ -2,7 +2,18 @@
 ko:
   collavre:
     contexts:
+      rule_context_label: "이 컨텍스트의 자동화 규칙이 적용됩니다"
       inherited_label: "상위에서 상속됨"
       toggle_label: "컨텍스트"
       self_context_label: "현재 크리에이티브 컨텍스트"
       navigate_label: "크리에이티브로 이동"
+      add_context: "컨텍스트 추가"
+      context_list: "컨텍스트 목록"
+      search_placeholder: "컨텍스트 검색..."
+      enabled: "활성화됨"
+      disabled: "비활성화됨"
+      update_error: "컨텍스트를 변경하지 못했습니다. 목록을 새로고침한 뒤 다시 시도해 주세요."
+      agent_access:
+        confirm: "이 컨텍스트의 워크플로 규칙을 처리할 %{names}에게 이 크리에이티브에 응답할 권한이 없습니다. 피드백 권한으로 추가할까요?"
+        add: "추가"
+        error: "에이전트를 추가하지 못했습니다. 공유 메뉴에서 이 크리에이티브를 직접 공유해 주세요."

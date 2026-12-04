@@ -1,0 +1,69 @@
+en:
+  collavre:
+    workflow:
+      editor:
+        agent_unavailable: "A selected agent is unavailable or is not visible to you."
+        errors:
+          not_direct_rule: "Only an active workflow rule placed under an active document can be edited here."
+        panel:
+          aria_label: "Rule settings"
+          start_hint: "How do you want to start? Your choice fills in the settings below."
+          templates:
+            child_added:
+              title: "When a child item is added"
+              description: "Work on it until done"
+            comment:
+              title: "When a matching comment is posted"
+              description: "For example, a PR link goes to a reviewer"
+            blank:
+              title: "Blank rule"
+              description: "Set it up yourself"
+          template_topic_name: "Automation"
+          when: "When"
+          who: "Who"
+          auto: "Auto"
+          advanced: "Advanced"
+          handler: "Handled by"
+          handlers:
+            agent: "Agents"
+            human: "A person (Inbox)"
+            none: "Nobody (ignore)"
+          scope: "Scope"
+          scopes:
+            direct: "Only directly under the linked item"
+            subtree: "Anywhere in the linked subtree"
+          conditions: "Conditions"
+          sources: "Event sources (none checked means any)"
+          author: "Author is an agent"
+          author_options:
+            any: "Any"
+            "yes": "Yes"
+            "no": "No"
+          body_contains: "Body contains any of these phrases (one per line)"
+          liquid: "Liquid condition"
+          topic_name: "Execution topic"
+          topic_name_placeholder: "Main"
+          topic_seed: "Branch the new topic from Main"
+          run: "Repeat"
+          until_done: "Repeat until done"
+          max: "Max runs"
+          cooldown: "Interval (seconds)"
+          events:
+            comment_created: "Comment created"
+            child_added: "Child item added"
+            workflow_step_completed: "Another rule finished"
+          source_labels:
+            comment_callback: "Comment"
+            cron: "Schedule"
+            a2a: "Agent to agent"
+            drop_trigger: "Drop trigger"
+            trigger_restart: "Trigger restart"
+            workflow: "Workflow"
+            child_added: "Child added"
+          loading: "Loading rule settings…"
+          load_failed: "Could not load rule settings."
+          saving: "Saving rule…"
+          saved: "Rule saved"
+          save_failed: "Could not save the rule. Your changes are kept here."
+          read_only: "Admin permission on this rule and its document is required to change these settings."
+          agent_unavailable: "Unavailable agent"

@@ -207,4 +207,62 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
     assert_equal "scheduling", policy.policy_type
     assert_equal 10, policy.config["max_concurrent_jobs"]
   end
+
+  {
+    "invalid_policy_structure" => { "arbitration" => "invalid" },
+    "invalid_global_config" => { "arbitration" => { "global" => "invalid" } },
+    "invalid_overrides" => { "arbitration" => { "overrides" => { "config" => {} } } },
+    "invalid_override_format" => { "arbitration" => { "overrides" => [ "invalid" ] } },
+    "invalid_override_config" => {
+      "arbitration" => { "overrides" => [ { "scope_type" => "Topic", "scope_id" => 123, "config" => "invalid" } ] }
+    }
+  }.each do |error, policies|
+    test "rejects arbitration #{error}" do
+      patch collavre.admin_orchestration_path, params: { policies_yaml: policies.to_yaml }
+
+      assert_response :unprocessable_entity
+      assert_equal I18n.t("admin.orchestration.#{error}", type: "arbitration", index: 0), flash[:alert]
+      assert_equal 0, Collavre::OrchestratorPolicy.count
+    end
+  end
+
+  %w[arbitration scheduling collaboration].each do |type|
+    %w[en ko].each do |locale|
+      test "rejects blank non-array #{type} overrides and preserves policies and input in #{locale}" do
+        @admin.update!(locale: locale)
+        existing = Collavre::OrchestratorPolicy.create!(
+          policy_type: "arbitration", config: { "strategy" => "all" }
+        )
+        original = existing.attributes
+
+        [ "", " \t\n", false, {} ].each do |overrides|
+          yaml = { type => { "overrides" => overrides } }.to_yaml
+
+          assert_no_difference "Collavre::OrchestratorPolicy.count" do
+            patch collavre.admin_orchestration_path(locale: locale), params: { policies_yaml: yaml }
+          end
+
+          assert_response :unprocessable_entity
+          assert_equal original, existing.reload.attributes
+          assert_equal yaml, css_select("textarea[name='policies_yaml']").sole.text
+          assert_equal I18n.t("admin.orchestration.invalid_overrides", locale: locale, type: type), flash[:alert]
+        end
+      end
+    end
+
+    { "omitted" => {}, "null" => { "overrides" => nil }, "empty array" => { "overrides" => [] } }.each do |label, data|
+      test "accepts #{label} #{type} overrides" do
+        config = { "custom_options" => { "enabled" => true } }
+        yaml = { type => data.merge("global" => config) }.to_yaml
+
+        patch collavre.admin_orchestration_path, params: { policies_yaml: yaml }
+
+        assert_redirected_to collavre.admin_orchestration_path
+        policy = Collavre::OrchestratorPolicy.sole
+        assert_equal type, policy.policy_type
+        assert policy.global?
+        assert_equal config, policy.config
+      end
+    end
+  end
 end

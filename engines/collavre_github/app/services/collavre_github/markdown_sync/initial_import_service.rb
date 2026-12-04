@@ -77,9 +77,8 @@ module CollavreGithub
           raw_md = creative.data.dig("source", "markdown")
           next if raw_md.blank?
 
-          processed, blobs = processor.process(raw_md, creative.data.dig("source", "path"))
-          comment = create_content_comment(creative, processed)
-          attach_blobs(comment, blobs) if blobs.any?
+          processed, _blobs = processor.process(raw_md, creative.data.dig("source", "path"))
+          created << ContentCreative.upsert!(creative, processed, user: @user)
         end
 
         resequence_directories_first(created)
@@ -126,20 +125,6 @@ module CollavreGithub
         end
       end
 
-      def create_content_comment(creative, markdown_content)
-        topic = creative.content_topic(fallback_user: @user)
-        creative.comments.create!(
-          content: markdown_content,
-          topic: topic,
-          user: @user,
-          skip_dispatch: true
-        )
-      end
-
-      def attach_blobs(comment, blobs)
-        blobs.each { |blob| comment.images.attach(blob) }
-      end
-
       def resequence_directories_first(creatives)
         Collavre::Creative.transaction do
           creatives.group_by(&:parent_id).each do |_parent_id, siblings|
@@ -148,8 +133,10 @@ module CollavreGithub
               is_dir = path.end_with?("/") || path == ""
               [ is_dir ? 0 : 1, c.description.to_s.downcase ]
             end
-            sorted.each_with_index do |c, idx|
-              c.update_column(:sequence, idx)
+            Collavre::Creatives::History.record_bulk(sorted, operation: "reorder") do
+              sorted.each_with_index do |creative, index|
+                creative.update_column(:sequence, index)
+              end
             end
           end
         end

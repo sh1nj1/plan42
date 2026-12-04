@@ -1,60 +1,71 @@
 module Collavre
   class TopicsController < ApplicationController
+    rescue_from Topics::TopicMove::SourceChangedError, with: :render_source_changed
+    rescue_from Topics::TopicMove::MoveBlockedError, with: :render_active_tasks
+
     include Collavre::CreativePermissionGuard
 
     before_action :set_creative
-    before_action :require_creative_read!, only: %i[next_name channel_chips]
+    before_action :require_creative_read!, only: %i[index next_name channel_chips]
     before_action :require_creative_admin!, only: %i[update destroy move reorder]
     before_action :require_creative_write!, only: %i[create archive unarchive set_primary_agent]
+
+    include Collavre::Topics::ReservedTopicGuard
 
     def index
       is_owner = @creative.user == Current.user
       can_manage = @creative.has_permission?(Current.user, :admin) || is_owner
-      can_create_topic = can_manage || @creative.has_permission?(Current.user, :write)
+      # Mirrors require_creative_write! — the gate on #create and
+      # #set_primary_agent. Reported as two capabilities because the client gates
+      # two separate controls on it, and only #update/#destroy/#move/#reorder
+      # need :admin.
+      can_write = can_manage || @creative.has_permission?(Current.user, :write)
 
-      # Eagerly ensure Main (and System for inboxes) exist BEFORE loading
-      # active_topics. Otherwise the first inbox visit sees no System topic in
-      # the sidebar, and when a later notification creates it via
-      # find_or_create_by!, the unread badge appears but the user has no way to
-      # open the topic.
-      main_topic = @creative.main_topic(fallback_user: Current.user)
-      system_topic = @creative.inbox? ? @creative.system_topic(fallback_user: Current.user) : nil
+      snapshot = Topics::ActiveTopicSnapshot.new(creative: @creative, user: Current.user)
+      active_topics = snapshot.topics
+      archived_topics = @creative.topics.archived.includes(primary_agent: { avatar_attachment: :blob }).order(:created_at)
+      unread_counts_by_topic = Creatives::CommentBadgeIndex.new(user: Current.user)
+        .unread_counts_by_topic(@creative)
 
-      active_topics = @creative.topics.active.includes(primary_agent: { avatar_attachment: :blob }).order(:created_at).to_a
-      archived_topics = @creative.topics.archived.order(:created_at)
-
-      last_topic_id = if Current.user
-                        UserCreativePreference
-                          .where(user_id: Current.user.id, creative_id: @creative.id)
-                          .pick(:last_topic_id)
-      end
-
-      system_topic_id = system_topic&.id
-      main_topic_id = main_topic.id
+      main_topic_id = snapshot.main_topic.id
+      @cron_badge_decorator = Topics::CronBadgeDecorator.new(@creative, main_topic_id, can_write, view_context)
 
       render json: {
-        topics: active_topics.map { |t| topic_json(t) },
-        archived_topics: archived_topics,
+        topics: listed_topics_json(active_topics, unread_counts_by_topic),
+        archived_topics: listed_topics_json(archived_topics, unread_counts_by_topic),
         can_manage: can_manage,
-        can_create_topic: can_create_topic,
-        last_topic_id: last_topic_id,
+        can_create_topic: can_write,
+        can_set_primary_agent: can_write,
+        **Topics::LastTopicPreferencePayload.new(creative: @creative, user: Current.user).call,
         is_inbox: @creative.inbox?,
-        system_topic_id: system_topic_id,
+        system_topic_id: snapshot.system_topic&.id,
         main_topic_id: main_topic_id,
         effective_creative_id: @creative.id
       }
     end
 
     def create
+      requested_agent = params[:agent_id].present? ? User.find_by(id: params[:agent_id]) : nil
+
+      # No topic yet, so a Claude Channel agent is rejected on an inbox creative:
+      # a topic created here never carries a session_id, which is the only place
+      # Matcher#eligible_in_inbox? will route one.
+      rejection = requested_agent&.ai_user? &&
+        Topic.primary_agent_rejection(@creative, requested_agent)
+      if rejection
+        render json: { errors: [ unassignable_agent_message(requested_agent, rejection) ] },
+               status: :unprocessable_entity and return
+      end
+
       topic = @creative.topics.build(topic_params)
       topic.user = Current.user
 
       Topic.transaction do
         if topic.save
           agent = nil
-          if params[:agent_id].present?
-            agent = User.find_by(id: params[:agent_id])
-            topic.set_primary_agent!(agent) if agent&.ai_user?
+          if requested_agent&.ai_user?
+            agent = requested_agent
+            topic.set_primary_agent!(agent)
           end
 
           # Move comments to the new topic if comment_ids provided
@@ -89,7 +100,7 @@ module Collavre
     def update
       topic = @creative.topics.find(params[:id])
 
-      if topic.update(topic_params)
+      if mutate_locked_topic(topic) { |current_topic| current_topic.update(topic_params) }
         broadcast_topic_event("updated", topic: topic_json(topic))
         render json: topic_json(topic)
       else
@@ -100,20 +111,17 @@ module Collavre
     def destroy
       topic = @creative.topics.find(params[:id])
 
-      if topic.name == Creative::MAIN_TOPIC_NAME
-        render json: { error: I18n.t("collavre.topics.cannot_delete_main") }, status: :unprocessable_entity and return
-      end
+      topic_id, topic_name = Topics::TopicDestroy.new(
+        topic: topic, source_creative: @creative
+      ).call
 
-      topic_id = topic.id
-      topic_name = topic.name
-      topic.destroy
-
-      # Best-effort orphaned-cron notice. Must never break the core deletion:
-      # if it raises, swallow + log so broadcast/head still run.
+      # Best-effort recurring-cron cleanup and notice. Must never break the
+      # core deletion: if it raises, swallow + log so broadcast/head still run.
       begin
         Collavre::Topics::OrphanedCronNotifier.new(
           topic_id: topic_id,
-          topic_name: topic_name
+          topic_name: topic_name,
+          creative_id: @creative.id
         ).call
       rescue StandardError => e
         Rails.logger.error(
@@ -140,31 +148,37 @@ module Collavre
         render json: { error: I18n.t("collavre.topics.move.duplicate_name", name: topic.name) }, status: :unprocessable_entity and return
       end
 
-      Topic.transaction do
-        topic.comments.update_all(creative_id: target_creative.id)
-        topic.update!(creative: target_creative)
+      # A Claude Channel session topic is looked up as
+      # inbox.topics.find_by(primary_agent_id:, session_id:) — re-parenting it
+      # takes it out of that scope, so the next registration would fork a second
+      # topic and Matcher#eligible_in_inbox? would stop routing the session
+      # agent. Same identity that #set_primary_agent refuses to rewrite.
+      if topic.session_id.present?
+        render json: { error: I18n.t("collavre.topics.move.session_topic_locked") }, status: :unprocessable_entity and return
       end
 
-      # update_all above skips counter-cache callbacks, so recompute
-      # comments_count on both sides after re-parenting the comments.
-      Creative.reset_counters(source_creative.id, :comments)
-      Creative.reset_counters(target_creative.id, :comments)
-
-      broadcast_topic_event("deleted", topic_id: topic.id)
-      broadcast_topic_event("created", creative: target_creative, topic: topic.slice(:id, :name))
+      effects = Topics::TopicMoveEffects.new(topic, source_creative, target_creative)
+      released_agent, released_reason = Topics::TopicMove.new(
+        topic: topic, target_creative: target_creative
+      ).call(after_commit: effects.method(:call))
 
       render json: {
         success: true,
         topic: topic.slice(:id, :name),
         target_creative_id: target_creative.id,
         target_creative_name: target_creative.creative_snippet,
-        missing_members: missing_members_for_move(source_creative, target_creative)
+        missing_members: missing_members_for_move(source_creative, target_creative),
+        released_primary_agent: released_agent && {
+          id: released_agent.id,
+          name: released_agent.display_name,
+          message: released_primary_agent_message(released_agent, released_reason, target_creative)
+        }
       }
     end
 
     def archive
       topic = @creative.topics.find(params[:id])
-      topic.archive!
+      mutate_locked_topic(topic, &:archive!)
 
       broadcast_topic_event("archived", topic: topic.slice(:id, :name))
       render json: { success: true }
@@ -172,7 +186,7 @@ module Collavre
 
     def unarchive
       topic = @creative.topics.find(params[:id])
-      topic.unarchive!
+      mutate_locked_topic(topic, &:unarchive!)
 
       broadcast_topic_event("unarchived", topic: topic.slice(:id, :name, :archived_at))
       render json: { success: true }
@@ -197,13 +211,44 @@ module Collavre
 
     def set_primary_agent
       topic = @creative.topics.find(params[:id])
+
+      # On a Claude Channel session topic, primary_agent_id is not a routing pin
+      # but part of the session identity: Matcher#eligible_in_inbox? needs it to
+      # route the session agent at all, and SessionProvisioner#find_or_create_topic
+      # reuses the topic by (primary_agent_id, session_id). Clearing or reassigning
+      # it would leave a live session unroutable and split the next registration
+      # into a second topic. Releasing a session is session teardown, not an
+      # avatar click.
+      if topic.session_id.present?
+        render json: { error: I18n.t("collavre.topics.session_topic_locked") },
+               status: :unprocessable_entity and return
+      end
+
+      # A blank agent_id clears the assignment. The primary agent is an exclusive
+      # assignment (it silences every other agent's ambient routing), so the user
+      # needs a way back to an unassigned topic — otherwise a single avatar click
+      # would permanently dedicate the topic to one agent.
+      if params[:agent_id].blank?
+        mutate_locked_topic(topic) { |current_topic| current_topic.set_primary_agent!(nil) }
+
+        broadcast_topic_event("updated", topic: topic_json_with_agent(topic, nil))
+
+        return render json: { success: true, topic: topic_json_with_agent(topic, nil) }
+      end
+
       agent = User.find_by(id: params[:agent_id])
 
       unless agent&.ai_user?
         render json: { error: I18n.t("collavre.topics.not_ai_agent") }, status: :unprocessable_entity and return
       end
 
-      topic.set_primary_agent!(agent)
+      rejection = Topic.primary_agent_rejection(@creative, agent, topic: topic)
+      if rejection
+        render json: { error: unassignable_agent_message(agent, rejection) },
+               status: :unprocessable_entity and return
+      end
+
+      mutate_locked_topic(topic) { |current_topic| current_topic.set_primary_agent!(agent) }
 
       broadcast_topic_event("updated", topic: topic_json_with_agent(topic, agent))
 
@@ -212,8 +257,33 @@ module Collavre
 
     private
 
+    def render_source_changed(error)
+      render json: { error: error.message }, status: :forbidden
+    end
+
+    def render_active_tasks(error)
+      render json: { error: error.message }, status: :unprocessable_entity
+    end
+
     def set_creative
       @creative = Creative.find(params[:creative_id]).effective_origin
+    end
+
+    def mutate_locked_topic(topic, &) = Topics::TopicMutation.new(topic: topic, source_creative: @creative).call(&)
+
+    # A move can now release the pin for either reason, and the advice differs:
+    # sharing the target creative fixes a missing-permission release, but a
+    # Claude Channel session agent stays confined to its own session topic no
+    # matter what is shared — telling the user to share and re-assign would send
+    # them after a fix that cannot work.
+    def released_primary_agent_message(agent, rejection, target_creative)
+      key = "collavre.topics.move.#{Topics::PinRejection.release_locale_key(rejection)}"
+
+      I18n.t(key, agent: agent.display_name, creative: target_creative.creative_snippet)
+    end
+
+    def unassignable_agent_message(agent, rejection)
+      I18n.t("collavre.topics.#{Topics::PinRejection.locale_key(rejection)}", name: agent.display_name)
     end
 
     # When a topic moves to a different creative, members who had access on the
@@ -257,36 +327,34 @@ module Collavre
       end
     end
 
+
     def topic_params
       params.require(:topic).permit(:name)
     end
 
     def generate_next_topic_name
-      prefix = I18n.t("collavre.topics.default_name_prefix")
-      existing_numbers = @creative.topics.active
-        .where("name LIKE ?", "#{Topic.sanitize_sql_like(prefix)}%")
-        .pluck(:name)
-        .filter_map { |n|
-          suffix = n.delete_prefix(prefix)
-          suffix.match?(/\A\d+\z/) ? suffix.to_i : nil
-        }
-
-      next_number = (existing_numbers.max || 0) + 1
-      "#{prefix}#{next_number}"
+      Topics::NextName.for(@creative)
     end
 
-    def topic_json(topic)
-      data = topic.slice(:id, :name, :source_topic_id)
-      if topic.primary_agent
-        data[:primary_agent] = agent_json(topic.primary_agent)
-      end
-      data
+    # The sidebar entries, each with its unread count and its loop (⚡ marker).
+    def listed_topics_json(topics, unread_counts)
+      loop_runs = LoopRun.live.where(topic_id: topics.map(&:id)).index_by(&:topic_id)
+      topics.map { |t| topic_json(t, unread_count: unread_counts.fetch(t.id, 0), loop_run: loop_runs[t.id]) }
     end
 
+    # Delegated to Topics::Serializer so the topic MCP tools, which broadcast the
+    # same events from outside a request, cannot describe a topic differently
+    # from this controller.
+    def topic_json(topic, unread_count: nil, loop_run: :unknown)
+      data = Topics::Serializer.call(topic, unread_count: unread_count, loop_run: loop_run)
+      @cron_badge_decorator ? @cron_badge_decorator.call(data, topic) : data
+    end
+
+    # Always carries a :primary_agent key, explicitly nil when cleared. The client
+    # merges this payload into its cached topic, so an omitted key would leave a
+    # stale avatar on screen instead of removing it.
     def topic_json_with_agent(topic, agent)
-      data = topic.slice(:id, :name, :source_topic_id)
-      data[:primary_agent] = agent_json(agent)
-      data
+      Topics::Serializer.with_agent(topic, agent)
     end
 
     def agent_json(agent)

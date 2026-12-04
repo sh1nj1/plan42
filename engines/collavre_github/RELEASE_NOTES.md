@@ -1,3 +1,25 @@
+## v0.8.0 (2026-12-01)
+
+### Changes
+- df18fe530 fix: validate GitHub Markdown image paths (#2046)
+- ee8847f88 fix: notify PR monitors about merge conflicts and failed CI (#2015)
+- 987e8db17 chore: remove Notion and Linear integration engines (#2002)
+- 8d1a5bbf3 refactor: remove dead JavaScript and share integration wizard helpers (#1962)
+- fd4049539 feat: localized tool summaries with expandable details (#1856)
+- 9edeb3458 chore: update default LLM model to Gemini 3.5 Flash Lite (#1826)
+- 3ba753a5e feat(github): sync markdown file bodies into content creatives (#1782)
+- a397d0738 feat: group agent tools by category with select-all toggles (#1776)
+- 1b1fb3510 feat: add creative revision history (#1618)
+
+## v0.7.0 (2026-09-02)
+
+### Changes
+- e70f5bcc fix: clarify pr monitor response destination (#1593)
+- c9bfea86 feat(github): add pr_state_set tool to correct missed PR state (#1579)
+- 27c8e185 feat: introduce system event envelope and vocabulary (#1563)
+- 2165f470 fix: route GitHub webhooks by repository id so a rename cannot silence them (#1465)
+- 6f3a3d42 fix: stop GitHub webhook events from being processed multiple times (#1457)
+
 ## v0.6.3 (2026-07-21)
 
 ### Changes

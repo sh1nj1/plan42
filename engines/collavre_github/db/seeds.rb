@@ -77,6 +77,7 @@ module CollavreGithub
       creative_retrieval_service
       creative_batch_service
       pr_monitor
+      pr_state_set
     ].freeze
 
     def self.call
@@ -122,7 +123,7 @@ module CollavreGithub
     end
 
     def default_llm_model
-      ENV.fetch("COLLAVRE_DEFAULT_LLM_MODEL", "gemini-3.1-flash-lite")
+      ENV.fetch("COLLAVRE_DEFAULT_LLM_MODEL", "gemini-3.5-flash-lite")
     end
   end
 end

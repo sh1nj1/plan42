@@ -1,6 +1,6 @@
 import { Controller } from '@hotwired/stimulus'
-import CommonPopup from '../lib/common_popup'
-import { escapeHtmlText, escapeHtmlAttr } from '../utils/html_escape'
+import CommonPopup, { elementAnchor } from '../lib/common_popup'
+import { escapeHtmlText, escapeHtmlDoubleQuoted } from '../lib/html_escape'
 
 export default class extends Controller {
     static targets = ['input']
@@ -66,11 +66,6 @@ export default class extends Controller {
             if (!response.ok) return
 
             const users = await response.json()
-            // format: [{ id, email, display_name, avatar_url }, ...] (assuming API structure)
-            // If the API returns something else, I'll need to adjust.
-            // Based on typical Rails users/search?q=..., it likely returns a list of users.
-            // I'll assume they have email and display_name.
-
             const items = users.map(user => ({
                 value: user.email,
                 label: user.name || user.email, // fallback
@@ -79,7 +74,7 @@ export default class extends Controller {
 
             if (items.length > 0) {
                 this.popup?.setItems(items)
-                this.popup?.showAt(this.inputTarget.getBoundingClientRect())
+                this.popup?.showAt(elementAnchor(this.inputTarget))
             } else {
                 this.popup?.hide()
             }
@@ -95,12 +90,7 @@ export default class extends Controller {
     }
 
     handleKey(event) {
-        console.log('ShareUserSearchController handleKey', event.key, this.popup?.isOpen(), this.popup?.items?.length)
-        // Delegate key handling to the popup
-        if (this.popup?.handleKey(event)) {
-            // If popup handled it, query is consumed
-            console.log('Popup handled key')
-        }
+        this.popup?.handleKey(event)
     }
 
     renderItem(item) {
@@ -112,10 +102,10 @@ export default class extends Controller {
 
         return `
       <div style="display: flex; align-items: center; gap: 8px; padding: 4px 8px;">
-        ${avatarUrl ? `<img src="${escapeHtmlAttr(avatarUrl)}" class="avatar size-20" style="width:20px;height:20px;border-radius:50%;">` : ''}
+        ${avatarUrl ? `<img src="${escapeHtmlDoubleQuoted(String(avatarUrl))}" class="avatar size-20" style="width:20px;height:20px;border-radius:50%;">` : ''}
         <div style="display: flex; flex-direction: column;">
-          <span style="font-weight: 500;">${escapeHtmlText(item.label)}</span>
-          <span style="font-size: 0.85em; color: #666;">${escapeHtmlText(item.value)}</span>
+          <span style="font-weight: 500;">${escapeHtmlText(String(item.label ?? ''))}</span>
+          <span style="font-size: 0.85em; color: #666;">${escapeHtmlText(String(item.value ?? ''))}</span>
         </div>
       </div>
     `
