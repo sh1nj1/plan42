@@ -98,14 +98,26 @@ module Collavre
       # but with the text the agent is actually handed: both delivery paths
       # send the trigger's content, not the comment re-read, so an edit made
       # after dispatch is never judged (or approved) in place of what is sent.
+      # The content also carries the comments TaskCoalescer folded into this
+      # turn, rendered as both delivery paths render them: an absorbed comment
+      # never runs its own hooks, so judging the anchor alone would let it
+      # through unseen, and editing it would not change the approval digest.
       def comment_context
         trigger_comment = @trigger["comment"]&.deep_stringify_keys
-        comment = Comment.find_by(id: trigger_comment&.dig("id"))
-        return trigger_comment unless comment
+        return unless trigger_comment
 
-        comment.dispatch_payload[:comment].deep_stringify_keys
-               .merge("topic_id" => comment.topic_id, "creative_id" => comment.creative_id)
-               .merge(trigger_comment.slice("content"))
+        comment = Comment.find_by(id: trigger_comment["id"])
+        base = if comment
+                 comment.dispatch_payload[:comment].deep_stringify_keys
+                        .merge("topic_id" => comment.topic_id, "creative_id" => comment.creative_id)
+        else
+                 trigger_comment
+        end
+        base.merge("content" => delivered_content(trigger_comment.fetch("content", base["content"])))
+      end
+
+      def delivered_content(content)
+        AiAgent::MergedTriggerComments.prepend_to(content, @trigger, agent: @agent)
       end
 
       def record(rule, result)

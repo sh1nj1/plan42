@@ -127,6 +127,26 @@ module Collavre
         assert_nil PreDispatchHooks.new(task: @task, agent: @agent, context: nil, creative: nil).context["comment"]
       end
 
+      test "comments coalesced into the turn are judged and digested with the anchor" do
+        absorbed = @target.comments.create!(content: "token sk-live-123", user: users(:one), topic: @topic,
+                                            skip_dispatch: true)
+        block = rule("block", { "reason" => "Secret" })
+        save(block, block.data["workflow_rule"].merge("when" => { "body_contains" => [ "sk-live" ] }))
+        coalesced = trigger.merge(Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ])
+
+        hooks = PreDispatchHooks.new(task: @task, agent: @agent, context: coalesced, creative: @target)
+
+        assert hooks.call.block?, "a secret in an absorbed comment blocks the turn"
+        expected = AiAgent::ClaudeChannelAdapter.trigger_content(coalesced, @agent)
+        assert_equal expected, hooks.trigger_content, "the rules judge the text the agent is handed"
+        assert_includes hooks.trigger_content, "Please deploy to production"
+
+        digest = hooks.content_digest
+        absorbed.update_column(:content, "edited while pending")
+        edited = PreDispatchHooks.new(task: @task, agent: @agent, context: coalesced, creative: @target)
+        assert_not_equal digest, edited.content_digest, "editing an absorbed comment invalidates an approval"
+      end
+
       test "a failure while resolving rules allows the turn" do
         rule("block")
 
