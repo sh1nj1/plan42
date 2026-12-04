@@ -13,8 +13,19 @@ const toolHandler = handler => ({
   arguments: isObject(handler.arguments) ? handler.arguments : {}
 })
 
-// Hook events run a tool after the fact instead of routing to a responder.
-export const HOOK_EVENTS = ['post_response']
+// pre_dispatch directives: stop the turn, ask before it, or add context.
+export const DIRECTIVE_TYPES = ['block', 'ask', 'context']
+const directiveHandler = (handler, type) => {
+  const directive = { type }
+  if (typeof handler.reason === 'string') directive.reason = handler.reason
+  if (type === 'context') directive.content = typeof handler.content === 'string' ? handler.content : ''
+  return directive
+}
+
+// Hook events run every matching rule instead of routing to a responder;
+// each starts with its own default handler.
+const HOOK_DEFAULT_HANDLERS = { post_response: 'tool', pre_dispatch: 'block' }
+export const HOOK_EVENTS = Object.keys(HOOK_DEFAULT_HANDLERS)
 export const PR_URL_PATTERN = 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+'
 // Options that only shape a routed execution; hook rules drop them.
 const ROUTING_OPTIONS = ['emits', 'topic_name', 'topic_seed', 'run']
@@ -69,6 +80,7 @@ export function setHandlerType(rule, type) {
   const handler = isObject(rule.handler) ? rule.handler : {}
   if (type === 'agent') rule.handler = { ...handler, type, agent_ids: ruleArray(handler.agent_ids) }
   else if (type === 'tool') rule.handler = toolHandler(handler)
+  else if (DIRECTIVE_TYPES.includes(type)) rule.handler = directiveHandler(handler, type)
   else rule.handler = { type }
   return rule
 }
@@ -78,8 +90,8 @@ export const COMMENT_CONDITIONS = ['when.author_agent', 'when.body_contains', 'w
 
 // Scope only applies to child_added; other events drop it, and child_added
 // drops the comment conditions.
-// Moving to a hook event switches the handler to a tool and drops routing
-// options; leaving it switches a tool handler back to auto and drops judge.
+// Moving to a hook event switches to its default handler and drops routing
+// options; leaving it switches back to auto and drops judge.
 export function setEvent(rule, event) {
   const wasHook = HOOK_EVENTS.includes(rule.on)
   rule.on = event
@@ -87,7 +99,7 @@ export function setEvent(rule, event) {
   dropped.forEach(path => setPath(rule, path, undefined))
   if (HOOK_EVENTS.includes(event)) {
     ROUTING_OPTIONS.forEach(key => setPath(rule, key, undefined))
-    setHandlerType(rule, 'tool')
+    setHandlerType(rule, HOOK_DEFAULT_HANDLERS[event])
   } else if (wasHook) {
     setPath(rule, 'when.judge', undefined)
     rule.handler = autoAgent()
@@ -118,6 +130,8 @@ const VALUE_READERS = {
   'when.judge': jsonObject,
   'handler.name': value => value.trim(),
   'handler.arguments': value => jsonObject(value) || {},
+  'handler.reason': blankToUndefined,
+  'handler.content': value => value,
   topic_name: value => blankToUndefined(value) && value.trim(),
   'run.max': integerOrUndefined,
   'run.cooldown': integerOrUndefined

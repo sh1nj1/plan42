@@ -12,6 +12,7 @@ module Collavre
       def screen_channel_turn!
         generation = Orchestration::ExecutionFence.generation(@task)
         @creative = find_creative
+        run_pre_dispatch_hooks!
         content = ClaudeChannelAdapter.trigger_content(@context, @agent)
         2.times do
           screening_guard.call([ { source: "trigger", text: content } ])

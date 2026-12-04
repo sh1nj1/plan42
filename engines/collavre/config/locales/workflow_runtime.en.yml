@@ -3,6 +3,8 @@ en:
     workflow:
       hooks:
         approval_required: "Skipped %{tool}: it requires human approval, so a rule cannot run it unattended."
+        pre_dispatch_blocked: "This message was not delivered to %{agent}: a workflow rule blocked it."
+        pre_dispatch_blocked_reason: "This message was not delivered to %{agent}: a workflow rule blocked it. Reason: %{reason}"
         unauthorized: "Skipped: no admin of this creative has approved the rule as it is now. An admin of both the rule and this creative must save it again."
       runtime:
         title: "Action needed"

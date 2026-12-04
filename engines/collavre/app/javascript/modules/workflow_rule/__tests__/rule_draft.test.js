@@ -149,7 +149,7 @@ test('moving to a hook event drops routing options and switches to a tool; leavi
   expect(rule).toEqual({
     on: 'post_response', handler: { type: 'tool', name: '', arguments: {} }, when: { body_contains: ['x'] }
   })
-  expect(HOOK_EVENTS).toEqual(['post_response'])
+  expect(HOOK_EVENTS).toEqual(['post_response', 'pre_dispatch'])
 
   rule.when.judge = { questions: {} }
   setEvent(rule, 'comment_created')
@@ -177,4 +177,31 @@ test('applyField reads hook fields and rejects JSON that is not an object', () =
   expect(rule).toEqual({ on: 'post_response', handler: { type: 'tool', name: 'pr_monitor', arguments: {} } })
   expect(() => applyField(rule, 'handler.arguments', '{bad')).toThrow(SyntaxError)
   expect(() => applyField(rule, 'when.judge', '[1]')).toThrow(SyntaxError)
+})
+
+test('pre_dispatch starts with a block directive and leaving it restores Auto', () => {
+  const rule = { on: 'comment_created', handler: { type: 'agent', agent_ids: [1] }, run: { mode: 'once' } }
+  setEvent(rule, 'pre_dispatch')
+  expect(rule).toEqual({ on: 'pre_dispatch', handler: { type: 'block' } })
+
+  setEvent(rule, 'comment_created')
+  expect(rule.handler).toEqual({ type: 'agent', agent_ids: [] })
+})
+
+test('directive handlers keep their reason and only context keeps content', () => {
+  const rule = { handler: { type: 'block', reason: 'No', content: 'stale', name: 'x' } }
+  expect(setHandlerType(rule, 'context').handler).toEqual({ type: 'context', reason: 'No', content: 'stale' })
+  expect(setHandlerType(rule, 'ask').handler).toEqual({ type: 'ask', reason: 'No' })
+  expect(setHandlerType({ handler: { reason: 3 } }, 'context').handler).toEqual({ type: 'context', content: '' })
+  expect(setHandlerType({}, 'block').handler).toEqual({ type: 'block' })
+})
+
+test('applyField reads directive fields', () => {
+  const rule = { on: 'pre_dispatch', handler: { type: 'context', content: '' } }
+  applyField(rule, 'handler.content', 'Use {{ topic.id }}')
+  applyField(rule, 'handler.reason', 'house style')
+  expect(rule.handler).toEqual({ type: 'context', content: 'Use {{ topic.id }}', reason: 'house style' })
+
+  applyField(rule, 'handler.reason', ' ')
+  expect(rule.handler).toEqual({ type: 'context', content: 'Use {{ topic.id }}' })
 })

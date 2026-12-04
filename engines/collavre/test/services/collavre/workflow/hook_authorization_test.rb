@@ -65,6 +65,19 @@ module Collavre
         assert_equal users(:one), authorization.author
       end
 
+      test "rule settings accept and stamp a pre_dispatch rule" do
+        payload = { on: "pre_dispatch", handler: { type: "context", content: "Mind {{ creative.description }}" } }
+        errors = RuleSettings.new(@rule, users(:one)).assign(payload)
+        @rule.save!
+
+        assert_empty errors
+        assert_equal users(:one), authorization.author
+        assert HookAuthorization.current?(Rule.from(@rule), @target)
+        assert_not HookAuthorization.current?(Rule.from(@rule).with(directive: { "content" => "other" }), @target)
+        assert_equal [ Rule.error(:pre_dispatch_handler_mismatch) ],
+                     RuleSettings.new(@rule, users(:one)).assign(payload.merge(handler: { type: "tool", name: "pr_monitor" }))
+      end
+
       test "a metadata edit cannot set or drop the stamp" do
         assert_includes Creative.reserved_metadata_keys, HookAuthorization::KEY
       end

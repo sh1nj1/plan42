@@ -75,7 +75,7 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     assert_equal true, body.fetch("can_manage")
     assert_equal Collavre::SystemEvents::Vocabulary.names, body.fetch("events").map { |event| event.fetch("name") }
     assert_equal [ "child_added" ], body.fetch("events").find { |event| event["name"] == "child_added" }.fetch("sources")
-    assert_equal [ "post_response" ], body.fetch("events").select { |event| event["hook"] }.map { |event| event["name"] }
+    assert_equal %w[post_response pre_dispatch], body.fetch("events").select { |event| event["hook"] }.map { |event| event["name"] }
     assert_includes body.fetch("agents"), { "id" => visible.id, "name" => visible.name }
     assert_not_includes response.body, "Private agent secret"
   end

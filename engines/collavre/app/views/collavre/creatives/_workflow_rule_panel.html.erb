@@ -29,6 +29,12 @@
     <label class="workflow-rule-row" data-role="tool-row"><span><%= t("#{panel}.tool_arguments") %></span>
       <textarea data-field="handler.arguments" rows="3" spellcheck="false"></textarea>
     </label>
+    <label class="workflow-rule-row" data-role="context-row"><span><%= t("#{panel}.directive_content") %></span>
+      <textarea data-field="handler.content" rows="4" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["content"] %>" spellcheck="false"></textarea>
+    </label>
+    <label class="workflow-rule-row" data-role="directive-row"><span><%= t("#{panel}.directive_reason") %></span>
+      <input type="text" data-field="handler.reason" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["reason"] %>" spellcheck="false">
+    </label>
     <details class="workflow-rule-advanced">
       <summary><%= t("#{panel}.advanced") %></summary>
       <label class="workflow-rule-row"><span><%= t("#{panel}.handler") %></span>
