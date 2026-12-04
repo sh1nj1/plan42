@@ -555,8 +555,6 @@ module Collavre
           .first(WORKSPACE_TREE_EXPANSION_LIMIT)
       end
 
-      helper_method :any_filter_active?
-
       def any_filter_active?
         Creatives::FilterState.new(params, include_archived: true).active?
       end
