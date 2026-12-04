@@ -21,10 +21,17 @@ module Collavre
       end
 
       # A rule applies wherever its document is used as context, so saving
-      # needs admin on the rule and on the document that holds it.
-      def manageable?
-        ids = [ @rule.id, @rule.parent_id ].compact
-        Creatives::PermissionFilter.new(user: @user).readable_ids(ids, min_permission: :admin).size == 2
+      # needs admin on the rule and on the document that holds it. A rule
+      # created in the current transaction has no permission cache entry yet;
+      # it inherits its grants from the parent, so only the parent is checked
+      # (as Creatives::TypeTransition does for a new record). all_readable?
+      # judges from current shares on approval replay, so a stale cached admin
+      # grant cannot outlive its revocation.
+      def manageable?(created: false)
+        ids = created ? [ @rule.parent_id ] : [ @rule.id, @rule.parent_id ]
+        return false if ids.any?(&:nil?)
+
+        Creatives::PermissionFilter.new(user: @user).all_readable?(ids, min_permission: :admin)
       end
 
       # Assigns the payload and validates it. Returns the errors that block a

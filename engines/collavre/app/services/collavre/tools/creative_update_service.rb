@@ -39,7 +39,7 @@ module Tools
       base = creative.effective_origin
       destination = Creative.find_by(id: parent_id) if parent_id.present? && parent_id != 0
 
-      targets = review_targets(creative, base, destination, progress, parent_id)
+      targets = review_targets(creative, base, destination, progress.present? || rule_conversion?(creative_type), parent_id)
       return type_review_error(id) if type_change_under_review?(creative_type, rule, targets)
 
       Creatives::AiWritePolicy.capture(
@@ -67,9 +67,15 @@ module Tools
       parent.with_lock(&block)
     end
 
-    def review_targets(creative, base, destination, progress, parent_id)
+    # A workflow rule is excluded from progress, so converting a leaf
+    # recalculates its ancestors just like a progress update does.
+    def rule_conversion?(creative_type)
+      creative_type == RULE_TYPE
+    end
+
+    def review_targets(creative, base, destination, affects_progress, parent_id)
       targets = [ creative, base, destination ]
-      targets.concat(Creatives::ProgressPropagationTargets.new(base).call) if progress.present?
+      targets.concat(Creatives::ProgressPropagationTargets.new(base).call) if affects_progress
       targets.concat(move_progress_targets(creative, destination)) if parent_id.present? && parent_id != 0
       targets
     end

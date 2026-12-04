@@ -46,9 +46,10 @@ module Collavre
 
       # Saves rule settings on a Creative already saved as a workflow rule.
       # Returns an error hash, or nil on success.
-      def save_rule(creative, rule)
+      # `created` marks a rule saved earlier in the same transaction.
+      def save_rule(creative, rule, created: false)
         settings = Workflow::RuleSettings.new(creative, Current.user)
-        error = rule_placement_error(creative, settings)
+        error = rule_placement_error(creative, settings, created)
         return error if error
 
         errors = settings.assign(rule)
@@ -58,14 +59,14 @@ module Collavre
         nil
       end
 
-      def rule_placement_error(creative, settings)
+      def rule_placement_error(creative, settings, created)
         unless creative.workflow_rule?
           return { error: "rule requires a workflow_rule Creative; pass creative_type: \"#{RULE_TYPE}\"", id: creative.id }
         end
         unless settings.editable?
           return { error: "This rule cannot be edited: it must be active and sit directly under an ordinary document", id: creative.id }
         end
-        { error: "No admin permission on the rule and its parent Creative", id: creative.id } unless settings.manageable?
+        { error: "No admin permission on the rule and its parent Creative", id: creative.id } unless settings.manageable?(created: created)
       end
 
       def type_result(creative)

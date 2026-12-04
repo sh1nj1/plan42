@@ -220,6 +220,47 @@ module Collavre
         assert_equal "human", rule.reload.data.dig("workflow_rule", "handler", "type")
       end
 
+      test "a shared admin can create a rule under another user's document" do
+        admin = share(@container, users(:two), :admin)
+
+        result = Current.set(user: admin) { create(creative_type: "workflow_rule", rule: @payload) }
+
+        assert result[:success], result.inspect
+        rule = Creative.find(result[:id])
+        assert_equal @user, rule.user
+        assert_equal @payload, rule.data["workflow_rule"]
+      end
+
+      test "approval replay judges rule admin from current shares, not a stale cache" do
+        rule = create_workflow_rule(parent: @container)
+        downgraded = share(@container, users(:two), :admin)
+        # Revoked to write, but the permission cache still holds admin.
+        CreativeShare.find_by!(creative: @container, user: downgraded)
+                     .update_columns(permission: CreativeShare.permissions[:write])
+        assert Workflow::RuleSettings.new(rule, downgraded).manageable?, "The stale cache still grants admin"
+
+        result = Current.set(user: downgraded, authoritative_permissions: true) do
+          CreativeUpdateService.new.call(id: rule.id, rule: @payload)
+        end
+
+        assert_equal "No admin permission on the rule and its parent Creative", result[:error]
+        assert_equal "human", rule.reload.data.dig("workflow_rule", "handler", "type")
+      end
+
+      test "agents cannot convert a leaf into a rule when an ancestor's progress is under review" do
+        @container.update!(data: @container.data.merge("ai_write_policy" => "review"))
+        leaf = create_workflow_creative(description: "Leaf", parent: @container)
+        leaf.update!(data: (leaf.data || {}).merge("ai_write_policy" => "auto"))
+        task, agent = agent_turn(@container)
+
+        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+          CreativeUpdateService.new.call(id: leaf.id, creative_type: "workflow_rule")
+        end
+
+        assert_match(/ai_write_policy=review/, result[:error])
+        assert_not leaf.reload.workflow_rule?
+      end
+
       test "the rule editor endpoint still validates through the shared settings" do
         rule = create_workflow_rule(parent: @container)
         settings = Workflow::RuleSettings.new(rule, @user)

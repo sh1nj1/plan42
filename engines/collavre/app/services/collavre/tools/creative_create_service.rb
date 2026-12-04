@@ -111,7 +111,7 @@ module Tools
           error = { error: "Failed to create Creative", details: creative.errors.full_messages }
           raise ActiveRecord::Rollback
         end
-        error = save_rule(creative, rule) unless rule.nil?
+        error = save_rule(creative, rule, created: true) unless rule.nil?
         raise ActiveRecord::Rollback if error
       end
       error
