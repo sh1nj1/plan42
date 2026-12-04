@@ -307,7 +307,8 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
       patch rule_path(@rule), params: { workflow_rule: @payload }, as: :json
     end
     assert_response :success
-    assert_equal latest.merge("workflow_rule" => @payload), @rule.reload.data
+    assert_equal latest.merge("workflow_rule" => @payload), @rule.reload.data.except(Collavre::Workflow::HookAuthorization::KEY)
+    assert Collavre::Workflow::HookAuthorization.new(@rule).author, "the save stamps the rule"
   end
 
   test "updating workflow metadata does not leave an empty history change set" do

@@ -42,6 +42,7 @@ en:
           missing_tool: "Enter the name of the tool to run (lowercase letters, digits and underscores)."
           hook_handler_mismatch: "\"After an agent replies\" rules run a tool, and only those rules can run a tool."
           hook_routing_options: "A rule that runs after an agent replies cannot set emits, an execution topic or repeats."
+          hook_emit: "%{event} runs after an agent replies and cannot be emitted by a rule."
           judge_requires_hook: "A judge condition is only available on \"After an agent replies\" rules."
   admin:
     orchestration:

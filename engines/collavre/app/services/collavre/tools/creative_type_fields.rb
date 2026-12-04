@@ -21,7 +21,8 @@ module Collavre
         "handler (required): {type: 'agent'|'human'|'none', agent_ids: [user ids]}; agent with no agent_ids lets " \
         "normal routing pick the responder. post_response takes only {type: 'tool', name: 'tool_name', " \
         "arguments: {param: 'Liquid template'}}; the tool runs as the replying agent, once per body_pattern " \
-        "match ({{ match }}); topic_name, topic_seed, run and emits do not apply. " \
+        "match ({{ match }}); it runs only while the saver is admin of both the rule and the replying " \
+        "Creative, and any edit needs that admin to save it again; topic_name, topic_seed, run and emits do not apply. " \
         "when (optional conditions): {source: [event sources], author_agent: true|false, body_contains: [strings], " \
         "body_pattern: 'regular expression', liquid: 'Liquid condition', scope: 'direct'|'subtree', " \
         "judge (post_response only): {questions: {name: {type: 'choice', instructions:, options: {A:, B:}}}, " \

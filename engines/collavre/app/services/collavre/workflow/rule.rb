@@ -226,7 +226,10 @@ module Collavre
           return add_fatal(:invalid_structure) unless source.is_a?(String)
 
           @emits = immutable_copy(source)
-          add_error(:unknown_emit, event: source) unless SystemEvents::Vocabulary.known?(source)
+          return add_error(:unknown_emit, event: source) unless SystemEvents::Vocabulary.known?(source)
+
+          # A hook event is never dispatched, so a rule cannot emit one.
+          add_fatal(:hook_emit, event: source) if SystemEvents::Vocabulary.hook?(source)
         end
 
         def build_rule

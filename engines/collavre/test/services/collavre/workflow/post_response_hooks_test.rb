@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "webmock/minitest"
 require_relative "../../../support/workflow_creative_helper"
 
 module Collavre
@@ -31,6 +32,8 @@ module Collavre
       end
 
       setup do
+        # Replies with links queue a link preview; it must not reach the network.
+        stub_request(:get, %r{\Ahttps://github\.com/}).to_return(status: 404)
         @agent = users(:ai_bot)
         @container = create_rule_container
         @rule = create_workflow_rule(parent: @container, event: "post_response",
@@ -78,6 +81,7 @@ module Collavre
       test "every matching hook rule runs, unmatched and routed rules do not" do
         once = create_workflow_rule(parent: @container, event: "post_response", sequence: 5,
           handler: { "type" => "tool", "name" => "pr_monitor", "arguments" => { "pr_url" => "fixed", "topic_id" => 1 } })
+        vouch(once)
         unmatched = create_workflow_rule(parent: @container, event: "post_response", sequence: 6,
           handler: { "type" => "tool", "name" => "pr_monitor" })
         set_conditions(unmatched, "body_contains" => [ "never present" ])
@@ -113,7 +117,7 @@ module Collavre
       end
 
       test "an argument that cannot be cast to the parameter type is an error" do
-        @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "handler" => { "arguments" => { "topic_id" => "{{ match }}" } } }))
+        save_rule(@rule, @rule.data["workflow_rule"].deep_merge("handler" => { "arguments" => { "topic_id" => "{{ match }}" } }))
 
         results = run_hooks(FakeMetaTool.new)
 
@@ -122,16 +126,16 @@ module Collavre
 
       test "a tool that needs human approval is skipped" do
         tool = FakeMetaTool.new
-        results = ToolApprovalPolicy.stub(:required?, true) { run_hooks(tool) }
+        results = ToolApprovalPolicy.stub(:required_for_call?, true) { run_hooks(tool) }
 
-        assert_equal [ "skip" ], results[@rule.id].map(&:decision)
+        assert_equal %w[skip skip], results[@rule.id].map(&:decision)
         assert_equal I18n.t("collavre.workflow.hooks.approval_required", tool: "pr_monitor"), results[@rule.id].first.reason
         assert_empty tool.calls
       end
 
       test "a rule without body_pattern runs once and recording failures do not raise" do
         set_conditions(@rule, "author_agent" => true)
-        @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "handler" => { "arguments" => { "pr_url" => "[{{ match }}]" } } }))
+        save_rule(@rule, @rule.data["workflow_rule"].deep_merge("handler" => { "arguments" => { "pr_url" => "[{{ match }}]" } }))
         tool = FakeMetaTool.new
 
         results = @task.task_actions.stub(:create!, ->(*) { raise "db down" }) { run_hooks(tool) }
@@ -147,6 +151,67 @@ module Collavre
 
         assert_equal 2, results[@rule.id].size
         assert_equal 0, TaskAction.where(action_type: PostResponseHooks::ACTION_TYPE).count
+        assert_equal "done", HookRun.find_by!(rule_id: @rule.id, comment_id: @comment.id).status
+        assert_equal({}, ::Tools::MetaToolService.stub(:new, ->(*) { tool }) { PostResponseHooks.new(@comment).call })
+      end
+
+      test "a meta_tool hook is skipped when the tool it runs needs human approval" do
+        save_rule(@rule, @rule.data["workflow_rule"].merge("handler" => { "type" => "tool", "name" => "meta_tool",
+          "arguments" => { "action" => "run", "tool_name" => "pr_monitor" } }))
+        tool = FakeMetaTool.new
+        gated = ->(name, agent:) { name == "pr_monitor" && agent == @agent }
+
+        results = ToolApprovalPolicy.stub(:required?, gated) { run_hooks(tool) }
+
+        assert_equal [ "skip" ], results[@rule.id].map(&:decision).uniq
+        assert_empty tool.calls
+      end
+
+      test "a rule nobody vouched for does not run" do
+        @rule.update!(data: @rule.data.except(HookAuthorization::KEY))
+        tool = FakeMetaTool.new
+
+        results = run_hooks(tool)
+
+        assert_equal [ "skip" ], results[@rule.id].map(&:decision)
+        assert_equal I18n.t("collavre.workflow.hooks.unauthorized"), results[@rule.id].first.reason
+        assert_empty tool.calls
+        assert_equal "done", HookRun.find_by!(rule_id: @rule.id, comment_id: @comment.id).status
+      end
+
+      test "an edit that bypasses rule settings voids the stamp" do
+        @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "handler" => { "name" => "creative_update_service" } }))
+        tool = FakeMetaTool.new
+
+        assert_equal [ "skip" ], run_hooks(tool)[@rule.id].map(&:decision)
+        assert_empty tool.calls
+      end
+
+      test "a shared context admin without admin on the replying creative cannot drive its agent" do
+        outsider = users(:two)
+        CreativeShare.create!(creative: @container, user: outsider, permission: :admin, shared_by: users(:one))
+        vouch(@rule, user: outsider)
+        tool = FakeMetaTool.new
+
+        assert_equal [ "skip" ], run_hooks(tool)[@rule.id].map(&:decision)
+        assert_empty tool.calls
+      end
+
+      test "a rule changed after the resolver loaded it does not run" do
+        stale = Rule.from(@rule)
+        @rule.update!(data: HookAuthorization.stamp(@rule.data.merge("workflow_rule" => @rule.data["workflow_rule"].merge("when" => {})), users(:one)))
+        hooks = PostResponseHooks.new(@comment, task: @task)
+
+        assert_not hooks.send(:authorized?, stale)
+        assert hooks.send(:authorized?, Rule.from(@rule.reload))
+      end
+
+      test "a claimed pair never runs again, even when its first run never finished" do
+        HookRun.create!(rule_id: @rule.id, comment_id: @comment.id)
+        tool = FakeMetaTool.new
+
+        assert_equal({}, run_hooks(tool))
+        assert_empty tool.calls
       end
 
       test "the hook context describes the reply" do
@@ -209,7 +274,16 @@ module Collavre
       end
 
       def set_conditions(rule, conditions)
-        rule.update!(data: rule.data.merge("workflow_rule" => rule.data["workflow_rule"].merge("when" => conditions)))
+        save_rule(rule, rule.data["workflow_rule"].merge("when" => conditions))
+      end
+
+      # Saves the payload as an admin would through RuleSettings.
+      def save_rule(rule, payload, user: users(:one))
+        rule.update!(data: HookAuthorization.stamp(rule.data.merge("workflow_rule" => payload), user))
+      end
+
+      def vouch(rule, user: users(:one))
+        save_rule(rule, rule.data["workflow_rule"], user: user)
       end
     end
   end

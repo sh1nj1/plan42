@@ -12,6 +12,8 @@ module Collavre
     # `match` empty. Arguments are Liquid templates over the event context,
     # cast to the tool's declared parameter types.
     class ToolHook
+      ToolCall = Data.define(:name, :arguments)
+
       def initialize(rule, context, agent:, task: nil)
         @rule = rule
         @context = context
@@ -21,8 +23,6 @@ module Collavre
 
       def call
         name = @rule.tool.fetch("name")
-        return [ HookResult.skip(I18n.t("collavre.workflow.hooks.approval_required", tool: name)) ] if approval_required?(name)
-
         matches.map { |match| invoke(name, match) }
       end
 
@@ -33,13 +33,17 @@ module Collavre
         pattern ? Conditions.pattern_matches(pattern, @context) : [ nil ]
       end
 
-      # A tool that waits for a human cannot run unattended from a hook.
-      def approval_required?(name)
-        ToolApprovalPolicy.required?(name, agent: @agent)
+      # A call that would wait for a human cannot run unattended from a hook.
+      # The rendered call is checked whole, so a meta_tool wrapper is judged
+      # by the tool it runs too.
+      def approval_required?(name, arguments)
+        ToolApprovalPolicy.required_for_call?(ToolCall.new(name: name, arguments: arguments), agent: @agent)
       end
 
       def invoke(name, match)
         arguments = render_arguments(name, match)
+        return HookResult.skip(I18n.t("collavre.workflow.hooks.approval_required", tool: name)) if approval_required?(name, arguments)
+
         response = execute(name, arguments)
         return HookResult.error(response[:error].to_s) if response[:error]
 

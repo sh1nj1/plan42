@@ -55,6 +55,14 @@ module Collavre
         end
       end
 
+      test "a routed rule cannot emit a hook event" do
+        rule, errors = Rule.parse(creative_with("on" => "comment_created", "handler" => { "type" => "human" },
+          "emits" => "post_response"))
+
+        assert_nil rule
+        assert_equal [ Rule.error(:hook_emit, event: "post_response") ], errors
+      end
+
       test "a judge condition needs a hook event" do
         rule, errors = Rule.parse(creative_with("on" => "comment_created", "handler" => { "type" => "human" },
           "when" => { "judge" => JUDGE }))

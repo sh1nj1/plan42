@@ -6,9 +6,13 @@ module Collavre
     #
     # Rules resolve from the reply's creative contexts like any workflow rule,
     # but a hook does not route: every matching rule runs, in priority order,
-    # and none of them changes who answers. Each run is recorded on the reply's
-    # task as a `workflow_hook` action with its HookResult, and a recorded
-    # (rule, comment) pair is never run again, so a retried job is harmless.
+    # and none of them changes who answers.
+    #
+    # Each (rule, reply) pair is claimed (HookRun) before its tool runs, so a
+    # concurrent or retried job never repeats a side effect. At run time the
+    # rule is re-read and must still carry a valid HookAuthorization for the
+    # creative the agent replied in. Outcomes are kept on the HookRun and, when
+    # the reply has a task, as a `workflow_hook` action on it.
     class PostResponseHooks
       EVENT = "post_response"
       SOURCE = "agent_reply"
@@ -36,11 +40,12 @@ module Collavre
 
         conditions = Conditions.new({}, context)
         resolver.rules.each_with_object({}) do |rule, results|
-          next unless rule.event_name == EVENT && !already_ran?(rule)
+          next unless rule.event_name == EVENT
           next unless conditions.match?(rule.conditions, rule_id: rule.creative_id,
             anchor_id: resolver.anchor_for(rule.creative_id))
 
-          results[rule.creative_id] = run(rule)
+          run = HookRun.claim(rule_id: rule.creative_id, comment_id: @comment.id)
+          results[rule.creative_id] = execute(rule, run) if run
         end
       end
 
@@ -59,33 +64,41 @@ module Collavre
 
       private
 
-      def run(rule)
-        results = ToolHook.new(rule, context, agent: @comment.user, task: @task).call
-        record(rule, results)
+      def execute(rule, run)
+        results = authorized?(rule) ? ToolHook.new(rule, context, agent: @comment.user, task: @task).call : [ unauthorized ]
+        finish(run, rule, results)
         results
       end
 
-      def already_ran?(rule)
-        return false unless @task
-
-        # A task records one action per hook rule, so its hook actions are few.
-        @task.task_actions.where(action_type: ACTION_TYPE).any? do |action|
-          action.payload.to_h.values_at("rule_id", "comment_id") == [ rule.creative_id, @comment.id ]
-        end
+      # Re-read the rule now: an edit, a voided stamp or a revoked admin since
+      # the resolver loaded it stops the hook.
+      def authorized?(rule)
+        creative = Creative.find_by(id: rule.creative_id)
+        target = @comment.creative&.effective_origin(Set.new)
+        Rule.from(creative) == rule && HookAuthorization.new(creative).permits?(target)
       end
 
-      def record(rule, results)
+      def unauthorized
+        HookResult.skip(I18n.t("collavre.workflow.hooks.unauthorized"))
+      end
+
+      def finish(run, rule, results)
+        failed = results.any? { |result| result.decision == "error" }
+        run.update!(status: failed ? "failed" : "done", result: { results: results.map(&:to_h) })
+        record(rule, results, failed)
+      rescue StandardError => e
+        Rails.logger.error("[Workflow::PostResponseHooks] finish failed rule_id=#{rule.creative_id} error=#{e.class.name}")
+      end
+
+      def record(rule, results, failed)
         return unless @task
 
-        failed = results.any? { |result| result.decision == "error" }
         @task.task_actions.create!(
           action_type: ACTION_TYPE,
           payload: { rule_id: rule.creative_id, comment_id: @comment.id, event: EVENT, tool: rule.tool&.fetch("name") },
           result: { results: results.map(&:to_h) },
           status: failed ? "failed" : "done"
         )
-      rescue StandardError => e
-        Rails.logger.error("[Workflow::PostResponseHooks] record failed rule_id=#{rule.creative_id} error=#{e.class.name}")
       end
     end
   end

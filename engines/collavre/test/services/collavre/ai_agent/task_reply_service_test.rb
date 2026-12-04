@@ -45,7 +45,7 @@ module Collavre
 
         result = Workflow::PostResponseHooks.stub(:enqueue, ->(comment, task:) { hooked << [ comment, task ] }) do
           TaskReplyService.new(
-            topic: topic, current_user: user, text: "https://github.com/acme/app/pull/1", requested_task_id: task.id,
+            topic: topic, current_user: user, text: "Opened the PR", requested_task_id: task.id,
             agent_resolver: ->(*) { user }, task_claimer: ->(*) { task }, claim_service: claim_service
           ).call
         end
