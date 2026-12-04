@@ -112,16 +112,34 @@ module CollavreGithub
         assert_equal 1, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
-      test "denies attachment when current user lacks write permission on the topic's creative" do
-        outsider = users(:two)
-        Collavre::Current.user = outsider
+      test "allows a user with feedback permission to attach a PR monitor" do
+        commenter = users(:two)
+        @creative.creative_shares.create!(user: commenter, permission: :feedback)
+        Collavre::Current.user = commenter
 
-        assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
+        assert_not @creative.has_permission?(commenter, :write)
+        assert_difference -> { @creative.comments.where(topic_id: @topic.id).count }, 1 do
+          result = PrMonitorService.new.call(
+            topic_id: @topic.id,
+            pr_url: "https://github.com/owner/repo/pull/77"
+          )
+          assert result[:ok]
+        end
+        assert GithubPrChannel.find_by!(topic_id: @topic.id).active?
+      end
+
+      test "denies attachment with read-only permission" do
+        reader = users(:two)
+        @creative.creative_shares.create!(user: reader, permission: :read)
+        Collavre::Current.user = reader
+
+        error = assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
           PrMonitorService.new.call(
             topic_id: @topic.id,
             pr_url: "https://github.com/owner/repo/pull/77"
           )
         end
+        assert_equal "No feedback permission on topic #{@topic.id}", error.message
         assert_equal 0, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
