@@ -19,7 +19,7 @@ module Collavre
 
     def update_workflow_rule
       return unless workflow_access?(@creative, :admin)
-      return workflow_error(:not_direct_rule) unless editable_workflow_rule?
+      return workflow_error(:not_direct_rule) unless Workflow::RuleSettings.new(@creative, Current.user).editable?
       return unless workflow_access?(@creative.parent, :admin)
 
       save_workflow_rule(@creative)
@@ -44,18 +44,11 @@ module Collavre
       false
     end
 
-    def editable_workflow_rule?
-      parent = @creative.parent
-      @creative.workflow_rule? && @creative.archived_at.nil? &&
-        parent.present? && parent.archived_at.nil? && !parent.inbox? && !parent.workflow_rule?
-    end
-
     def save_workflow_rule(rule)
       payload = params[:workflow_rule]
       payload = payload.to_unsafe_h if payload.is_a?(ActionController::Parameters)
-      rule.data = (rule.data || {}).merge("workflow_rule" => payload)
-      parsed, errors = Workflow::Rule.parse(rule, validate_liquid: true)
-      return render json: { errors: errors }, status: :unprocessable_entity unless parsed
+      errors = Workflow::RuleSettings.new(rule, Current.user).assign(payload)
+      return render json: { errors: errors }, status: :unprocessable_entity if errors.any?
 
       if rule.save
         render json: Workflow::Editor.new(rule, Current.user).rule_json, status: :ok

@@ -1,6 +1,14 @@
 ko:
   collavre:
     tools:
+      creative_type_fields:
+        errors:
+          type_under_review: ai_write_policy=review가 적용되는 곳에서는 creative_type과 rule을 바꿀 수 없습니다. 사람 관리자에게 UI에서 변경해 달라고 요청하세요.
+          invalid_rule: 규칙이 올바르지 않습니다
+          rule_save_failed: 규칙을 저장하지 못했습니다
+          rule_type_required: 'rule은 workflow_rule 크리에이티브에만 쓸 수 있습니다. creative_type: "%{type}"을 함께 전달하세요'
+          rule_not_editable: '이 규칙은 편집할 수 없습니다. 활성 상태이고 일반 문서 바로 아래에 있어야 합니다.'
+          rule_admin_required: 규칙과 상위 크리에이티브에 대한 admin 권한이 없습니다
       creative_links:
         link_reference: "연결된 크리에이티브 [%{id}]"
         errors:
