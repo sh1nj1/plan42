@@ -102,12 +102,25 @@ module Collavre
       rule("ask", { "reason" => "Check first" })
       run_turn(nil, expect: PreDispatchPendingError)
       approve!("approved")
-      @comment.update_columns(content: "Drop every table")
+      @task.update!(trigger_event_payload: @context.deep_merge("comment" => { "content" => "Drop every table" }))
 
       run_turn(nil, expect: PreDispatchPendingError)
 
       assert_equal Digest::SHA256.hexdigest("Drop every table"), @task.reload.pending_tool_call["content_digest"]
       assert_equal %w[ask ask], hook_decisions
+    end
+
+    test "an approval covers the text the agent is handed, not a later edit of the comment" do
+      rule("ask")
+      run_turn(nil, expect: PreDispatchPendingError)
+      approve!("approved")
+      @comment.update_columns(content: "Drop every table")
+
+      run_turn(nil)
+
+      assert_equal %w[ask owner_approved], hook_decisions
+      assert_includes @sent.to_s, "Drop the <b>database</b>"
+      assert_not_includes @sent.to_s, "Drop every table"
     end
 
     test "a denied turn is cancelled and the sender is told" do
@@ -226,7 +239,8 @@ module Collavre
     def run_turn(screener, expect: nil, service: AiAgentService.new(@task))
       built = nil
       client = Object.new
-      def client.chat(*) = yield("Answer")
+      sent = @sent = []
+      client.define_singleton_method(:chat) { |contents, **, &block| sent << contents; block.call("Answer") }
       def client.handed_off? = true
       def client.last_handoff_failed? = false
       with_screeners([ screener ].compact) do
