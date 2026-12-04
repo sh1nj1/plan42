@@ -115,6 +115,12 @@ module Collavre
         assert_equal @task.id, context.dig("task", "id")
         assert_equal "agent_turn", SystemEvents::Envelope.in(context).source
 
+        dispatched = trigger
+        Comment.where(id: @comment.id).update_all(content: "Edited after dispatch")
+        edited = PreDispatchHooks.new(task: @task, agent: @agent, context: dispatched, creative: @target)
+        assert_equal "Please deploy to production", edited.trigger_content, "the rules judge the text that is sent"
+        assert_equal Digest::SHA256.hexdigest("Please deploy to production"), edited.content_digest
+
         @comment.destroy!
         fallback = hooks.context
         assert_equal "Please deploy to production", fallback.dig("comment", "content")

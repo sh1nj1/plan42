@@ -9,7 +9,7 @@ module Collavre
     include AsyncApproval
 
     # Pauses decided through an approval-gate comment (approve/deny + reason).
-    APPROVAL_GATE_KINDS = [ "approval_gate", Screening::PENDING_KIND ].freeze
+    APPROVAL_GATE_KINDS = [ "approval_gate", Screening::PENDING_KIND, AiAgent::PreDispatchApproval::PENDING_KIND ].freeze
 
     def self.approval_gate_kind?(pending)
       APPROVAL_GATE_KINDS.include?(pending&.dig("kind"))

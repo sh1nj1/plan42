@@ -49,6 +49,11 @@ module Collavre
         }.compact
       end
 
+      # The trigger comment as the rules judged it. An approval of an ask is
+      # bound to its digest (AiAgent::PreDispatchApproval).
+      def trigger_content = context.dig("comment", "content").to_s
+      def content_digest = Digest::SHA256.hexdigest(trigger_content)
+
       private
 
       def evaluate(resolver)
@@ -89,20 +94,25 @@ module Collavre
                         .strip.truncate(Rule::DIRECTIVE_LIMITS.fetch(key)).presence
       end
 
-      # The trigger comment as it is now, like a dispatched comment payload.
+      # The trigger comment as it is now, like a dispatched comment payload,
+      # but with the text the agent is actually handed: both delivery paths
+      # send the trigger's content, not the comment re-read, so an edit made
+      # after dispatch is never judged (or approved) in place of what is sent.
       def comment_context
-        comment = Comment.find_by(id: @trigger.dig("comment", "id"))
-        return @trigger["comment"]&.deep_stringify_keys unless comment
+        trigger_comment = @trigger["comment"]&.deep_stringify_keys
+        comment = Comment.find_by(id: trigger_comment&.dig("id"))
+        return trigger_comment unless comment
 
         comment.dispatch_payload[:comment].deep_stringify_keys
                .merge("topic_id" => comment.topic_id, "creative_id" => comment.creative_id)
+               .merge(trigger_comment.slice("content"))
       end
 
       def record(rule, result)
         @task.task_actions.create!(
           action_type: ACTION_TYPE,
           payload: { rule_id: rule.creative_id, comment_id: context.dig("comment", "id"), event: EVENT,
-                     decision: result.decision, content_digest: Digest::SHA256.hexdigest(context.dig("comment", "content").to_s) },
+                     decision: result.decision, content_digest: content_digest },
           result: result.to_h.except("additional_context"),
           status: result.decision == "error" ? "failed" : "done"
         )
