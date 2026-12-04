@@ -1,5 +1,5 @@
 // Renders a workflow rule payload into the server-rendered panel controls.
-import { ruleArray } from './rule_draft'
+import { ruleArray, HOOK_EVENTS } from './rule_draft'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const labelFor = (labels, key) => (typeof labels?.[key] === 'string' ? labels[key] : String(key))
@@ -70,24 +70,46 @@ function authorValue(value) {
   return value === false ? 'no' : 'any'
 }
 
+const jsonText = value => (isObject(value) ? JSON.stringify(value, null, 2) : '')
+const stringOr = (value, fallback = '') => (typeof value === 'string' ? value : fallback)
+
+function fillHookFields(field, rule, when) {
+  const handler = isObject(rule.handler) ? rule.handler : {}
+  field('when.body_pattern').value = stringOr(when.body_pattern)
+  field('when.judge').value = jsonText(when.judge)
+  field('handler.name').value = stringOr(handler.name)
+  field('handler.arguments').value = jsonText(handler.arguments)
+}
+
+// Rows that only make sense for some events or handlers.
+function toggleRows(root, rule, handlerType) {
+  const toggle = (role, hidden) => root.querySelectorAll(`[data-role="${role}"]`).forEach(row => { row.hidden = hidden })
+  const hook = HOOK_EVENTS.includes(rule.on)
+  toggle('scope-row', rule.on !== 'child_added')
+  toggle('comment-condition', rule.on === 'child_added')
+  toggle('who-row', handlerType !== 'agent')
+  toggle('tool-row', handlerType !== 'tool')
+  toggle('hook-only', !hook)
+  toggle('routing-option', hook)
+}
+
 function fillFields(root, rule) {
   const field = name => root.querySelector(`[data-field="${name}"]`)
   const when = isObject(rule.when) ? rule.when : {}
   const run = isObject(rule.run) ? rule.run : {}
-  const handlerType = isObject(rule.handler) ? rule.handler.type : undefined
-  field('handler.type').value = handlerType || 'agent'
+  const handlerType = stringOr(isObject(rule.handler) ? rule.handler.type : undefined, 'agent')
+  field('handler.type').value = handlerType
   field('when.scope').value = when.scope || 'subtree'
   field('when.author_agent').value = authorValue(when.author_agent)
   field('when.body_contains').value = ruleArray(when.body_contains).join('\n')
-  field('when.liquid').value = typeof when.liquid === 'string' ? when.liquid : ''
-  field('topic_name').value = typeof rule.topic_name === 'string' ? rule.topic_name : ''
+  field('when.liquid').value = stringOr(when.liquid)
+  field('topic_name').value = stringOr(rule.topic_name)
   field('topic_seed').checked = rule.topic_seed === 'branch_main'
   field('run.until_done').checked = run.mode === 'until_done'
   field('run.max').value = Number.isInteger(run.max) ? run.max : ''
   field('run.cooldown').value = Number.isInteger(run.cooldown) ? run.cooldown : ''
-  root.querySelector('[data-role="scope-row"]').hidden = rule.on !== 'child_added'
-  root.querySelectorAll('[data-role="comment-condition"]').forEach(row => { row.hidden = rule.on === 'child_added' })
-  root.querySelector('[data-role="who-row"]').hidden = (handlerType || 'agent') !== 'agent'
+  fillHookFields(field, rule, when)
+  toggleRows(root, rule, handlerType)
 }
 
 export function renderRule(root, rule, record, labels) {

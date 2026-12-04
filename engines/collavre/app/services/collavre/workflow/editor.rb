@@ -24,7 +24,8 @@ module Collavre
       def as_json(*)
         rule_json.merge(
           events: SystemEvents::Vocabulary.names.map do |name|
-            { name: name, sources: SystemEvents::Vocabulary.fetch(name).sources }
+            definition = SystemEvents::Vocabulary.fetch(name)
+            { name: name, sources: definition.sources, hook: definition.hook }
           end,
           agents: visible_agents.order(:name, :id).map { |agent| { id: agent.id, name: agent.name } }
         )

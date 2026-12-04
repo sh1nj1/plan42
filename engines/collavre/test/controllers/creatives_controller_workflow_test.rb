@@ -54,7 +54,8 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
       assert_equal "/creatives/RULE_ID/workflow_rule", panel.first["data-url-template"]
       assert_equal I18n.t("collavre.workflow.editor.panel.auto"), JSON.parse(panel.first["data-labels"]).fetch("auto")
     end
-    assert_select "[data-workflow-rule-panel] [data-template]", count: 3
+    assert_select "[data-workflow-rule-panel] [data-template]", count: 4
+    assert_select "[data-workflow-rule-panel] [data-template=pr_monitor]", count: 1
     assert_select "[data-workflow-rule-panel] [name]", count: 0
   end
 
@@ -74,6 +75,7 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     assert_equal true, body.fetch("can_manage")
     assert_equal Collavre::SystemEvents::Vocabulary.names, body.fetch("events").map { |event| event.fetch("name") }
     assert_equal [ "child_added" ], body.fetch("events").find { |event| event["name"] == "child_added" }.fetch("sources")
+    assert_equal [ "post_response" ], body.fetch("events").select { |event| event["hook"] }.map { |event| event["name"] }
     assert_includes body.fetch("agents"), { "id" => visible.id, "name" => visible.name }
     assert_not_includes response.body, "Private agent secret"
   end
@@ -305,7 +307,8 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
       patch rule_path(@rule), params: { workflow_rule: @payload }, as: :json
     end
     assert_response :success
-    assert_equal latest.merge("workflow_rule" => @payload), @rule.reload.data
+    assert_equal latest.merge("workflow_rule" => @payload), @rule.reload.data.except(Collavre::Workflow::HookAuthorization::KEY)
+    assert Collavre::Workflow::HookAuthorization.new(@rule).author, "the save stamps the rule"
   end
 
   test "updating workflow metadata does not leave an empty history change set" do

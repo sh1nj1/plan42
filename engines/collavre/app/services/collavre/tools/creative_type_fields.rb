@@ -16,15 +16,23 @@ module Collavre
 
       RULE_PARAM_DESCRIPTION = "Workflow rule settings. Only for a Creative that is (or is being made) a " \
         "workflow_rule; replaces the whole rule. Keys: " \
-        "on (required): event name - 'comment_created', 'child_added' or 'workflow_step_completed'. " \
+        "on (required): event name - 'comment_created', 'child_added', 'workflow_step_completed' or " \
+        "'post_response' (after an agent reply; every matching rule runs, nothing is routed). " \
         "handler (required): {type: 'agent'|'human'|'none', agent_ids: [user ids]}; agent with no agent_ids lets " \
-        "normal routing pick the responder. " \
+        "normal routing pick the responder. post_response takes only {type: 'tool', name: 'tool_name', " \
+        "arguments: {param: 'Liquid template'}}; the tool runs as the replying agent, once per body_pattern " \
+        "match ({{ match }}); it runs only while the saver is admin of both the rule and the replying " \
+        "Creative, and any edit needs that admin to save it again; topic_name, topic_seed, run and emits do not apply. " \
         "when (optional conditions): {source: [event sources], author_agent: true|false, body_contains: [strings], " \
-        "liquid: 'Liquid condition', scope: 'direct'|'subtree'}. " \
+        "body_pattern: 'regular expression', liquid: 'Liquid condition', scope: 'direct'|'subtree', " \
+        "judge (post_response only): {questions: {name: {type: 'choice', instructions:, options: {A:, B:}}}, " \
+        "pass_if: {name: 'A'}}}. " \
         "topic_name (optional): execution topic name. topic_seed (optional): 'branch_main' to branch it from Main. " \
         "run (optional): {mode: 'once'|'until_done', max: 1-1000, cooldown: 0-3600 seconds}. " \
         "emits (optional): event emitted after the rule settles (not with run.mode until_done). " \
-        "Example: {on: 'child_added', handler: {type: 'agent', agent_ids: [12]}, run: {mode: 'until_done', max: 10}}."
+        "Example: {on: 'child_added', handler: {type: 'agent', agent_ids: [12]}, run: {mode: 'until_done', max: 10}}. " \
+        "Example: {on: 'post_response', when: {body_pattern: 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+'}, " \
+        "handler: {type: 'tool', name: 'pr_monitor', arguments: {topic_id: '{{ topic.id }}', pr_url: '{{ match }}'}}}."
 
       private
 

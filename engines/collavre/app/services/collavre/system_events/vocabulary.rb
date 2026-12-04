@@ -6,9 +6,10 @@ module Collavre
     module Vocabulary
       UnknownEvent = Class.new(ArgumentError)
       # A +rule_only+ event reaches agents only through a matching workflow
-      # rule; ordinary routing never answers it.
-      Definition = Data.define(:name, :required_keys, :sources, :rule_only) do
-        def initialize(name:, required_keys:, sources:, rule_only: false) = super
+      # rule; ordinary routing never answers it. A +hook+ event is never
+      # dispatched: every matching rule runs its hook handler instead.
+      Definition = Data.define(:name, :required_keys, :sources, :rule_only, :hook) do
+        def initialize(name:, required_keys:, sources:, rule_only: false, hook: false) = super
       end
 
       EVENTS = {
@@ -24,6 +25,12 @@ module Collavre
         # (+creative+) is where the rule runs.
         "child_added" => Definition.new(
           name: "child_added", required_keys: %w[creative parent], sources: %w[child_added], rule_only: true
+        ),
+        # An agent finished a reply (+comment+). A hook event: it is never
+        # routed to agents; every matching rule runs its hook handler instead
+        # (Workflow::PostResponseHooks).
+        "post_response" => Definition.new(
+          name: "post_response", required_keys: %w[comment creative], sources: %w[agent_reply], rule_only: true, hook: true
         )
       }.freeze
 
@@ -37,6 +44,10 @@ module Collavre
 
       def self.rule_only?(name)
         known?(name) && fetch(name).rule_only
+      end
+
+      def self.hook?(name)
+        known?(name) && fetch(name).hook
       end
 
       def self.fetch(name)

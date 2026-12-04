@@ -15,6 +15,9 @@ en:
             comment:
               title: "When a matching comment is posted"
               description: "For example, a PR link goes to a reviewer"
+            pr_monitor:
+              title: "When an agent posts a PR link"
+              description: "Start monitoring the PR in this topic"
             blank:
               title: "Blank rule"
               description: "Set it up yourself"
@@ -28,6 +31,7 @@ en:
             agent: "Agents"
             human: "A person (Inbox)"
             none: "Nobody (ignore)"
+            tool: "Run a tool"
           scope: "Scope"
           scopes:
             direct: "Only directly under the linked item"
@@ -41,6 +45,11 @@ en:
             "no": "No"
           body_contains: "Body contains any of these phrases (one per line)"
           liquid: "Liquid condition"
+          body_pattern: "Body matches this regular expression ({{ match }} in tool arguments)"
+          judge: "Judge condition (JSON: questions and pass_if)"
+          tool_name: "Tool"
+          tool_arguments: "Tool arguments (JSON; Liquid such as {{ match }} or {{ topic.id }})"
+          invalid_json: "Enter valid JSON."
           topic_name: "Execution topic"
           topic_name_placeholder: "Main"
           topic_seed: "Branch the new topic from Main"
@@ -52,6 +61,7 @@ en:
             comment_created: "Comment created"
             child_added: "Child item added"
             workflow_step_completed: "Another rule finished"
+            post_response: "After an agent replies"
           source_labels:
             comment_callback: "Comment"
             cron: "Schedule"
@@ -60,6 +70,7 @@ en:
             trigger_restart: "Trigger restart"
             workflow: "Workflow"
             child_added: "Child added"
+            agent_reply: "Agent reply"
           loading: "Loading rule settings…"
           load_failed: "Could not load rule settings."
           saving: "Saving rule…"

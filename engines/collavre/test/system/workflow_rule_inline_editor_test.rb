@@ -59,6 +59,20 @@ class WorkflowRuleInlineEditorTest < ApplicationSystemTestCase
     assert_equal "child_added", rule.reload.data.dig("workflow_rule", "on")
   end
 
+  test "a post_response tool rule shows its tool fields and hides routing options" do
+    rule = create_workflow_rule(parent: @document, description: "Watch PRs", event: "post_response",
+                                handler: { "type" => "tool", "name" => "pr_monitor" })
+    open_editor(rule)
+
+    within "[data-workflow-rule-panel]" do
+      assert_field I18n.t("collavre.workflow.editor.panel.tool_name"), with: "pr_monitor"
+      find("summary", text: I18n.t("collavre.workflow.editor.panel.advanced")).click
+      assert_selector "[data-field='when.judge']", visible: true
+      assert_no_selector "[data-field='topic_seed']", visible: true
+      assert_no_selector "[data-field='run.until_done']", visible: true
+    end
+  end
+
   private
 
   def open_editor(creative)

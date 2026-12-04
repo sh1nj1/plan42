@@ -2,9 +2,17 @@
 
 module Collavre
   module Workflow
-    class Rule < Data.define(:creative_id, :event_name, :conditions, :handler_type, :agent_ids, :emits)
+    class Rule < Data.define(:creative_id, :event_name, :conditions, :handler_type, :agent_ids, :emits, :tool)
       TOPIC_NAME_MAX_LENGTH = 255
-      HANDLER_TYPES = %w[agent human none].freeze
+      HANDLER_TYPES = %w[agent human none tool].freeze
+      # Hook events run every matching rule after the fact instead of routing
+      # the event to one responder, so they take hook handlers only.
+      HOOK_EVENTS = SystemEvents::Vocabulary::EVENTS.values.select(&:hook).map(&:name).freeze
+      HOOK_HANDLER_TYPES = %w[tool].freeze
+      # Options that shape a routed execution and mean nothing to a hook.
+      ROUTING_OPTIONS = %w[emits topic_name topic_seed run].freeze
+      TOOL_NAME = /\A[a-z][a-z0-9_]{0,63}\z/
+      MAX_TOOL_ARGUMENTS = 20
       RUN_MODES = %w[once until_done].freeze
       TOPIC_SEEDS = %w[branch_main].freeze
       # Same bounds as `/keep --max --cooldown`.
@@ -13,9 +21,13 @@ module Collavre
         "source" => ->(value) { value.is_a?(Array) && value.all?(String) },
         "author_agent" => ->(value) { value == true || value == false },
         "body_contains" => ->(value) { value.is_a?(Array) && value.all?(String) },
+        "body_pattern" => ->(value) { Conditions.valid_pattern?(value) },
         "liquid" => ->(value) { value.is_a?(String) },
-        "scope" => ->(value) { %w[direct subtree].include?(value) }
+        "scope" => ->(value) { %w[direct subtree].include?(value) },
+        "judge" => ->(value) { Judge.valid?(value) }
       }.freeze
+
+      def initialize(creative_id:, event_name:, conditions:, handler_type:, agent_ids:, emits:, tool: nil) = super
 
       def self.parse(creative, diagnostics: [], validate_liquid: false)
         rule, errors = Parser.new(creative, diagnostics).parse
@@ -53,6 +65,10 @@ module Collavre
 
       def responder?
         handler_type == "agent"
+      end
+
+      def hook?
+        SystemEvents::Vocabulary.hook?(event_name)
       end
 
       # A responder rule with no agent_ids lets ordinary routing pick who answers.
@@ -96,6 +112,23 @@ module Collavre
           parse_topic_name
           parse_topic_seed
           parse_run
+          parse_hook_compatibility
+        end
+
+        # Hook events take hook handlers and nothing that shapes a routed
+        # execution; routed events never take a hook handler. A judge asks a
+        # model, so it only runs where the caller is already asynchronous.
+        def parse_hook_compatibility
+          return if fatal?
+
+          hook_event = HOOK_EVENTS.include?(@event_name)
+          if hook_event != HOOK_HANDLER_TYPES.include?(@handler_type)
+            add_fatal(:hook_handler_mismatch)
+          elsif hook_event && ROUTING_OPTIONS.any? { |key| payload.key?(key) }
+            add_fatal(:hook_routing_options)
+          elsif !hook_event && @conditions.key?("judge")
+            add_fatal(:judge_requires_hook)
+          end
         end
 
         def parse_topic_seed
@@ -144,6 +177,27 @@ module Collavre
 
           @agent_ids = handler.fetch("agent_ids", [])
           add_fatal(:invalid_structure) unless valid_agent_ids?
+          parse_tool(handler) if @handler_type == "tool"
+        end
+
+        # handler: { type: tool, name: "pr_monitor", arguments: { pr_url: "{{ match }}" } }
+        # String arguments are Liquid templates rendered against the event.
+        def parse_tool(handler)
+          name = handler["name"]
+          arguments = handler.fetch("arguments", {})
+          return add_fatal(:missing_tool) unless name.is_a?(String) && name.match?(TOOL_NAME)
+          return add_fatal(:invalid_structure) unless valid_tool_arguments?(arguments)
+
+          @tool = immutable_copy({ "name" => name, "arguments" => arguments })
+        end
+
+        def valid_tool_arguments?(arguments)
+          arguments.is_a?(Hash) && arguments.size <= MAX_TOOL_ARGUMENTS &&
+            arguments.all? do |key, value|
+              key.is_a?(String) && key.match?(TOOL_NAME) &&
+                (value.is_a?(Integer) || value == true || value == false ||
+                  (value.is_a?(String) && Conditions.valid_liquid_template?(value)))
+            end
         end
 
         def valid_agent_ids?
@@ -172,7 +226,10 @@ module Collavre
           return add_fatal(:invalid_structure) unless source.is_a?(String)
 
           @emits = immutable_copy(source)
-          add_error(:unknown_emit, event: source) unless SystemEvents::Vocabulary.known?(source)
+          return add_error(:unknown_emit, event: source) unless SystemEvents::Vocabulary.known?(source)
+
+          # A hook event is never dispatched, so a rule cannot emit one.
+          add_fatal(:hook_emit, event: source) if SystemEvents::Vocabulary.hook?(source)
         end
 
         def build_rule
@@ -182,13 +239,15 @@ module Collavre
             conditions: @conditions,
             handler_type: immutable_copy(@handler_type),
             agent_ids: immutable_copy(@agent_ids),
-            emits: @emits
+            emits: @emits,
+            tool: @tool
           )
         end
 
         def immutable_copy(value)
           case value
           when Array then value.map { |item| immutable_copy(item) }.freeze
+          when Hash then value.to_h { |key, item| [ immutable_copy(key), immutable_copy(item) ] }.freeze
           else value.frozen? ? value : value.dup.freeze
           end
         end

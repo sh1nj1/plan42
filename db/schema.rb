@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_000008) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -1376,6 +1376,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000008) do
     t.index ["sealed_at"], name: "index_workflow_executions_on_sealed_at"
   end
 
+  create_table "workflow_hook_runs", force: :cascade do |t|
+    t.bigint "rule_id", null: false
+    t.integer "comment_id", null: false
+    t.string "status", default: "running", null: false
+    t.json "result"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["comment_id"], name: "index_workflow_hook_runs_on_comment_id"
+    t.index ["rule_id", "comment_id"], name: "workflow_hook_run_identity", unique: true
+  end
+
   create_table "workflow_outboxes", force: :cascade do |t|
     t.bigint "agent_id"
     t.integer "attempts", default: 0, null: false
@@ -1510,6 +1521,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_000008) do
   add_foreign_key "users", "creatives", column: "last_visited_creative_id", on_delete: :nullify
   add_foreign_key "webauthn_credentials", "users"
   add_foreign_key "workflow_executions", "workflow_chains", column: "chain_id"
+  add_foreign_key "workflow_hook_runs", "comments", on_delete: :cascade
   add_foreign_key "workflow_outboxes", "workflow_executions", column: "execution_id"
   add_foreign_key "workflow_receipts", "workflow_executions", column: "execution_id"
 end
