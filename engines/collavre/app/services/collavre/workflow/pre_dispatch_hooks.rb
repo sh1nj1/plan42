@@ -33,7 +33,7 @@ module Collavre
 
         PreDispatchOutcome.from(evaluate(resolver))
       rescue StandardError => e
-        Rails.logger.error("[Workflow::PreDispatchHooks] task_id=#{@task&.id} error=#{e.class.name}: #{e.message}")
+        Rails.logger.error("[Workflow::PreDispatchHooks] task_id=#{@task.id} error=#{e.class.name}: #{e.message}")
         PreDispatchOutcome.allow
       end
 
@@ -66,7 +66,7 @@ module Collavre
       end
 
       def authorized?(rule)
-        @target = @creative&.effective_origin(Set.new) unless defined?(@target)
+        @target = @creative.effective_origin(Set.new) unless defined?(@target)
         HookAuthorization.current?(rule, @target)
       end
 
