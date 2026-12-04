@@ -13,16 +13,16 @@ module Collavre
         generation = Orchestration::ExecutionFence.generation(@task)
         @creative = find_creative
         run_pre_dispatch_hooks!
-        content = channel_turn_content
-        2.times do
+        3.times do
+          content = Comment.uncached { channel_turn_content }
+          # The hook input is read after the content, so text edited at any
+          # point after the rules ran (while a judge condition or the screener
+          # waited) is judged before it is screened and delivered.
+          next if Comment.uncached { rejudge_pre_dispatch_hooks! }
+
           screening_guard.call([ { source: "trigger", text: content } ], unverified_context: foreign_workflow_context?)
           # Comments can leave this creative or topic while the screener runs.
-          refreshed_content = Comment.uncached { channel_turn_content }
-          return @screened_channel_content = content if refreshed_content == content
-
-          # An edited merged comment changes what the hooks judged too.
-          Comment.uncached { rejudge_pre_dispatch_hooks! }
-          content = Comment.uncached { channel_turn_content }
+          return @screened_channel_content = content if Comment.uncached { channel_turn_content } == content
         end
 
         cancel_unsettled_turn!(generation)

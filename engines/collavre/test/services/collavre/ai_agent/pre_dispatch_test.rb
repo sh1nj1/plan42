@@ -203,6 +203,38 @@ module Collavre
       assert_equal 1, screener.calls.size, "screening stops at the block"
     end
 
+    test "a Claude Channel turn whose merged comment is edited after the rules judged it is judged before screening" do
+      enable_screening!
+      absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
+                                            skip_dispatch: true)
+      secret_rule
+      @task.update!(trigger_event_payload: @context.merge(
+        Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ]))
+      screener = fake_screener(0.0)
+      service = AiAgentService.new(@task)
+      service.define_singleton_method(:run_pre_dispatch_hooks!) do
+        super().tap { absorbed.update_column(:content, "token sk-live-123") }
+      end
+
+      with_screeners([ screener ]) do
+        assert_raises(CancelledError) { service.screen_channel_turn! }
+      end
+
+      assert @task.reload.failed?, @task.status
+      decisions = @task.task_actions.where(action_type: "workflow_hook").map { |action| action.payload["decision"] }
+      assert_equal "block", decisions.last, "the edited text is judged before it is screened"
+      assert_nil service.instance_variable_get(:@screened_channel_content)
+      assert_empty screener.calls
+    end
+
+    test "a Claude Channel turn whose content keeps changing is cancelled" do
+      service = turn_service
+      service.define_singleton_method(:rejudge_pre_dispatch_hooks!) { Workflow::PreDispatchOutcome.allow }
+
+      assert_raises(CancelledError) { service.screen_channel_turn! }
+      assert_equal "cancelled", @task.reload.status
+    end
+
     test "an LLM turn whose merged comment is edited after the rules judged it is judged again" do
       absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
                                             skip_dispatch: true)
