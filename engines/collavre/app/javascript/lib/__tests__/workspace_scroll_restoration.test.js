@@ -153,6 +153,36 @@ describe('workspace_scroll_restoration', () => {
     expect(restored.scrollTop).toBe(2000)
   })
 
+  test.each(['main', 'window'])('recovers from a late programmatic reset of %s scroll', async (surface) => {
+    const initial = renderShell()
+    const scroll = (main, top) => surface === 'main' ? scrollTo(main, top) : scrollWindowTo(top)
+    scroll(initial, 2000)
+    currentId = 'item'
+    dispatch('turbo:visit', { action: 'advance' })
+    currentId = 'list'
+    dispatch('turbo:visit', { action: 'restore' })
+
+    const restored = renderShell({ rows: 0 })
+    dispatch('turbo:render')
+    dispatch('turbo:load')
+    addRows(restored, 100)
+    await mutationsFlushed()
+
+    const scroller = surface === 'main' ? restored : windowScroller
+    expect(scroller.scrollTop).toBe(2000)
+
+    // A tree reload can restore its own (clamped) view state after the last
+    // DOM mutation. Only a scroll event signals this write.
+    scroll(restored, 0)
+    expect(scroller.scrollTop).toBe(2000)
+    expect(restoration.positions.get('list')[surface]).toBe(2000)
+
+    restored.dispatchEvent(new Event('wheel', { bubbles: true }))
+    scroll(restored, 0)
+    expect(scroller.scrollTop).toBe(0)
+    expect(restoration.positions.get('list')[surface]).toBe(0)
+  })
+
   test.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('stops holding once the user takes over with %s', async (type) => {
     leaveAndComeBack(renderShell())
     const restored = renderShell({ rows: 0 })
