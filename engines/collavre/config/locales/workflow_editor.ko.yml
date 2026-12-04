@@ -15,6 +15,9 @@ ko:
             comment:
               title: "조건에 맞는 댓글이 달리면"
               description: "예: PR 링크 → 리뷰어"
+            pr_monitor:
+              title: "에이전트가 PR 링크를 올리면"
+              description: "이 토픽에서 PR 모니터링 시작"
             blank:
               title: "빈 규칙"
               description: "직접 설정"
@@ -28,6 +31,7 @@ ko:
             agent: "에이전트"
             human: "사람 (인박스)"
             none: "처리 안 함"
+            tool: "도구 실행"
           scope: "범위"
           scopes:
             direct: "연결된 항목 바로 아래만"
@@ -41,6 +45,11 @@ ko:
             "no": "아니요"
           body_contains: "본문에 다음 문구 중 하나 포함 (한 줄에 하나)"
           liquid: "Liquid 조건"
+          body_pattern: "본문이 이 정규식과 일치 (도구 인자에서 {{ match }})"
+          judge: "판정 조건 (JSON: questions, pass_if)"
+          tool_name: "도구"
+          tool_arguments: "도구 인자 (JSON, {{ match }}, {{ topic.id }} 같은 Liquid 사용 가능)"
+          invalid_json: "올바른 JSON을 입력하세요."
           topic_name: "실행 토픽"
           topic_name_placeholder: "Main"
           topic_seed: "새 토픽을 Main에서 분기"
@@ -52,6 +61,7 @@ ko:
             comment_created: "댓글 작성됨"
             child_added: "하위 항목 추가됨"
             workflow_step_completed: "다른 규칙 실행 완료"
+            post_response: "에이전트 응답 후"
           source_labels:
             comment_callback: "댓글"
             cron: "예약"
@@ -60,6 +70,7 @@ ko:
             trigger_restart: "Trigger 재시작"
             workflow: "워크플로"
             child_added: "하위 항목 추가"
+            agent_reply: "에이전트 응답"
           loading: "규칙 설정을 불러오는 중…"
           load_failed: "규칙 설정을 불러오지 못했습니다."
           saving: "규칙 저장 중…"

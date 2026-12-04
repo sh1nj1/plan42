@@ -38,7 +38,8 @@ module Collavre
       # save (empty when the rule parses); nothing is persisted here.
       def assign(payload)
         payload = payload.deep_stringify_keys if payload.is_a?(Hash)
-        @rule.data = (@rule.data || {}).merge("workflow_rule" => payload)
+        # The saver vouches for this exact payload (HookAuthorization).
+        @rule.data = HookAuthorization.stamp((@rule.data || {}).merge("workflow_rule" => payload), @user)
         parsed, errors = Rule.parse(@rule, validate_liquid: true)
         parsed ? [] : errors
       end

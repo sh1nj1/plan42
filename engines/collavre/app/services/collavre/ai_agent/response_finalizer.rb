@@ -30,11 +30,14 @@ module Collavre
 
         review_handler = ReviewHandler.new(@original_comment, @agent)
 
-        if @reply_comment
+        finalized = if @reply_comment
           finalize_reply_comment(review_handler)
         elsif @original_comment
           create_reply_comment
         end
+        # A review-flow update edits the reviewed comment in place; it is not a new reply.
+        Workflow::PostResponseHooks.enqueue(finalized, task: @task) unless @review_flow
+        finalized
       end
 
       private

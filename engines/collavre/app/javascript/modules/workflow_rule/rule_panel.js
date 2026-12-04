@@ -100,8 +100,13 @@ export class WorkflowRulePanel {
       toggleAgent(this.draft, input.dataset.agent === '' ? null : Number(input.dataset.agent), input.checked)
     } else if (input.dataset.source !== undefined) {
       setSources(this.draft, [...this.role('sources').querySelectorAll('input:checked')].map(box => box.dataset.source))
-    } else if (!applyField(this.draft, input.dataset.field, input.type === 'checkbox' ? input.checked : input.value)) {
-      return
+    } else {
+      try {
+        if (!applyField(this.draft, input.dataset.field, input.type === 'checkbox' ? input.checked : input.value)) return
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+        return this.messages([this.labels.invalid_json])
+      }
     }
     renderRule(this.root, this.draft, this.record, this.labels)
     this.save()

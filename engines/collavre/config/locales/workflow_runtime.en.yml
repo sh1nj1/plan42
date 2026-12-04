@@ -1,6 +1,9 @@
 en:
   collavre:
     workflow:
+      hooks:
+        approval_required: "Skipped %{tool}: it requires human approval, so a rule cannot run it unattended."
+        unauthorized: "Skipped: no admin of this creative has approved the rule as it is now. An admin of both the rule and this creative must save it again."
       runtime:
         title: "Action needed"
         action_needed: "A workflow needs your attention. Open the conversation."

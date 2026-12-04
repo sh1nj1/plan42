@@ -9,8 +9,8 @@ const { renderEvents, renderSources } = await import('../rule_panel_view')
 const LABELS = {
   auto: 'Auto', agent_unavailable: 'Unavailable agent', loading: 'Loading', load_failed: 'Load failed',
   saving: 'Saving', saved: 'Saved', save_failed: 'Save failed', read_only: 'Read only',
-  template_topic_name: 'Automation',
-  events: { comment_created: 'Comment created', child_added: 'Child item added' },
+  template_topic_name: 'Automation', invalid_json: 'Invalid JSON',
+  events: { comment_created: 'Comment created', child_added: 'Child item added', post_response: 'After an agent replies' },
   source_labels: { cron: 'Schedule' }
 }
 
@@ -24,13 +24,17 @@ function panelHtml(labels = LABELS) {
     <fieldset data-role="controls">
       <select data-field="on"></select>
       <div data-role="who-row"><div data-role="agents"></div></div>
-      <select data-field="handler.type"><option value="agent"></option><option value="human"></option><option value="none"></option></select>
+      <label data-role="tool-row"><input type="text" data-field="handler.name"></label>
+      <label data-role="tool-row"><textarea data-field="handler.arguments"></textarea></label>
+      <select data-field="handler.type"><option value="agent"></option><option value="human"></option><option value="none"></option><option value="tool"></option></select>
       <label data-role="scope-row"><select data-field="when.scope"><option value="direct"></option><option value="subtree"></option></select></label>
       <div data-role="sources"></div>
       <label data-role="comment-condition"><select data-field="when.author_agent"><option value="any"></option><option value="yes"></option><option value="no"></option></select></label>
       <label data-role="comment-condition"><textarea data-field="when.body_contains"></textarea></label>
+      <label data-role="comment-condition"><input type="text" data-field="when.body_pattern"></label>
       <textarea data-field="when.liquid"></textarea>
-      <input type="text" data-field="topic_name">
+      <label data-role="hook-only"><textarea data-field="when.judge"></textarea></label>
+      <label data-role="routing-option"><input type="text" data-field="topic_name"></label>
       <input type="checkbox" data-field="topic_seed">
       <input type="checkbox" data-field="run.until_done">
       <input type="number" data-field="run.max">
@@ -43,7 +47,8 @@ function panelHtml(labels = LABELS) {
 
 const EVENTS = [
   { name: 'comment_created', sources: ['comment_callback', 'cron'] },
-  { name: 'child_added', sources: ['child_added'] }
+  { name: 'child_added', sources: ['child_added'] },
+  { name: 'post_response', sources: ['agent_reply'], hook: true }
 ]
 const AGENTS = [{ id: 1, name: 'Claude' }, { id: 2, name: 'Codex' }]
 
@@ -105,13 +110,13 @@ test('shows only for saved rules and loads their settings once', async () => {
   expect($('[data-role="templates"]').hidden).toBe(true)
   expect($('[data-role="controls"]').hidden).toBe(false)
   expect(field('on').value).toBe('child_added')
-  expect([...field('on').options].map(option => option.textContent)).toEqual(['Comment created', 'Child item added'])
+  expect([...field('on').options].map(option => option.textContent)).toEqual(['Comment created', 'Child item added', 'After an agent replies'])
   const agents = [...document.querySelectorAll('[data-agent]')]
   expect(agents.map(box => [box.parentElement.textContent, box.checked]))
     .toEqual([['Auto', false], ['Claude', false], ['Codex', true], ['Unavailable agent (7)', true]])
   expect(field('when.scope').value).toBe('direct')
   expect($('[data-role="scope-row"]').hidden).toBe(false)
-  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([true, true])
+  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([true, true, true])
   expect($('[data-source="child_added"]').checked).toBe(true)
   expect(field('topic_name').value).toBe('QA')
   expect(field('topic_seed').checked).toBe(true)
@@ -131,7 +136,7 @@ test('renders defaults for sparse or malformed rules and shows stored diagnostic
   expect(field('handler.type').value).toBe('agent')
   expect(field('when.scope').value).toBe('subtree')
   expect($('[data-role="scope-row"]').hidden).toBe(true)
-  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([false, false])
+  expect([...document.querySelectorAll('[data-role="comment-condition"]')].map(row => row.hidden)).toEqual([false, false, false])
   expect(field('when.author_agent').value).toBe('no')
   expect(field('when.body_contains').value).toBe('a\nb')
   expect(field('when.liquid').value).toBe('x')
@@ -457,4 +462,48 @@ test('committing a text field keeps the checkboxes so a pending click still land
   expect($('[data-source="cron"]')).toBeNull()
   expect($('[data-source="child_added"]')).not.toBeNull()
   expect($('[data-agent="2"]')).toBe(codex)
+})
+
+test('a hook rule shows the tool fields, hides routing options and saves edited JSON', async () => {
+  const judge = { questions: { q: { type: 'probability' } }, pass_if: { q: { gte: 0.5 } } }
+  await openRule(record({
+    rule: { on: 'post_response', handler: { type: 'tool', name: 'pr_monitor', arguments: { pr_url: '{{ match }}' } },
+      when: { body_pattern: 'pull/\\d+', judge } }
+  }))
+  expect(field('handler.name').value).toBe('pr_monitor')
+  expect(JSON.parse(field('handler.arguments').value)).toEqual({ pr_url: '{{ match }}' })
+  expect(field('when.body_pattern').value).toBe('pull/\\d+')
+  expect(JSON.parse(field('when.judge').value)).toEqual(judge)
+  expect($('[data-role="tool-row"]').hidden).toBe(false)
+  expect($('[data-role="who-row"]').hidden).toBe(true)
+  expect($('[data-role="hook-only"]').hidden).toBe(false)
+  expect($('[data-role="routing-option"]').hidden).toBe(true)
+
+  csrfFetch.mockResolvedValue(respond(record()))
+  change(field('handler.arguments'), '{"pr_url": "{{ match }}", "topic_id": "{{ topic.id }}"}')
+  await flush()
+  expect(lastBody().handler.arguments).toEqual({ pr_url: '{{ match }}', topic_id: '{{ topic.id }}' })
+
+  const calls = csrfFetch.mock.calls.length
+  change(field('when.judge'), '{not json')
+  await flush()
+  expect(csrfFetch).toHaveBeenCalledTimes(calls)
+  expect(text('errors')).toBe('Invalid JSON')
+})
+
+test('a routed rule hides the hook-only fields and clears stale hook values', async () => {
+  await openRule()
+  expect($('[data-role="tool-row"]').hidden).toBe(true)
+  expect($('[data-role="hook-only"]').hidden).toBe(true)
+  expect($('[data-role="routing-option"]').hidden).toBe(false)
+  expect(field('handler.name').value).toBe('')
+  expect(field('handler.arguments').value).toBe('')
+  expect(field('when.judge').value).toBe('')
+})
+
+test('non-syntax errors while applying a field are not swallowed', async () => {
+  await openRule()
+  const input = field('topic_name')
+  Object.defineProperty(input, 'value', { get() { throw new TypeError('broken control') } })
+  expect(() => panel.change(input)).toThrow(TypeError)
 })
