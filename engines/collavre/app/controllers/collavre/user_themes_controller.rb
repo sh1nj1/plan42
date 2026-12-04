@@ -61,12 +61,14 @@ module Collavre
       shared_theme = find_shared_theme
       return redirect_to(user_themes_path, alert: t("collavre.themes.share.invalid_link")) unless shared_theme
 
-      theme = Current.user.user_themes.create!(name: shared_theme.name, variables: shared_theme.variables)
-      if params[:apply].present?
-        Current.user.update(theme: theme.id.to_s)
+      theme = Current.user.user_themes.create!(name: shared_theme.name, variables: shared_theme.safe_variables)
+      return redirect_to(user_themes_path, notice: t("collavre.themes.share.imported")) if params[:apply].blank?
+
+      if Current.user.update(theme: theme.id.to_s)
         redirect_to user_themes_path, notice: t("collavre.themes.share.imported_and_applied")
       else
-        redirect_to user_themes_path, notice: t("collavre.themes.share.imported")
+        redirect_to user_themes_path, alert: t("collavre.themes.share.imported_but_apply_failed",
+                                               errors: Current.user.errors.full_messages.join(", "))
       end
     end
 

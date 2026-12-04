@@ -2,15 +2,9 @@
   <% if (custom_theme = UserTheme.find_by(id: Current.user.theme)) %>
     <style id="user-theme-styles" data-turbo-track="reload">
       body {
-        <% custom_theme.variables.each do |key, value| %>
-          <% if key.match?(/\A--[a-zA-Z0-9_-]+\z/) && value.match?(/\A[^;}{<>"']+\z/) %>
+        <% safe_variables = custom_theme.safe_variables %>
+        <% safe_variables.merge(legacy_alias_declarations(safe_variables)).each do |key, value| %>
             <%= key %>: <%= value %> !important;
-          <% end %>
-        <% end %>
-        <% legacy_alias_declarations(custom_theme.variables).each do |key, value| %>
-          <% if key.match?(/\A--[a-zA-Z0-9_-]+\z/) && value.match?(/\A[^;}{<>"']+\z/) %>
-            <%= key %>: <%= value %> !important;
-          <% end %>
         <% end %>
         <% if custom_theme.dark? %>
           --color-scheme: dark !important;

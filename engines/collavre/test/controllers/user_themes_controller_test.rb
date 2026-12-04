@@ -107,6 +107,55 @@ class UserThemesControllerTest < ActionDispatch::IntegrationTest
     assert_equal I18n.t("collavre.themes.share.imported_and_applied"), flash[:notice]
   end
 
+  test "importing with apply reports when applying the copy fails" do
+    theme = users(:two).user_themes.create!(name: "Ocean", variables: { "--surface-bg" => "#003366" })
+    @user.update_column(:email, "not-an-email")
+
+    assert_difference -> { @user.user_themes.count }, 1 do
+      post collavre.import_user_themes_url(token: theme.share_token), params: { apply: 1 }
+    end
+
+    assert_not_equal @user.user_themes.order(:id).last.id.to_s, @user.reload.theme
+    assert_redirected_to collavre.user_themes_url
+    assert_nil flash[:notice]
+    assert_match I18n.t("collavre.themes.share.imported_but_apply_failed", errors: "").strip, flash[:alert]
+  end
+
+  test "shared preview and import drop unsafe CSS values" do
+    theme = users(:two).user_themes.create!(name: "Evil", variables: {
+      "--surface-bg" => "url(https://attacker.example/x.png)",
+      "--text-primary" => "red;position:fixed",
+      "--color-link" => "#3366ff"
+    })
+
+    get collavre.import_user_themes_url(token: theme.share_token)
+
+    assert_response :success
+    assert_no_match "attacker.example", response.body
+    assert_no_match "position:fixed", response.body
+    assert_select "div[title='--color-link: #3366ff']"
+
+    post collavre.import_user_themes_url(token: theme.share_token)
+
+    assert_equal({ "--color-link" => "#3366ff" }, @user.user_themes.order(:id).last.variables)
+  end
+
+  test "applied custom theme style renders only safe declarations" do
+    theme = @user.user_themes.create!(name: "Mixed", variables: {
+      "--surface-bg" => "#123456",
+      "--text-input" => "#abcdef",
+      "--color-link" => "url(https://attacker.example/x.png)"
+    })
+    @user.update!(theme: theme.id.to_s)
+
+    get collavre.user_themes_url
+
+    style = css_select("style#user-theme-styles").first.text
+    assert_includes style, "--surface-bg: #123456 !important;"
+    assert_includes style, "--color-input-text: #abcdef !important;"
+    assert_not_includes style, "attacker.example"
+  end
+
   test "invalid share tokens are rejected" do
     theme = users(:two).user_themes.create!(name: "Ocean", variables: { "--surface-bg" => "#003366" })
     tokens = [ "bogus", theme.signed_id(purpose: :other) ]

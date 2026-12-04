@@ -26,6 +26,7 @@ ko:
         import_and_apply: 추가하고 적용
         imported: 테마를 내 테마에 추가했습니다.
         imported_and_applied: 테마를 추가하고 적용했습니다!
+        imported_but_apply_failed: '테마를 내 테마에 추가했지만 적용하지 못했습니다: %{errors}'
         invalid_link: 유효하지 않은 테마 링크이거나 테마가 삭제되었습니다.
       alerts:
         description_empty: 테마 설명을 입력해주세요.
