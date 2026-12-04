@@ -1,0 +1,5 @@
+<div style="display: flex; gap: 4px;">
+  <% theme.variables.slice("--surface-bg", "--text-primary", "--surface-btn", "--color-link").each do |k, v| %>
+    <div title="<%= k %>: <%= v %>" style="width: 20px; height: 20px; background-color: <%= v %>; border: 1px solid var(--border-color); border-radius: 4px;"></div>
+  <% end %>
+</div>

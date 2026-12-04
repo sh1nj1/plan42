@@ -52,7 +52,29 @@ module Collavre
       end
     end
 
+    def preview_import
+      @shared_theme = find_shared_theme
+      redirect_to user_themes_path, alert: t("collavre.themes.share.invalid_link") unless @shared_theme
+    end
+
+    def import
+      shared_theme = find_shared_theme
+      return redirect_to(user_themes_path, alert: t("collavre.themes.share.invalid_link")) unless shared_theme
+
+      theme = Current.user.user_themes.create!(name: shared_theme.name, variables: shared_theme.variables)
+      if params[:apply].present?
+        Current.user.update(theme: theme.id.to_s)
+        redirect_to user_themes_path, notice: t("collavre.themes.share.imported_and_applied")
+      else
+        redirect_to user_themes_path, notice: t("collavre.themes.share.imported")
+      end
+    end
+
     private
+
+    def find_shared_theme
+      UserTheme.find_signed(params[:token], purpose: UserTheme::SHARE_PURPOSE)
+    end
 
     def prepare_theme_form
       @themes = Current.user.user_themes.order(created_at: :desc)

@@ -2,10 +2,16 @@ module Collavre
   class UserTheme < ApplicationRecord
     self.table_name = "user_themes"
 
+    SHARE_PURPOSE = :theme_share
+
     belongs_to :user, class_name: Collavre.configuration.user_class_name
 
     validates :name, presence: true
     validates :variables, presence: true
+
+    def share_token
+      signed_id(purpose: SHARE_PURPOSE)
+    end
 
     # Returns true if the theme has a dark background (lightness < 50%)
     def dark?

@@ -18,6 +18,16 @@ en:
       delete: Delete
       confirm_delete: Are you sure?
       no_themes: No custom themes created yet.
+      share:
+        copy_link: Copy share link
+        copied: Copied!
+        import_title: Import a shared theme
+        import_description: Someone shared this theme with you. Add a copy to your themes.
+        import: Add to my themes
+        import_and_apply: Add and apply
+        imported: Theme added to your themes.
+        imported_and_applied: Theme added and applied!
+        invalid_link: This theme link is invalid or the theme no longer exists.
       alerts:
         description_empty: Theme description cannot be empty.
         generation_failed: Failed to generate theme. AI might be unavailable or returned

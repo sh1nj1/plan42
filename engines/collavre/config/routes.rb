@@ -64,6 +64,10 @@ Collavre::Engine.routes.draw do
     member do
       post :apply
     end
+    collection do
+      get "import/:token", action: :preview_import, as: :import
+      post "import/:token", action: :import
+    end
   end
 
   resources :llm_models, only: [ :destroy ]

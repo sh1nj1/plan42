@@ -32,6 +32,7 @@ import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
 import CommentsPopupController from "./comments/popup_controller"
 import ClickTargetController from "./click_target_controller"
+import CopyLinkController from "./copy_link_controller"
 import TabsController from "./tabs_controller"
 import ToolCategoryController from "./tool_category_controller"
 import LinkCreativeController from "./link_creative_controller"
@@ -93,6 +94,7 @@ export {
   CommentsLoopStatusController,
   CommentsPopupController,
   ClickTargetController,
+  CopyLinkController,
   TabsController,
   ToolCategoryController,
   LinkCreativeController,
@@ -188,6 +190,7 @@ export function registerControllers(application) {
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)
   application.register("click-target", ClickTargetController)
+  application.register("copy-link", CopyLinkController)
   application.register("tabs", TabsController)
   application.register("link-creative", LinkCreativeController)
   application.register("inline-creative-picker", InlineCreativePickerController)

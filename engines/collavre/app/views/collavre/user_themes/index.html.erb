@@ -36,14 +36,7 @@
               <% end %>
             </td>
             <td>
-              <div style="display: flex; gap: 4px;">
-                <% 
-                   preview_vars = theme.variables.slice("--surface-bg", "--text-primary", "--surface-btn", "--color-link")
-                %>
-                <% preview_vars.each do |k, v| %>
-                  <div title="<%= k %>: <%= v %>" style="width: 20px; height: 20px; background-color: <%= v %>; border: 1px solid var(--border-color); border-radius: 4px;"></div>
-                <% end %>
-              </div>
+              <%= render "collavre/user_themes/swatches", theme: theme %>
             </td>
             <td><%= l theme.created_at, format: :short %></td>
             <td>
@@ -51,6 +44,7 @@
                 <% unless Current.user.theme == theme.id.to_s %>
                 <%= button_to t('collavre.themes.apply'), collavre.apply_user_theme_path(theme), method: :post, class: "btn btn-xs" %>
               <% end %>
+              <button type="button" class="btn btn-xs" data-controller="copy-link" data-action="copy-link#copy" data-copy-link-url-value="<%= collavre.import_user_themes_url(token: theme.share_token) %>" data-copy-link-copied-label-value="<%= t('collavre.themes.share.copied') %>"><%= t('collavre.themes.share.copy_link') %></button>
               <%= button_to t('collavre.themes.delete'), collavre.user_theme_path(theme), method: :delete, class: "btn btn-xs btn-danger", form: { class: "inline-block", data: { turbo_confirm: t('collavre.themes.confirm_delete') } } %>
               </div>
             </td>
