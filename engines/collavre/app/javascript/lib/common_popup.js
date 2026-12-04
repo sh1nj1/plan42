@@ -1,4 +1,10 @@
+import { escapeHtmlText } from './html_escape'
 import visualViewportRect from './viewport_region'
+
+// `renderItem` returns a *markup* string that setItems() assigns to innerHTML,
+// so every caller owns escaping whatever it interpolates. The built-in default
+// below only ever emits a plain label, so it escapes; overrides that splice in
+// user-controlled text (display names, MCP command labels) must do the same.
 
 // Gap between the anchor (caret, button) and the popup edge.
 const ANCHOR_GAP = 4
@@ -22,7 +28,7 @@ export default class CommonPopup {
     this.element = element
     this.listElement = listElement || element?.querySelector('[data-popup-list]') || element?.querySelector('ul')
     this.onSelect = onSelect || (() => { })
-    this.renderItem = renderItem || ((item) => item?.label || '')
+    this.renderItem = renderItem || ((item) => escapeHtmlText(String(item?.label || '')))
     this.onClose = onClose
     this.closeOnOutsideClick = closeOnOutsideClick
     this.items = []

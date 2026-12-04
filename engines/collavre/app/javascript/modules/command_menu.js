@@ -13,11 +13,14 @@ const escapeHtml = (value) => String(value)
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;')
 
+// The command list is fetched from the server and includes registered MCP
+// tools, whose label/description/args are supplied when the tool is registered
+// rather than fixed by the app — so every interpolated field is escaped.
 function renderCommand(command, moreLabel) {
   const aliasLabel = command.aliases?.length
-    ? `<span class="command-aliases">(${command.aliases.join(', ')})</span>`
+    ? `<span class="command-aliases">(${escapeHtml(command.aliases.join(', '))})</span>`
     : ''
-  const args = command.args ? `<span class="command-args">${command.args}</span>` : ''
+  const args = command.args ? `<span class="command-args">${escapeHtml(command.args)}</span>` : ''
   const description = command.description
     ? `<div class="command-description">${escapeHtml(command.description)}</div>`
     : ''
@@ -27,7 +30,7 @@ function renderCommand(command, moreLabel) {
     : ''
   return `
     <div class="command-item">
-      <span class="command-label">${command.label}</span>
+      <span class="command-label">${escapeHtml(command.label)}</span>
       ${aliasLabel}
       ${args}
     </div>
