@@ -69,9 +69,11 @@ module Collavre
         action&.payload&.dig("content_digest")
       end
 
-      # The Claude Channel path re-reads its trigger after screening. When
+      # Both paths re-read the hook input before delivery (the Claude Channel
+      # path after screening, the LLM path after building its prompt). When
       # the text the rules judged has changed since (an edited merged
       # comment), the rules judge the new text before it can be delivered.
+      # Returns the new outcome, or nil when nothing was judged again.
       def rejudge_pre_dispatch_hooks!
         return unless @pre_dispatch_outcome
 
@@ -80,6 +82,29 @@ module Collavre
 
         @pre_dispatch_hooks = fresh
         judge_pre_dispatch!
+      end
+
+      # The LLM path builds its prompt after the rules judged the turn. Its
+      # trigger renders the coalesced comments from the snapshot the rules
+      # read; the rest of the hook input is read again after the build, and
+      # if it changed while the rules ran (an edited merged comment, routed
+      # source message or quoted creative), the rules judge the new text and
+      # the prompt is rebuilt from it. Text that keeps changing cancels the
+      # turn, like the Claude Channel screening loop.
+      def build_judged_messages
+        2.times do
+          messages = build_messages
+          return messages unless Comment.uncached { rejudge_pre_dispatch_hooks! }
+        end
+        cancel_unsettled_turn!(@pre_dispatch_generation)
+      end
+
+      def cancel_unsettled_turn!(generation)
+        @task.with_lock do
+          @task.update!(status: "cancelled") if @task.running? &&
+            !Orchestration::ExecutionFence.superseded?(@task, generation)
+        end
+        raise CancelledError
       end
 
       # An empty result is recorded only when it supersedes an earlier

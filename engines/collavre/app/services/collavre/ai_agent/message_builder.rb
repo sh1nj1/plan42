@@ -10,7 +10,10 @@ module Collavre
       DEFAULT_CREATIVE_CONTEXT_SIZE = 100_000
       DEFAULT_CONTEXT_CREATIVES_TOTAL_SIZE = 50_000
 
-      def initialize(agent:, context:, original_comment: nil, task: nil, workflow_contexts: [])
+      # merged_trigger: the coalesced comments to render, when the caller
+      # already read them (the snapshot the pre_dispatch rules judged).
+      def initialize(agent:, context:, original_comment: nil, task: nil, workflow_contexts: [], merged_trigger: nil)
+        @merged_trigger = merged_trigger
         @task = task
         @workflow_contexts = workflow_contexts
         @agent = agent

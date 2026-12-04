@@ -58,6 +58,13 @@ module Collavre
       def trigger_content = context.dig("comment", "content").to_s
       def content_digest = Digest::SHA256.hexdigest(trigger_content)
 
+      # The coalesced comments as the rules read them. The LLM path renders
+      # its trigger from this same snapshot (MessageBuilder), so an absorbed
+      # comment edited after it was judged is not what the agent is handed.
+      def merged_trigger
+        @merged_trigger ||= AiAgent::MergedTriggerComments.new(@trigger, agent: @agent)
+      end
+
       private
 
       def evaluate(resolver)
@@ -134,7 +141,8 @@ module Collavre
         text = SourceMessage.prepend_to(content, @trigger, @agent)
         text = AiAgent::ReviewHandler.prepend_context(text, anchor, @agent)
         text = AiAgent::CreativeQuoteContext.prepend_to(text, anchor)
-        AiAgent::MergedTriggerComments.prepend_to(text, @trigger, agent: @agent)
+        blocks = merged_trigger.blocks
+        blocks.any? ? (blocks.map(&:text) + [ text.to_s ]).join("\n\n") : text
       end
 
       def record(rule, result)

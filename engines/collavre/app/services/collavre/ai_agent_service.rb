@@ -58,7 +58,7 @@ module Collavre
 
     def execute_llm_conversation
       start_llm_turn!
-      messages_data = build_messages
+      messages_data = build_judged_messages
       log_action("prompt_generated", messages_data.slice(:messages, :history_omitted, :history_truncated))
 
       rendering_context = prepare_rendering_context
@@ -132,7 +132,7 @@ module Collavre
         agent: @agent,
         context: @context,
         original_comment: @original_comment, task: @task,
-        workflow_contexts: pre_dispatch_contexts
+        workflow_contexts: pre_dispatch_contexts, merged_trigger: pre_dispatch_hooks.merged_trigger
       ).build
     end
 

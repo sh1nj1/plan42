@@ -203,6 +203,52 @@ module Collavre
       assert_equal 1, screener.calls.size, "screening stops at the block"
     end
 
+    test "an LLM turn whose merged comment is edited after the rules judged it is judged again" do
+      absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
+                                            skip_dispatch: true)
+      secret_rule
+      @task.update!(trigger_event_payload: @context.merge(
+        Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ]))
+      service = AiAgentService.new(@task)
+      service.define_singleton_method(:run_pre_dispatch_hooks!) do
+        super().tap { absorbed.update_column(:content, "token sk-live-123") }
+      end
+
+      built = run_turn(nil, expect: CancelledError, service: service)
+
+      assert_nil built, "the edited text never reaches the agent"
+      assert @task.reload.failed?, @task.status
+      decisions = @task.task_actions.where(action_type: "workflow_hook").map { |action| action.payload["decision"] }
+      assert_equal "block", decisions.last
+      assert_includes @creative.comments.where(user: @agent).last.content, "Secret"
+    end
+
+    test "an LLM turn renders merged comments from the snapshot the rules judged" do
+      absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
+                                            skip_dispatch: true)
+      rule("context", { "content" => "Be careful" })
+      @task.update!(trigger_event_payload: @context.merge(
+        Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ]))
+      service = turn_service
+      service.run_pre_dispatch_hooks!
+      absorbed.update_column(:content, "edited later")
+      service.define_singleton_method(:rejudge_pre_dispatch_hooks!) { nil }
+
+      trigger = service.send(:build_judged_messages)[:messages].find { |message| message[:kind] == :trigger }
+
+      assert_includes trigger[:parts].first[:text], "harmless"
+      assert_not_includes trigger[:parts].first[:text], "edited later"
+    end
+
+    test "an LLM turn whose hook input keeps changing is cancelled" do
+      service = turn_service
+      service.run_pre_dispatch_hooks!
+      service.define_singleton_method(:rejudge_pre_dispatch_hooks!) { Workflow::PreDispatchOutcome.allow }
+
+      assert_raises(CancelledError) { service.send(:build_judged_messages) }
+      assert_equal "cancelled", @task.reload.status
+    end
+
     test "an unchanged hook input is not judged again when the channel trigger is re-read" do
       service = AiAgentService.new(@task)
       service.instance_variable_set(:@creative, @creative)

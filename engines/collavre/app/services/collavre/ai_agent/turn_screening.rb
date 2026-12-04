@@ -25,11 +25,7 @@ module Collavre
           content = Comment.uncached { channel_turn_content }
         end
 
-        @task.with_lock do
-          @task.update!(status: "cancelled") if @task.running? &&
-            !Orchestration::ExecutionFence.superseded?(@task, generation)
-        end
-        raise CancelledError
+        cancel_unsettled_turn!(generation)
       rescue ApprovalPendingError => e
         handle_approval_pending(e)
       end
