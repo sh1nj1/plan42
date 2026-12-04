@@ -4,7 +4,7 @@ import { jest } from '@jest/globals'
 const csrfFetch = jest.fn()
 jest.unstable_mockModule('../../../lib/api/csrf_fetch', () => ({ default: csrfFetch }))
 const { WorkflowRulePanel } = await import('../rule_panel')
-const { renderEvents, renderSources } = await import('../rule_panel_view')
+const { renderEvents, renderSources, labelScopes } = await import('../rule_panel_view')
 
 const LABELS = {
   auto: 'Auto', agent_unavailable: 'Unavailable agent', loading: 'Loading', load_failed: 'Load failed',
@@ -14,7 +14,9 @@ const LABELS = {
     comment_created: 'Comment created', child_added: 'Child item added', post_response: 'After an agent replies',
     pre_dispatch: 'Before an agent receives a message'
   },
-  source_labels: { cron: 'Schedule' }
+  source_labels: { cron: 'Schedule' },
+  scopes: { direct: 'Only directly under the linked item', subtree: 'Anywhere in the linked subtree' },
+  pre_dispatch_scopes: { direct: 'Only turns on the linked item itself', subtree: 'Anywhere in the linked subtree' }
 }
 
 function panelHtml(labels = LABELS) {
@@ -588,4 +590,24 @@ test('a stored handler type the event does not allow stays visible', async () =>
   await openRule(record({ rule: { on: 'comment_created', handler: { type: 'tool', name: 'x', arguments: {} } } }))
   expect(field('handler.type').value).toBe('tool')
   expect(offeredHandlers()).toEqual(['agent', 'human', 'none', 'tool'])
+})
+
+const scopeLabels = () => [...field('when.scope').options].map(option => option.textContent)
+
+test('scope options describe the linked item itself for pre_dispatch and its children otherwise', async () => {
+  await openRule(record({ rule: { on: 'pre_dispatch', handler: { type: 'context', content: 'x' }, when: { scope: 'direct' } } }))
+  expect(scopeLabels()).toEqual(['Only turns on the linked item itself', 'Anywhere in the linked subtree'])
+
+  csrfFetch.mockResolvedValue(respond(record()))
+  change(field('on'), 'child_added')
+  await flush()
+  expect(scopeLabels()).toEqual(['Only directly under the linked item', 'Anywhere in the linked subtree'])
+})
+
+test('scope options keep their text when labels are missing', () => {
+  const select = document.createElement('select')
+  select.innerHTML = '<option value="direct">Direct</option><option value="subtree">Subtree</option>'
+  labelScopes(select, 'pre_dispatch', undefined)
+  labelScopes(select, 'child_added', { scopes: { direct: 'Under' } })
+  expect([...select.options].map(option => option.textContent)).toEqual(['Under', 'Subtree'])
 })

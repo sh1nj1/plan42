@@ -53,6 +53,9 @@ ko:
           scopes:
             direct: "연결된 항목 바로 아래만"
             subtree: "연결된 항목의 하위 전체"
+          pre_dispatch_scopes:
+            direct: "연결된 항목 자체의 대화만"
+            subtree: "연결된 항목의 하위 전체"
           conditions: "조건"
           sources: "이벤트 출처 (선택하지 않으면 모두)"
           author: "작성자가 에이전트"

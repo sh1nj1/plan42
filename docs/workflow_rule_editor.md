@@ -106,6 +106,9 @@ events only.
 A `pre_dispatch` rule decides whether, and with what extra context, a turn
 reaches its agent. Conditions are the usual `source`, `author_agent`,
 `body_contains`, `body_pattern`, `liquid`, `scope` and `judge`.
+`scope: direct` matches only turns on the creative whose context bar links the
+rule (not its children); `subtree` (the default) matches turns anywhere below
+it. The panel labels the scope options accordingly for this event.
 
 ```yaml
 kind: workflow_rule

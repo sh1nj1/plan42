@@ -53,6 +53,9 @@ en:
           scopes:
             direct: "Only directly under the linked item"
             subtree: "Anywhere in the linked subtree"
+          pre_dispatch_scopes:
+            direct: "Only turns on the linked item itself"
+            subtree: "Anywhere in the linked subtree"
           conditions: "Conditions"
           sources: "Event sources (none checked means any)"
           author: "Author is an agent"

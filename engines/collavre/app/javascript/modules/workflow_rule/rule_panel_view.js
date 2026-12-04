@@ -131,6 +131,16 @@ function fillFields(root, rule) {
   toggleRows(root, rule, handlerType)
 }
 
+// "direct" means a different thing per event: under the linked item for
+// child_added (the new child's parent), the linked item itself for
+// pre_dispatch (the turn's creative), so the option labels follow the event.
+export function labelScopes(select, event, labels) {
+  const scopes = event === 'pre_dispatch' ? labels?.pre_dispatch_scopes : labels?.scopes
+  ;[...select.options].forEach(option => {
+    if (typeof scopes?.[option.value] === 'string') option.textContent = scopes[option.value]
+  })
+}
+
 export function renderRule(root, rule, record, labels) {
   const events = ruleArray(record.events)
   const handler = isObject(rule.handler) ? rule.handler : {}
@@ -142,6 +152,7 @@ export function renderRule(root, rule, record, labels) {
   renderSources(root.querySelector('[data-role="sources"]'), ruleArray(event?.sources),
     ruleArray(when.source).filter(source => typeof source === 'string'), labels)
   fillFields(root, rule)
+  labelScopes(root.querySelector('[data-field="when.scope"]'), rule.on, labels)
 }
 
 export function showMessages(element, messages) {
