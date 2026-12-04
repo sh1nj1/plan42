@@ -17,7 +17,7 @@ import { renderCreativeTree, dispatchCreativeTreeUpdated } from '../creatives/tr
 import { isProgressComplete, progressBaselineValueFrom, progressValueChangedFrom } from './creative_progress'
 import { renderMarkdown } from '../lib/utils/markdown'
 import { restoreRowDraggable } from '../components/creative_tree_row_document_view'
-import { CreativeSaveQueue } from './creative_save_queue'
+import { CreativeSaveQueue, isFailedSaveResult } from './creative_save_queue'
 import { isHtmlEmpty } from './html_content_empty'
 import {
   applyCreativeSaveResponse, captureDirectCreativeSaveSnapshot, captureQueuedCreativeSaveSnapshot,
@@ -431,7 +431,7 @@ function setupEditorSession() {
       if (descriptionInput) descriptionInput.value = renderMarkdown(md);
     }
 
-    const typeEditor = new CreativeTypeEditor(form, scheduleSave, () => saveQueue.saving);
+    const typeEditor = new CreativeTypeEditor(form, () => scheduleSave({ immediate: typeEditor.value !== undefined }), () => saveQueue.saving);
 
     function applyCreativeData(data, tree) {
       const creativeId = data?.id;
@@ -946,16 +946,6 @@ function setupEditorSession() {
       }));
     }
 
-    // The save request resolves with the raw Response (see creativesApi.save),
-    // so an HTTP error arrives on the *fulfilled* path with `ok === false` — it
-    // is just as much a failure as a rejection. Everything else that reaches
-    // here is a success: performSave returns null for empty content and
-    // finalizeHide substitutes Promise.resolve() when no save was needed, both
-    // of which settle as undefined.
-    function isFailedSaveResult(result) {
-      return !!result && typeof result === 'object' && result.ok === false;
-    }
-
     // Resolved by hideCurrent() when the flush-on-close save failed and the
     // editor was left open on the outgoing row with the user's draft.
     const SAVE_FAILED = 'save-failed';
@@ -1084,14 +1074,13 @@ function setupEditorSession() {
     const discardEmptiedDraft = (tree) => { [...takeRetryDeletedIds(tree), ...(lexicalEditor.getDeletedAttachments?.() || [])].forEach(deleteAttachment); removeTreeElement(tree); };
 
     function flushOnClose(tree, parentId, editCreativeId, waitForServer) {
-      if (!typeEditor.needsFlush(pendingSave, saveQueue.saving)) return apiQueue.waitFor(waitForServer ? `creative_${editCreativeId}` : null);
+      if (!typeEditor.needsFlush(pendingSave, !!saveQueue.inFlight)) return apiQueue.waitFor(waitForServer ? `creative_${editCreativeId}` : null);
       // The buffer is what is being saved, so show it now instead of waiting on the server.
       revealCreativeRow(tree, captureBufferSnapshot());
       const flushBuffer = () => typeEditor.flush(() => waitForServer ? saveForm(tree, parentId) : requestSave(tree, parentId));
-      if (!saveQueue.saving) return flushBuffer();
       // An in-flight save swallows the next request without sending it, so let it
       // settle first and then save the edits made since.
-      return saveQueue.promise.then((result) => isFailedSaveResult(result) || !typeEditor.needsFlush(isDirty || pendingSave, false) ? result : flushBuffer());
+      return saveQueue.inFlight?.then(result => isFailedSaveResult(result) || !typeEditor.needsFlush(isDirty || pendingSave, false) ? result : flushBuffer()) ?? flushBuffer();
     }
 
     // Tears the session down for a row that is already gone from the DOM, so
@@ -1836,7 +1825,7 @@ function setupEditorSession() {
       return performStart();
     }
 
-    function scheduleSave() {
+    function scheduleSave({ immediate = false } = {}) {
       editorRevision += 1;
       // Skip scheduling save for already-destroyed creatives
       const creativeId = form.dataset?.creativeId;
@@ -1851,7 +1840,12 @@ function setupEditorSession() {
       // up/down, reorder) schedule a save without setting isDirty, and must not
       // keep showing the previous "saved" label.
       setSaveStatus('pending');
-      saveQueue.schedule(function () { requestSave(); });
+      if (!immediate) return saveQueue.schedule(() => requestSave());
+      const tree = currentTree;
+      saveQueue.runImmediately(
+        // The earlier save can acknowledge the type while the body stays dirty.
+        () => tree === currentTree && (typeEditor.value !== undefined || isDirty) && requestSave(tree),
+        () => { if (tree === currentTree) setSaveStatus('error'); });
     }
 
     function onLexicalChange(payload) {
