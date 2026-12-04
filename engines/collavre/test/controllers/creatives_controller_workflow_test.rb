@@ -54,8 +54,13 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
       assert_equal "/creatives/RULE_ID/workflow_rule", panel.first["data-url-template"]
       assert_equal I18n.t("collavre.workflow.editor.panel.auto"), JSON.parse(panel.first["data-labels"]).fetch("auto")
     end
-    assert_select "[data-workflow-rule-panel] [data-template]", count: 4
-    assert_select "[data-workflow-rule-panel] [data-template=pr_monitor]", count: 1
+    assert_select "[data-workflow-rule-panel] [data-template]", count: 6
+    %w[pr_monitor secret_guard turn_context].each do |key|
+      assert_select "[data-workflow-rule-panel] [data-template=#{key}]", count: 1
+    end
+    assert_select "[data-workflow-rule-panel] [data-field='handler.action'] option", count: 3
+    assert_select "[data-workflow-rule-panel] [data-field='handler.reason'][maxlength='500']", count: 1
+    assert_select "[data-workflow-rule-panel] [data-field='handler.content'][maxlength='4000']", count: 1
     assert_select "[data-workflow-rule-panel] [name]", count: 0
   end
 
@@ -75,7 +80,7 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     assert_equal true, body.fetch("can_manage")
     assert_equal Collavre::SystemEvents::Vocabulary.names, body.fetch("events").map { |event| event.fetch("name") }
     assert_equal [ "child_added" ], body.fetch("events").find { |event| event["name"] == "child_added" }.fetch("sources")
-    assert_equal [ "post_response" ], body.fetch("events").select { |event| event["hook"] }.map { |event| event["name"] }
+    assert_equal %w[post_response pre_dispatch], body.fetch("events").select { |event| event["hook"] }.map { |event| event["name"] }
     assert_includes body.fetch("agents"), { "id" => visible.id, "name" => visible.name }
     assert_not_includes response.body, "Private agent secret"
   end
@@ -162,6 +167,22 @@ class CreativesControllerWorkflowTest < ActionDispatch::IntegrationTest
     [ "a" * 255, "한" * 255, "  " + "한" * 255 + "  " ].each do |name|
       patch rule_path(@rule), params: { workflow_rule: @payload.merge("topic_name" => name) }, as: :json
       assert_response :success
+    end
+  end
+
+  test "pre_dispatch rules save with content and reject an empty context in both locales" do
+    valid = { "on" => "pre_dispatch", "handler" => { "type" => "context", "content" => "Follow the topic rules." } }
+    patch rule_path(@rule), params: { workflow_rule: valid }, as: :json
+    assert_response :success
+    assert_equal valid, @rule.reload.data.fetch("workflow_rule")
+
+    %w[en ko].each do |locale|
+      @user.update!(locale: locale)
+      empty = { "on" => "pre_dispatch", "handler" => { "type" => "context", "content" => "" } }
+      patch rule_path(@rule), params: { workflow_rule: empty }, as: :json
+      assert_response :unprocessable_entity
+      assert_includes response.parsed_body.fetch("errors"), I18n.t("collavre.workflow.rule.errors.context_content_missing", locale: locale)
+      assert_equal valid, @rule.reload.data.fetch("workflow_rule")
     end
   end
 

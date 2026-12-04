@@ -15,6 +15,19 @@ module Collavre
         new(original_comment, agent).eligible?
       end
 
+      # Prepends the review instructions and the reviewed message to `text`
+      # when the turn is an eligible review, exactly as the LLM trigger
+      # delivers them. Shared by MessageBuilder and the pre_dispatch hooks so
+      # the hooks judge (and digest) the same reviewed text the agent gets.
+      def self.prepend_context(text, original_comment, agent)
+        return text unless eligible?(original_comment, agent)
+
+        parts = [ I18n.t("collavre.ai_agent.review.context") ]
+        quoted_body = original_comment.quoted_comment&.content
+        parts << "---\nOriginal message:\n#{quoted_body}\n---" if quoted_body.present?
+        "#{parts.join("\n\n")}\n\n#{text}"
+      end
+
       def eligible?
         return false unless @original_comment&.review_message?
 

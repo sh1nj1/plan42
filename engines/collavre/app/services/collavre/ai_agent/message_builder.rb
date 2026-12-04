@@ -10,8 +10,12 @@ module Collavre
       DEFAULT_CREATIVE_CONTEXT_SIZE = 100_000
       DEFAULT_CONTEXT_CREATIVES_TOTAL_SIZE = 50_000
 
-      def initialize(agent:, context:, original_comment: nil, task: nil)
+      # merged_trigger: the coalesced comments to render, when the caller
+      # already read them (the snapshot the pre_dispatch rules judged).
+      def initialize(agent:, context:, original_comment: nil, task: nil, workflow_contexts: [], merged_trigger: nil)
+        @merged_trigger = merged_trigger
         @task = task
+        @workflow_contexts = workflow_contexts
         @agent = agent
         @context = context
         @original_comment = original_comment
@@ -25,6 +29,9 @@ module Collavre
         append_context_creatives(messages)
         append_referenced_creative_contexts(messages)
         had_history = append_chat_history(messages)
+        # Right before the trigger, and kept with it for session-backed agents
+        # (SessionContextResolver): rules add it to this turn only.
+        messages << WorkflowContext.message(@workflow_contexts) if @workflow_contexts.any?
         append_trigger_message(messages)
         append_task_identity(messages)
         PromptBudget.enforce!(messages, @agent, history_notice: @history_notice)
@@ -279,15 +286,7 @@ module Collavre
       end
 
       def append_trigger_message(messages)
-        payload_text = trigger_payload_text
-
-        if review_eligible?
-          quoted_body = @original_comment.quoted_comment&.content
-          review_context = I18n.t("collavre.ai_agent.review.context")
-          review_parts = [ review_context ]
-          review_parts << "---\nOriginal message:\n#{quoted_body}\n---" if quoted_body.present?
-          payload_text = "#{review_parts.join("\n\n")}\n\n#{payload_text}"
-        end
+        payload_text = ReviewHandler.prepend_context(trigger_payload_text, @original_comment, @agent)
         payload_text = CreativeQuoteContext.prepend_to(payload_text, @original_comment)
 
         sender_name = @context.dig("sender", "name")
@@ -349,10 +348,6 @@ module Collavre
         return unless trigger_comment&.topic_id
 
         Topic.find_by(id: trigger_comment.topic_id)
-      end
-
-      def review_eligible?
-        ReviewHandler.eligible?(@original_comment, @agent)
       end
 
       # Detects whether creative context or agent settings have changed

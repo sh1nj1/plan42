@@ -235,6 +235,12 @@ module Collavre
         assert hooks.send(:authorized?, Rule.from(@rule.reload))
       end
 
+      test "a reply without a creative is never authorized" do
+        @comment.stub(:creative, nil) do
+          assert_not PostResponseHooks.new(@comment, task: @task).send(:authorized?, Rule.from(@rule))
+        end
+      end
+
       test "a claimed pair never runs again, even when its first run never finished" do
         HookRun.create!(rule_id: @rule.id, comment_id: @comment.id)
         tool = FakeMetaTool.new

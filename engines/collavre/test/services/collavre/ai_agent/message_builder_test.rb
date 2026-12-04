@@ -109,6 +109,20 @@ module Collavre
         end
       end
 
+      test "workflow rule context goes right before the trigger" do
+        context = { "comment" => { "id" => @comment.id, "content" => @comment.content },
+                    "creative" => { "id" => @creative.id } }
+        contexts = [ { rule_id: 7, content: "Reply in haiku" } ]
+
+        messages = MessageBuilder.new(agent: @agent, context: context, original_comment: @comment,
+                                      workflow_contexts: contexts).build[:messages]
+
+        assert_equal [ :workflow_context, :trigger ], messages.last(2).map { |m| m[:kind] }
+        assert_equal WorkflowContext.text(contexts), messages[-2][:parts].first[:text]
+        assert_not(MessageBuilder.new(agent: @agent, context: context, original_comment: @comment)
+                                 .build[:messages].any? { |m| m[:kind] == :workflow_context })
+      end
+
       test "creative context keeps only the levels that fit creative_context_size" do
         branch = Creative.create!(description: "Budget branch", user: @user, parent: @creative)
         Creative.create!(description: "Budget leaf " + ("x" * 2_000), user: @user, parent: branch)

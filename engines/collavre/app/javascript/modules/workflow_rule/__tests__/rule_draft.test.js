@@ -1,6 +1,6 @@
 import {
   copyRule, ruleArray, templateRule, setPath, toggleAgent, setHandlerType, setEvent, applyField, setSources,
-  HOOK_EVENTS, PR_URL_PATTERN
+  HOOK_EVENTS, PR_URL_PATTERN, SECRET_PATTERN, handlerTypesFor
 } from '../rule_draft'
 
 test('copyRule deep-copies objects and treats anything else as empty', () => {
@@ -149,7 +149,7 @@ test('moving to a hook event drops routing options and switches to a tool; leavi
   expect(rule).toEqual({
     on: 'post_response', handler: { type: 'tool', name: '', arguments: {} }, when: { body_contains: ['x'] }
   })
-  expect(HOOK_EVENTS).toEqual(['post_response'])
+  expect(HOOK_EVENTS).toEqual(['post_response', 'pre_dispatch'])
 
   rule.when.judge = { questions: {} }
   setEvent(rule, 'comment_created')
@@ -177,4 +177,81 @@ test('applyField reads hook fields and rejects JSON that is not an object', () =
   expect(rule).toEqual({ on: 'post_response', handler: { type: 'tool', name: 'pr_monitor', arguments: {} } })
   expect(() => applyField(rule, 'handler.arguments', '{bad')).toThrow(SyntaxError)
   expect(() => applyField(rule, 'when.judge', '[1]')).toThrow(SyntaxError)
+})
+
+test('each event offers only the handler types it allows', () => {
+  expect(handlerTypesFor('post_response')).toEqual(['tool'])
+  expect(handlerTypesFor('pre_dispatch')).toEqual(['context', 'ask', 'block'])
+  expect(handlerTypesFor('comment_created')).toEqual(['agent', 'human', 'none'])
+  expect(handlerTypesFor(undefined)).toEqual(['agent', 'human', 'none'])
+})
+
+test('pre_dispatch templates block secrets and add context', () => {
+  const labels = { template_block_reason: 'No secrets', template_context_content: 'Rules:' }
+  expect(templateRule('secret_guard', labels)).toEqual({
+    on: 'pre_dispatch', handler: { type: 'block', reason: 'No secrets' }, when: { body_pattern: SECRET_PATTERN }
+  })
+  expect(templateRule('secret_guard').handler).toEqual({ type: 'block' })
+  expect(templateRule('turn_context', labels)).toEqual({ on: 'pre_dispatch', handler: { type: 'context', content: 'Rules:' } })
+  expect(templateRule('turn_context').handler).toEqual({ type: 'context', content: '' })
+
+  const pattern = new RegExp(SECRET_PATTERN)
+  ;['sk-ant-api03-abcdefghijklmnopqrstuvwxyz', `ghp_${'a'.repeat(36)}`, 'AKIAABCDEFGHIJKLMNOP', '-----BEGIN RSA PRIVATE KEY-----']
+    .forEach(secret => expect(pattern.test(`token ${secret} here`)).toBe(true))
+  expect(pattern.test('ask a short sk-question about AKIA')).toBe(false)
+})
+
+test('decision handlers keep a reason for block and ask and require content for context', () => {
+  const rule = { handler: { type: 'block', reason: 'No' } }
+  expect(setHandlerType(rule, 'ask').handler).toEqual({ type: 'ask', reason: 'No' })
+  expect(setHandlerType(rule, 'context').handler).toEqual({ type: 'context', content: '' })
+  rule.handler.content = 'Rules'
+  expect(setHandlerType(rule, 'context').handler).toEqual({ type: 'context', content: 'Rules' })
+  expect(setHandlerType(rule, 'block').handler).toEqual({ type: 'block' })
+  expect(setHandlerType({}, 'ask').handler).toEqual({ type: 'ask' })
+  expect(setHandlerType({ handler: { content: 3 } }, 'context').handler).toEqual({ type: 'context', content: '' })
+})
+
+test('moving to pre_dispatch starts as context, keeps scope and comment conditions and drops routing', () => {
+  const rule = {
+    on: 'child_added', handler: { type: 'agent', agent_ids: [1] }, when: { scope: 'direct' },
+    topic_name: 'QA', topic_seed: 'branch_main', run: { mode: 'until_done' }, emits: 'comment_created'
+  }
+  setEvent(rule, 'pre_dispatch')
+  expect(rule).toEqual({ on: 'pre_dispatch', handler: { type: 'context', content: '' }, when: { scope: 'direct' } })
+
+  rule.handler = { type: 'block', reason: 'R' }
+  rule.when.body_pattern = 'x'
+  setEvent(rule, 'pre_dispatch')
+  expect(rule.handler).toEqual({ type: 'block', reason: 'R' })
+
+  rule.when.judge = { questions: {} }
+  setEvent(rule, 'post_response')
+  expect(rule).toEqual({
+    on: 'post_response', handler: { type: 'tool', name: '', arguments: {} }, when: { body_pattern: 'x', judge: { questions: {} } }
+  })
+  setEvent(rule, 'pre_dispatch')
+  expect(rule.handler).toEqual({ type: 'context', content: '' })
+  setEvent(rule, 'comment_created')
+  expect(rule).toEqual({ on: 'comment_created', handler: { type: 'agent', agent_ids: [] }, when: { body_pattern: 'x' } })
+
+  const bare = { on: 'comment_created', handler: 'x' }
+  setEvent(bare, 'pre_dispatch')
+  expect(bare.handler).toEqual({ type: 'context', content: '' })
+})
+
+test('applyField reads the pre_dispatch action, reason and content', () => {
+  const rule = { on: 'pre_dispatch', handler: { type: 'context', content: '' } }
+  applyField(rule, 'handler.content', 'Rules for {{ topic.name }}\n')
+  expect(rule.handler).toEqual({ type: 'context', content: 'Rules for {{ topic.name }}\n' })
+  applyField(rule, 'handler.content', '')
+  expect(rule.handler).toEqual({ type: 'context', content: '' })
+
+  expect(applyField(rule, 'handler.action', 'block')).toBe(true)
+  applyField(rule, 'handler.reason', 'Secrets are not allowed')
+  expect(rule.handler).toEqual({ type: 'block', reason: 'Secrets are not allowed' })
+  applyField(rule, 'handler.action', 'ask')
+  expect(rule.handler).toEqual({ type: 'ask', reason: 'Secrets are not allowed' })
+  applyField(rule, 'handler.reason', '  ')
+  expect(rule.handler).toEqual({ type: 'ask' })
 })

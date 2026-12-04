@@ -1,5 +1,5 @@
 // Renders a workflow rule payload into the server-rendered panel controls.
-import { ruleArray, HOOK_EVENTS } from './rule_draft'
+import { ruleArray, HOOK_EVENTS, SCOPED_EVENTS, DECISION_HANDLERS, handlerTypesFor } from './rule_draft'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const labelFor = (labels, key) => (typeof labels?.[key] === 'string' ? labels[key] : String(key))
@@ -79,18 +79,36 @@ function fillHookFields(field, rule, when) {
   field('when.judge').value = jsonText(when.judge)
   field('handler.name').value = stringOr(handler.name)
   field('handler.arguments').value = jsonText(handler.arguments)
+  field('handler.action').value = DECISION_HANDLERS.includes(handler.type) ? handler.type : ''
+  field('handler.reason').value = stringOr(handler.reason)
+  field('handler.content').value = stringOr(handler.content)
+}
+
+// Offers only the handler types the event allows; a stored type outside them
+// stays visible so the select still shows what the rule holds.
+function limitHandlers(select, event, handlerType) {
+  const allowed = handlerTypesFor(event)
+  ;[...select.options].forEach(option => {
+    const off = !allowed.includes(option.value) && option.value !== handlerType
+    option.hidden = off
+    option.disabled = off
+  })
 }
 
 // Rows that only make sense for some events or handlers.
 function toggleRows(root, rule, handlerType) {
   const toggle = (role, hidden) => root.querySelectorAll(`[data-role="${role}"]`).forEach(row => { row.hidden = hidden })
   const hook = HOOK_EVENTS.includes(rule.on)
-  toggle('scope-row', rule.on !== 'child_added')
+  toggle('scope-row', !SCOPED_EVENTS.includes(rule.on))
   toggle('comment-condition', rule.on === 'child_added')
   toggle('who-row', handlerType !== 'agent')
   toggle('tool-row', handlerType !== 'tool')
   toggle('hook-only', !hook)
   toggle('routing-option', hook)
+  toggle('handler-row', hook)
+  toggle('pre-dispatch-row', rule.on !== 'pre_dispatch')
+  toggle('reason-row', !['block', 'ask'].includes(handlerType))
+  toggle('content-row', handlerType !== 'context')
 }
 
 function fillFields(root, rule) {
@@ -98,6 +116,7 @@ function fillFields(root, rule) {
   const when = isObject(rule.when) ? rule.when : {}
   const run = isObject(rule.run) ? rule.run : {}
   const handlerType = stringOr(isObject(rule.handler) ? rule.handler.type : undefined, 'agent')
+  limitHandlers(field('handler.type'), rule.on, handlerType)
   field('handler.type').value = handlerType
   field('when.scope').value = when.scope || 'subtree'
   field('when.author_agent').value = authorValue(when.author_agent)
@@ -112,6 +131,16 @@ function fillFields(root, rule) {
   toggleRows(root, rule, handlerType)
 }
 
+// "direct" means a different thing per event: under the linked item for
+// child_added (the new child's parent), the linked item itself for
+// pre_dispatch (the turn's creative), so the option labels follow the event.
+export function labelScopes(select, event, labels) {
+  const scopes = event === 'pre_dispatch' ? labels?.pre_dispatch_scopes : labels?.scopes
+  ;[...select.options].forEach(option => {
+    if (typeof scopes?.[option.value] === 'string') option.textContent = scopes[option.value]
+  })
+}
+
 export function renderRule(root, rule, record, labels) {
   const events = ruleArray(record.events)
   const handler = isObject(rule.handler) ? rule.handler : {}
@@ -123,6 +152,7 @@ export function renderRule(root, rule, record, labels) {
   renderSources(root.querySelector('[data-role="sources"]'), ruleArray(event?.sources),
     ruleArray(when.source).filter(source => typeof source === 'string'), labels)
   fillFields(root, rule)
+  labelScopes(root.querySelector('[data-field="when.scope"]'), rule.on, labels)
 }
 
 export function showMessages(element, messages) {

@@ -12,26 +12,31 @@ module Collavre
       def screen_channel_turn!
         generation = Orchestration::ExecutionFence.generation(@task)
         @creative = find_creative
-        content = ClaudeChannelAdapter.trigger_content(@context, @agent)
-        2.times do
-          screening_guard.call([ { source: "trigger", text: content } ])
+        run_pre_dispatch_hooks!
+        3.times do
+          content = Comment.uncached { channel_turn_content }
+          # The hook input is read after the content, so text edited at any
+          # point after the rules ran (while a judge condition or the screener
+          # waited) is judged before it is screened and delivered.
+          next if Comment.uncached { rejudge_pre_dispatch_hooks! }
+
+          screening_guard.call([ { source: "trigger", text: content } ], unverified_context: foreign_workflow_context?)
           # Comments can leave this creative or topic while the screener runs.
-          refreshed_content = Comment.uncached { ClaudeChannelAdapter.trigger_content(@context, @agent) }
-          return @screened_channel_content = content if refreshed_content == content
-
-          content = refreshed_content
+          return @screened_channel_content = content if Comment.uncached { channel_turn_content } == content
         end
 
-        @task.with_lock do
-          @task.update!(status: "cancelled") if @task.running? &&
-            !Orchestration::ExecutionFence.superseded?(@task, generation)
-        end
-        raise CancelledError
+        cancel_unsettled_turn!(generation)
       rescue ApprovalPendingError => e
         handle_approval_pending(e)
       end
 
       private
+
+      # The trigger as the adapter renders it, with the turn's workflow rule
+      # context appended: the text that is screened and delivered.
+      def channel_turn_content
+        WorkflowContext.append_to(ClaudeChannelAdapter.trigger_content(@context, @agent), pre_dispatch_contexts)
+      end
 
       def check_screening_authorization!
         return unless Screening.enabled? && @creative
@@ -67,9 +72,24 @@ module Collavre
 
       # Rendered creative context and document quotes can include other
       # authors' text. A session filter can drop the context but keep the quote.
+      # Workflow rule context is another author's text unless the agent's
+      # owner (or one of their agents) vouches for every rule that added it.
       def unverified_creative_context?(messages)
         messages.any? { |message| message[:kind].in?(%i[creative_context context_creative referenced_creative]) } ||
-          (@original_comment&.creative_quote? && messages.any? { |message| message[:kind] == :trigger })
+          (@original_comment&.creative_quote? && messages.any? { |message| message[:kind] == :trigger }) ||
+          (messages.any? { |message| message[:kind] == WorkflowContext::KIND } && foreign_workflow_context?)
+      end
+
+      def foreign_workflow_context?
+        authors = workflow_context_authors.index_by(&:id)
+        pre_dispatch_contexts.any? do |entry|
+          author = authors[entry[:author_id]]
+          author.nil? || Screening::Scope.foreign?(author, @agent)
+        end
+      end
+
+      def workflow_context_authors
+        @workflow_context_authors ||= User.where(id: pre_dispatch_contexts.filter_map { |entry| entry[:author_id] }).to_a
       end
 
       # An approval_request decision is replayed to the model as its tool
@@ -120,12 +140,13 @@ module Collavre
       end
 
       # Who wrote the comments this turn carries: the anchor, the comments
-      # folded into it, a workflow's source message and retained chat history.
+      # folded into it, a workflow's source message and retained chat history;
+      # and who vouches for the workflow rules that added context to it.
       def screening_authors(messages)
         ids = [ @context.dig("comment", "id"), *Array(@context["merged_comment_ids"]),
                 Workflow::SourceMessage.comment_id(@context, @agent) ].compact
         history_ids = messages.filter_map { |message| message[:author_id] if message[:kind] == :chat_history }
-        User.where(id: Comment.where(id: ids).pluck(:user_id) | history_ids).to_a
+        User.where(id: Comment.where(id: ids).pluck(:user_id) | history_ids).to_a | workflow_context_authors
       end
     end
   end
