@@ -29,13 +29,17 @@ module Collavre
 
       def call
         resolver = Resolver.new(context)
-        return PreDispatchOutcome.allow if resolver.start_point_ids.empty?
+        @applicable = resolver.start_point_ids.any?
+        return PreDispatchOutcome.allow unless @applicable
 
         PreDispatchOutcome.from(evaluate(resolver))
       rescue StandardError => e
         Rails.logger.error("[Workflow::PreDispatchHooks] task_id=#{@task.id} error=#{e.class.name}: #{e.message}")
         PreDispatchOutcome.allow
       end
+
+      # Whether any rule could apply to this turn; true until #call has run.
+      def applicable? = @applicable != false
 
       def context
         @context ||= {

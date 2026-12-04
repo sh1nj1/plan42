@@ -9,24 +9,30 @@ module Collavre
     # Screening still runs afterwards and no rule can skip it.
     module PreDispatch
       CONTEXT_ACTION_TYPE = "pre_dispatch_context"
+      JUDGED_ACTION_TYPE = "pre_dispatch_judged"
 
       # Memoized: the first call decides the turn. A turn resuming from an
       # owner's answer to an ask takes that answer first (PreDispatchApproval):
       # a denial ends it, an approval of unchanged content lets it through
       # without judging it again, and a stale one is judged again from
-      # scratch. Skipped for a turn that is no longer running or that resumes
-      # from another approval (a pending tool call, approval gate or
-      # screening decision), so a decided turn is not judged again.
+      # scratch. A turn resuming from another approval (a screening decision)
+      # rebuilds its trigger, so it is judged again unless the rules already
+      # judged that exact text. Skipped for a turn that is no longer running
+      # or that replays an approved conversation snapshot (an approval gate or
+      # pending tool call), which delivers what was already sent.
       def run_pre_dispatch_hooks!
         return @pre_dispatch_outcome if @pre_dispatch_outcome
         return if @task.status != "running"
 
         @pre_dispatch_generation = Orchestration::ExecutionFence.generation(@task)
         approved = pre_dispatch_approval.take! { pre_dispatch_hooks.content_digest }
-        return @pre_dispatch_outcome = approved if approved
-        return if @task.pending_tool_call.present?
+        return @pre_dispatch_outcome = record_pre_dispatch_judged!(approved) if approved
 
-        judge_pre_dispatch!
+        pending = @task.pending_tool_call
+        return judge_pre_dispatch! if pending.blank?
+        return if ApprovalConversation.restoring_snapshot?(pending)
+
+        resume_pre_dispatch!
       end
 
       # Context the matching rules add to this turn, in priority order and
@@ -39,6 +45,29 @@ module Collavre
       end
 
       private
+
+      # The text this turn's rules last judged is what an approval resumed
+      # with; anything else (an absorbed comment edited while the turn waited)
+      # is judged before it can be delivered.
+      def resume_pre_dispatch!
+        return judge_pre_dispatch! if recorded_pre_dispatch_digest != pre_dispatch_hooks.content_digest
+
+        @pre_dispatch_outcome = Workflow::PreDispatchOutcome.allow
+      end
+
+      # Kept only for turns that have rules, so a turn without any records
+      # nothing; one without a record is judged again when it resumes.
+      def record_pre_dispatch_judged!(outcome)
+        if pre_dispatch_hooks.applicable? && recorded_pre_dispatch_digest != pre_dispatch_hooks.content_digest
+          log_action(JUDGED_ACTION_TYPE, { content_digest: pre_dispatch_hooks.content_digest })
+        end
+        outcome
+      end
+
+      def recorded_pre_dispatch_digest
+        action = @task.task_actions.where(action_type: JUDGED_ACTION_TYPE).order(:id).last
+        action&.payload&.dig("content_digest")
+      end
 
       # The Claude Channel path re-reads its trigger after screening. When
       # the text the rules judged has changed since (an edited merged
@@ -82,6 +111,7 @@ module Collavre
       def judge_pre_dispatch!
         @pre_dispatch_outcome = pre_dispatch_hooks.call
         block_pre_dispatch!(@pre_dispatch_outcome, @pre_dispatch_generation) if @pre_dispatch_outcome.block?
+        record_pre_dispatch_judged!(@pre_dispatch_outcome)
         # Recorded before an ask can pause the turn, so its resume has them.
         record_pre_dispatch_contexts!(@pre_dispatch_outcome)
         apply_pre_dispatch_ask!(@pre_dispatch_outcome) if @pre_dispatch_outcome.ask?

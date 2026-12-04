@@ -86,7 +86,7 @@ module Collavre
       assert_equal [], service.pre_dispatch_contexts
       calls = 0
       outcome = Workflow::PreDispatchOutcome.allow
-      fake = Struct.new(:call).new(outcome)
+      fake = Struct.new(:call, :applicable?).new(outcome, false)
 
       Workflow::PreDispatchHooks.stub(:new, ->(**) { calls += 1; fake }) do
         assert_same outcome, service.run_pre_dispatch_hooks!
@@ -95,15 +95,61 @@ module Collavre
       assert_equal 1, calls
     end
 
-    test "a resumed or no longer running turn is not judged again" do
+    test "a snapshot replay or no longer running turn is not judged again" do
       rule("block")
       Workflow::PreDispatchHooks.stub(:new, ->(**) { flunk "hooks must not run" }) do
-        @task.update!(pending_tool_call: { "kind" => Screening::PENDING_KIND })
-        assert_nil AiAgentService.new(@task).run_pre_dispatch_hooks!
+        @task.update!(pending_tool_call: { "kind" => "approval_gate" })
+        assert_nil turn_service.run_pre_dispatch_hooks!
 
         @task.update!(pending_tool_call: nil, status: "cancelled")
-        assert_nil AiAgentService.new(@task).run_pre_dispatch_hooks!
+        assert_nil turn_service.run_pre_dispatch_hooks!
       end
+    end
+
+    test "a screening resume of the text the rules judged is not judged again" do
+      secret_rule
+      assert_equal "allow", turn_service.run_pre_dispatch_hooks!.decision
+      judged = @task.task_actions.where(action_type: AiAgent::PreDispatch::JUDGED_ACTION_TYPE)
+      assert_equal 1, judged.count
+
+      @task.update!(pending_tool_call: { "kind" => Screening::PENDING_KIND })
+      hook_actions = @task.task_actions.where(action_type: "workflow_hook").count
+      assert_equal "allow", turn_service.run_pre_dispatch_hooks!.decision
+      assert_equal 1, judged.count
+      assert_equal hook_actions, @task.task_actions.where(action_type: "workflow_hook").count,
+                   "unchanged text is not judged again"
+      assert_equal Screening::PENDING_KIND, @task.reload.pending_tool_call["kind"], "screening takes its own decision"
+    end
+
+    test "a merged comment edited while screening approval is pending is judged before the turn resumes" do
+      absorbed = @creative.comments.create!(topic_id: @topic.id, user: users(:two), content: "harmless",
+                                            skip_dispatch: true)
+      secret_rule
+      @task.update!(trigger_event_payload: @context.merge(
+        Orchestration::TaskCoalescer::PAYLOAD_KEY => [ absorbed.id, @comment.id ]))
+      assert_equal "allow", turn_service.run_pre_dispatch_hooks!.decision
+
+      @task.update!(pending_tool_call: { "kind" => Screening::PENDING_KIND })
+      absorbed.update_column(:content, "token sk-live-123")
+      assert_raises(CancelledError) { turn_service.run_pre_dispatch_hooks! }
+
+      assert @task.reload.failed?, @task.status
+      decisions = @task.task_actions.where(action_type: "workflow_hook").map { |action| action.payload["decision"] }
+      assert_equal "block", decisions.last
+      assert_includes @creative.comments.where(user: @agent).last.content, "Secret"
+    end
+
+    test "a screening resume with no judged record is judged again" do
+      rule("block", { "reason" => "Not here" })
+      @task.update!(pending_tool_call: { "kind" => Screening::PENDING_KIND })
+      assert_raises(CancelledError) { turn_service.run_pre_dispatch_hooks! }
+      assert @task.reload.failed?, @task.status
+    end
+
+    test "a turn outside any rule container records no judged text" do
+      @creative.update!(data: {})
+      assert_equal "allow", turn_service.run_pre_dispatch_hooks!.decision
+      assert_not @task.task_actions.exists?(action_type: AiAgent::PreDispatch::JUDGED_ACTION_TYPE)
     end
 
     test "a blocked Claude Channel turn is never delivered" do
@@ -168,6 +214,17 @@ module Collavre
     end
 
     private
+
+    def turn_service
+      AiAgentService.new(@task).tap { |service| service.instance_variable_set(:@creative, @creative) }
+    end
+
+    def secret_rule
+      block = rule("block", { "reason" => "Secret" })
+      block.update!(data: Workflow::HookAuthorization.stamp(
+        block.data.deep_merge("workflow_rule" => { "when" => { "body_contains" => [ "sk-live" ] } }), @owner))
+      block
+    end
 
     def rule(type, handler = {})
       created = create_workflow_rule(parent: @container, event: "pre_dispatch", handler: { "type" => type }.merge(handler))

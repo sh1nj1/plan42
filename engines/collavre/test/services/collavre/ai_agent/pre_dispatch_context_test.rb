@@ -70,8 +70,12 @@ module Collavre
       @task.reload.update!(status: "running")
       screener = fake_screener(0.99)
 
-      sent = Workflow::PreDispatchHooks.stub(:new, ->(**) { flunk "a resumed turn runs no rules" }) { run_turn(screener) }
+      judged = -> { @task.task_actions.where(action_type: Workflow::PreDispatchHooks::ACTION_TYPE).count }
+      before = judged.call
 
+      sent = run_turn(screener)
+
+      assert_equal before, judged.call, "a resumed turn of the judged text runs no rules"
       assert_empty screener.calls, "the approval covers the rebuilt turn"
       assert_includes sent.map { |entry| entry[:parts].first[:text] },
                       AiAgent::WorkflowContext.text([ { rule_id: rule.id, content: "Use the release checklist" } ])
