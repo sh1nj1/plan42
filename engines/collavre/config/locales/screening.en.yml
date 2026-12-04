@@ -15,6 +15,7 @@ en:
         From: %{sender}
 
         %{excerpt}
+      screened_message: "Screened message"
       also_flagged: "Another screener also flagged this message."
       blocked_notice: "This message was not delivered to %{agent}: prompt-injection screening flagged it."
       unscreened_notice: "This message was not delivered to %{agent}: prompt-injection screening could not check it."

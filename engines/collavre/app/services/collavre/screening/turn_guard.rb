@@ -155,16 +155,25 @@ module Collavre
       end
 
       def approval_question(texts, verdict, approver)
-        excerpt = texts.map { |entry| entry[:text].to_s }.join("\n\n").truncate(EXCERPT_CHARS)
         locale = approver.locale.presence || I18n.default_locale
         key = verdict.verdict == "flagged" ? "flagged_approval_request" : "approval_request"
         question = I18n.t("collavre.screening.#{key}", locale: locale,
           agent: @agent.display_name, error: verdict.error || verdict.screener_id,
           sender: @principal&.display_name || I18n.t("collavre.screening.unknown_sender", locale: locale),
-          excerpt: excerpt.gsub(/^/, "> "))
+          excerpt: latest_message_excerpt(texts, locale))
         return question unless verdict.residual == "flagged"
 
         "#{question}\n\n#{I18n.t('collavre.screening.also_flagged', locale: locale)}"
+      end
+
+      # The earlier context is already visible in the chat, so the prompt
+      # shows only the newest message as it was screened, collapsed. Escaped
+      # so the untrusted text cannot close the block or inject markup.
+      def latest_message_excerpt(texts, locale)
+        latest = texts.reverse.find { |entry| entry[:source].to_s == "trigger" } || texts.last
+        text = ERB::Util.html_escape(latest&.dig(:text).to_s.truncate(EXCERPT_CHARS))
+        summary = I18n.t("collavre.screening.screened_message", locale: locale)
+        "<details><summary>#{summary}</summary>\n\n#{text.gsub(/^/, '> ')}\n\n</details>"
       end
 
       def block!(notice)
