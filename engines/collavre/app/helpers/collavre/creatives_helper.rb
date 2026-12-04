@@ -7,6 +7,12 @@ module Collavre
     # module: render_creative_progress is the only caller either way.
     include CreativeMoveHelper
 
+    # Defined here rather than as a CreativesController helper_method because
+    # CommentsController#fullscreen also renders creatives/index.
+    def any_filter_active?
+      Creatives::FilterState.new(params, include_archived: true).active?
+    end
+
     def render_tags(labels, class_name = nil, name_only = false)
       return "" if labels&.empty? or labels.nil?
 
