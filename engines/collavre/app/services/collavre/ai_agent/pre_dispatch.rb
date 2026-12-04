@@ -8,6 +8,8 @@ module Collavre
     # it here, an ask pauses it, and context rules add text for the agent.
     # Screening still runs afterwards and no rule can skip it.
     module PreDispatch
+      CONTEXT_ACTION_TYPE = "pre_dispatch_context"
+
       # Memoized: the first call decides the turn. A turn resuming from an
       # owner's answer to an ask takes that answer first (PreDispatchApproval):
       # a denial ends it, an approval of unchanged content lets it through
@@ -27,12 +29,34 @@ module Collavre
         judge_pre_dispatch!
       end
 
-      # Context the matching rules add to this turn, in priority order.
+      # Context the matching rules add to this turn, in priority order and
+      # within WorkflowContext::MAX_TOTAL_CHARS. A turn that resumes from an
+      # approval runs no rules, so it carries what its first attempt recorded:
+      # a resumed turn whose prompt is rebuilt then screens and sends the
+      # same text that was approved.
       def pre_dispatch_contexts
-        @pre_dispatch_outcome&.contexts || []
+        @pre_dispatch_contexts ||= recorded_pre_dispatch_contexts
       end
 
       private
+
+      # An empty result is recorded only when it supersedes an earlier
+      # attempt's snapshot (a retried task keeps its actions), so a later
+      # approval resume cannot restore context this attempt no longer has.
+      def record_pre_dispatch_contexts!(outcome)
+        @pre_dispatch_contexts = WorkflowContext.cap(outcome.contexts.map do |entry|
+          rule_creative = Creative.find_by(id: entry[:rule_id])
+          entry.merge(author_id: Workflow::HookAuthorization.new(rule_creative).author&.id)
+        end)
+        return if @pre_dispatch_contexts.empty? && recorded_pre_dispatch_contexts.empty?
+
+        log_action(CONTEXT_ACTION_TYPE, { contexts: @pre_dispatch_contexts })
+      end
+
+      def recorded_pre_dispatch_contexts
+        action = @task.task_actions.where(action_type: CONTEXT_ACTION_TYPE).order(:id).last
+        Array(action&.payload&.dig("contexts")).map(&:symbolize_keys)
+      end
 
       # The LLM path: the turn's creative is known before its prompt is
       # built, so the rules run first and a blocked turn builds nothing.
@@ -45,6 +69,8 @@ module Collavre
       def judge_pre_dispatch!
         @pre_dispatch_outcome = pre_dispatch_hooks.call
         block_pre_dispatch!(@pre_dispatch_outcome, @pre_dispatch_generation) if @pre_dispatch_outcome.block?
+        # Recorded before an ask can pause the turn, so its resume has them.
+        record_pre_dispatch_contexts!(@pre_dispatch_outcome)
         apply_pre_dispatch_ask!(@pre_dispatch_outcome) if @pre_dispatch_outcome.ask?
         @pre_dispatch_outcome
       end

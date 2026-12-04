@@ -10,8 +10,9 @@ module Collavre
       DEFAULT_CREATIVE_CONTEXT_SIZE = 100_000
       DEFAULT_CONTEXT_CREATIVES_TOTAL_SIZE = 50_000
 
-      def initialize(agent:, context:, original_comment: nil, task: nil)
+      def initialize(agent:, context:, original_comment: nil, task: nil, workflow_contexts: [])
         @task = task
+        @workflow_contexts = workflow_contexts
         @agent = agent
         @context = context
         @original_comment = original_comment
@@ -25,6 +26,9 @@ module Collavre
         append_context_creatives(messages)
         append_referenced_creative_contexts(messages)
         had_history = append_chat_history(messages)
+        # Right before the trigger, and kept with it for session-backed agents
+        # (SessionContextResolver): rules add it to this turn only.
+        messages << WorkflowContext.message(@workflow_contexts) if @workflow_contexts.any?
         append_trigger_message(messages)
         append_task_identity(messages)
         PromptBudget.enforce!(messages, @agent, history_notice: @history_notice)

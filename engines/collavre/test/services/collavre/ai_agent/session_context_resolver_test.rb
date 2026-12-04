@@ -99,6 +99,19 @@ module Collavre
         assert_equal false, result[:context_changed]
       end
 
+      test "incremental payload keeps the workflow rule context added to this turn" do
+        agent = build_agent(supports_session: true)
+        context = WorkflowContext.message([ { rule_id: 7, content: "Reply in haiku" } ])
+        messages = @full_messages.dup.insert(-2, context)
+        messages_data = { messages: messages, first_message: false, context_changed: false }
+
+        result = SessionContextResolver.new(
+          agent: agent, messages_data: messages_data, system_prompt: @system_prompt
+        ).resolve
+
+        assert_equal [ :workflow_context, :trigger ], result[:messages].map { |m| m[:kind] }
+      end
+
       test "incremental payload preserves multiple trigger messages" do
         agent = build_agent(supports_session: true)
         messages_with_two_triggers = @full_messages + [
