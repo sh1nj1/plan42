@@ -8,7 +8,7 @@
   <div class="workflow-rule-templates" data-role="templates" hidden>
     <p class="workflow-rule-hint"><%= t("#{panel}.start_hint") %></p>
     <div class="workflow-rule-template-list">
-      <% { "child_added" => "📥", "comment" => "💬", "pr_monitor" => "🔗", "blank" => "＋" }.each do |key, icon| %>
+      <% { "child_added" => "📥", "comment" => "💬", "pr_monitor" => "🔗", "secret_guard" => "🛡️", "turn_context" => "📌", "blank" => "＋" }.each do |key, icon| %>
         <button type="button" class="workflow-rule-template" data-template="<%= key %>">
           <span aria-hidden="true"><%= icon %></span>
           <strong><%= t("#{panel}.templates.#{key}.title") %></strong>
@@ -23,21 +23,29 @@
       <span><%= t("#{panel}.who") %></span>
       <div class="workflow-rule-agents" data-role="agents"></div>
     </div>
+    <p class="workflow-rule-hint" data-role="pre-dispatch-row"><%= t("#{panel}.pre_dispatch_hint") %></p>
+    <label class="workflow-rule-row" data-role="pre-dispatch-row"><span><%= t("#{panel}.action") %></span>
+      <select data-field="handler.action">
+        <% Collavre::Workflow::Rule::DIRECTIVE_TYPES.each do |type| %>
+          <option value="<%= type %>"><%= t("#{panel}.handlers.#{type}") %></option>
+        <% end %>
+      </select>
+    </label>
+    <label class="workflow-rule-row" data-role="reason-row"><span><%= t("#{panel}.reason") %></span>
+      <input type="text" data-field="handler.reason" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["reason"] %>" placeholder="<%= t("#{panel}.reason_placeholder") %>">
+    </label>
+    <label class="workflow-rule-row" data-role="content-row"><span><%= t("#{panel}.context_content") %></span>
+      <textarea data-field="handler.content" rows="4" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["content"] %>" placeholder="<%= t("#{panel}.context_content_placeholder") %>"></textarea>
+    </label>
     <label class="workflow-rule-row" data-role="tool-row"><span><%= t("#{panel}.tool_name") %></span>
       <input type="text" data-field="handler.name" maxlength="64" spellcheck="false" placeholder="pr_monitor">
     </label>
     <label class="workflow-rule-row" data-role="tool-row"><span><%= t("#{panel}.tool_arguments") %></span>
       <textarea data-field="handler.arguments" rows="3" spellcheck="false"></textarea>
     </label>
-    <label class="workflow-rule-row" data-role="context-row"><span><%= t("#{panel}.directive_content") %></span>
-      <textarea data-field="handler.content" rows="4" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["content"] %>" spellcheck="false"></textarea>
-    </label>
-    <label class="workflow-rule-row" data-role="directive-row"><span><%= t("#{panel}.directive_reason") %></span>
-      <input type="text" data-field="handler.reason" maxlength="<%= Collavre::Workflow::Rule::DIRECTIVE_LIMITS["reason"] %>" spellcheck="false">
-    </label>
     <details class="workflow-rule-advanced">
       <summary><%= t("#{panel}.advanced") %></summary>
-      <label class="workflow-rule-row"><span><%= t("#{panel}.handler") %></span>
+      <label class="workflow-rule-row" data-role="handler-row"><span><%= t("#{panel}.handler") %></span>
         <select data-field="handler.type">
           <% Collavre::Workflow::Rule::HANDLER_TYPES.each do |type| %>
             <option value="<%= type %>"><%= t("#{panel}.handlers.#{type}") %></option>
