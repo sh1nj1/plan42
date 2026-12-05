@@ -47,6 +47,50 @@ class AiAgentServiceTest < ActiveSupport::TestCase
     ActiveJob::Base.queue_adapter = previous
   end
 
+  test "gateway interruption suspends the turn and keeps the partial reply for the resume" do
+    @task.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(@task.trigger_event_payload))
+    previous = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :test
+    client = Object.new
+    client.define_singleton_method(:handed_off?) { true }
+    client.define_singleton_method(:chat) do |*args, **kwargs, &block|
+      block.call("Partial answer")
+      raise Collavre::GatewayInterruptedError, "Gateway error: gateway shutting down"
+    end
+    freeze_time do
+      AiClient.stub(:new, client) do
+        assert_raises(Collavre::TaskSuspendedError) { AiAgentService.new(@task).call }
+      end
+      @task.reload
+      assert_equal "suspended", @task.status
+      assert_equal "gateway_restart", @task.suspend_reason
+      assert_equal Collavre::AiAgent::GatewayInterruption::RESUME_DELAY.from_now, @task.resume_not_before
+    end
+    assert_equal "Partial answer", @task.trigger_event_payload.dig("resume_context", "partial_reply")
+    assert_equal "gateway_restart", @task.trigger_event_payload.dig("resume_context", "reason")
+    assert_nil @task.reply_comment
+    assert_includes @creative.comments.order(:id).last.content,
+                    I18n.t("collavre.orchestration.suspension.suspended.gateway_restart", agent: @agent.display_name)
+  ensure
+    ActiveJob::Base.queue_adapter = previous
+  end
+
+  test "gateway interruption losing to a stop unwinds as a cancellation" do
+    @task.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(@task.trigger_event_payload))
+    task = @task
+    client = Object.new
+    client.define_singleton_method(:handed_off?) { false }
+    client.define_singleton_method(:chat) do |*args, **kwargs, &block|
+      Collavre::Task.where(id: task.id).update_all(status: "cancelled")
+      raise Collavre::GatewayInterruptedError, "Gateway error: gateway shutting down"
+    end
+    AiClient.stub(:new, client) do
+      assert_raises(Collavre::CancelledError) { AiAgentService.new(@task).call }
+    end
+    assert_equal "cancelled", @task.reload.status
+    assert_nil @task.suspend_reason
+  end
+
   [
     { kind: "approval_gate", decision: { decision: "approved" } },
     { approved: true, result: { success: true }, messages: [ { role: "user", content: "Old snapshot" } ] },

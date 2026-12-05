@@ -29,5 +29,14 @@ module Collavre
         @code = code
       end
     end
+
+    # The gateway, not the provider behind it, ended the request: it shut down
+    # or restarted, stopped heartbeating, lost the job or never picked it up.
+    # A Faraday::ConnectionFailed so RubyLLM treats it like any dropped
+    # connection, and recognisable through RubyLLM's wrapping (as the cause of
+    # its ConnectionError) so AiClient can suspend the turn instead of ending
+    # it in an "AI Error" reply.
+    class Interrupted < Faraday::ConnectionFailed
+    end
   end
 end

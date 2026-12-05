@@ -481,13 +481,16 @@ module Collavre
         @agent.update!(endpoint_health_status: :unknown)
         offline = task_for(status: "suspended", suspend_reason: "agent_offline")
         restarted = task_for(status: "suspended", suspend_reason: "server_restart", trigger: comment("Restart"))
+        gateway = task_for(status: "suspended", suspend_reason: "gateway_restart", trigger: comment("Gateway"))
 
         assert_equal :unknown, @agent.agent_liveness_status
         assert_not TaskResumer.agent_available?(@agent, task: offline)
+        assert_not TaskResumer.agent_available?(@agent, task: gateway)
         assert TaskResumer.agent_available?(@agent, task: restarted)
 
         @agent.stub(:agent_liveness_status, :online) do
           assert TaskResumer.agent_available?(@agent, task: offline)
+          assert TaskResumer.agent_available?(@agent, task: gateway)
         end
       end
 

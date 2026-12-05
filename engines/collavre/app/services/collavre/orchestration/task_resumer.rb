@@ -38,6 +38,9 @@ module Collavre
 
       NOTICE_SCOPE = "collavre.orchestration.suspension"
 
+      # Suspend reasons whose turn resumes only once the agent is seen online.
+      AWAIT_ONLINE_REASONS = %w[agent_offline gateway_restart].freeze
+
       class << self
         # @param execution_generation [String, nil] the ExecutionFence generation
         #   the caller acted on. When given, a task that has since been resumed
@@ -156,8 +159,9 @@ module Collavre
         #   read only when the columns exist) holds every resume.
         # - A turn on a Claude Channel session topic belongs to that one
         #   session: another live session of the same agent does not answer it.
-        # - A turn suspended because the agent went offline waits for positive
-        #   evidence it is back from agents that report liveness at all.
+        # - A turn suspended because the agent (or the gateway in front of it)
+        #   went away waits for positive evidence it is back from agents that
+        #   report liveness at all.
         # - Otherwise only positive evidence of being offline blocks: an agent
         #   with no liveness signal (:unknown) — e.g. after a server restart —
         #   would otherwise wait out the whole TTL for nothing.
@@ -166,7 +170,7 @@ module Collavre
           return false unless claude_channel_reachable?(agent, task)
 
           status = agent.agent_liveness_status
-          return status == :online if task&.suspend_reason == "agent_offline" && reports_liveness?(agent)
+          return status == :online if task&.suspend_reason.in?(AWAIT_ONLINE_REASONS) && reports_liveness?(agent)
 
           status != :offline
         end

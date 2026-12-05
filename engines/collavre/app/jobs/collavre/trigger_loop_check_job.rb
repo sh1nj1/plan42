@@ -121,7 +121,9 @@ module Collavre
       /(?:request|connection|server)\s+timed?\s*out/i,
       /connection\s*(refused|reset|closed)/i,
       /internal\s*server\s*error/i,
-      /\b50[234]\b.*(?:error|gateway|unavailable)/i
+      /\b50[234]\b.*(?:error|gateway|unavailable)/i,
+      # Reverse-tunnel gateway failures, worded as GatewayTunnel reports them.
+      /Gateway error: |gateway shutting down|Gateway stopped responding|Gateway lost the request/
     ].freeze
 
     class << self

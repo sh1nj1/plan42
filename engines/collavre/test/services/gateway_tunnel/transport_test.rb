@@ -136,6 +136,17 @@ class GatewayTunnelTransportTest < ActiveSupport::TestCase
     Collavre::GatewayTunnel::Exchange.stub(:new, timeout) do
       assert_raises(Faraday::TimeoutError) { connection.get("models") }
     end
+    gone = ->(**) { FakeExchange.new(error: Collavre::GatewayTunnel::Error.new("Gateway error: gateway shutting down", code: "tunnel_gateway_error")) }
+    Collavre::GatewayTunnel::Exchange.stub(:new, gone) do
+      error = assert_raises(Collavre::GatewayTunnel::Interrupted) { connection.get("models") }
+      assert_kind_of Faraday::ConnectionFailed, error
+      assert_equal "Gateway error: gateway shutting down", error.message
+    end
+    stopped = ->(**) { FakeExchange.new(error: Collavre::GatewayTunnel::Error.new("stopped", code: "tunnel_cancelled")) }
+    Collavre::GatewayTunnel::Exchange.stub(:new, stopped) do
+      error = assert_raises(Faraday::ConnectionFailed) { connection.get("models") }
+      assert_not_kind_of Collavre::GatewayTunnel::Interrupted, error
+    end
     assert_raises(Faraday::ConnectionFailed) { Faraday.new("http://example.com") { |f| f.adapter Collavre::GatewayTunnel::FaradayAdapter }.get("/") }
 
     @gateway.update!(active: false)
