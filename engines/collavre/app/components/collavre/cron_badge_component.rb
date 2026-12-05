@@ -31,6 +31,18 @@ module Collavre
       "\n#{task_message_value(task)}"
     end
 
+    def paused?(task)
+      recurring_task_paused?(task)
+    end
+
+    def task_classes(task)
+      paused?(task) ? "cron-task cron-task--paused" : "cron-task"
+    end
+
+    def pause_toggle_label(task)
+      t(paused?(task) ? "collavre.crons.resume" : "collavre.crons.pause")
+    end
+
     def next_run(task)
       task.next_time
     end
