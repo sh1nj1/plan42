@@ -102,6 +102,27 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     }
   })
 
+  test('restores the server preference when the stored browser selection is malformed', async () => {
+    document.body.dataset.currentUserId = '7'
+    sessionStorage.setItem(controller.reloadTopicPickKey, '{')
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe('2')
+    expect(changeEvents.at(-1).topicId).toBe('2')
+    expect(saveLastTopic).not.toHaveBeenCalled()
+  })
+
   test('a newer selection from another tab supersedes the pending reload selection', () => {
     document.body.dataset.currentUserId = '7'
     controller.selectTopic('3', { userInitiated: true })
