@@ -144,3 +144,11 @@ Plans timeline and tagging for creatives.
 /plans                       # Plans index
 /creative_plan               # Plan association for a creative
 ```
+
+## Translation Engine (`engines/collavre_translation/`)
+
+Translates creative titles, bodies, and comments into English or Korean for
+eligible readers. It owns the translation cache, reader preference, and
+background jobs on the `translations` queue. Edits, exports, and agent context
+continue to use the source text. See the [translation engine guide](../engines/collavre_translation/README.md)
+for model configuration, reader permissions, and worker setup.

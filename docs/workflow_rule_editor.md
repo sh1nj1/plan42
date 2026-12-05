@@ -85,6 +85,22 @@ routing finds nobody (for example an event without a topic and no agent with a
 matching routing expression), no instruction is posted and the execution is sealed
 with reason `no_eligible_agent`; the event does not fall through to another rule.
 
+### Jev arbitration
+
+The `jev_bid` arbitration strategy applies when ordinary agent routing reaches
+arbitration for an ambient comment. It filters ineligible candidates and asks
+the Jev routing judge to choose a responder or nobody. A decision above the high
+confidence threshold is applied if the selected agent has the required
+capability. Confidence below the low threshold leaves the comment unanswered.
+Intermediate confidence, an unavailable judge, or a selected agent lacking the
+required capability falls back to heuristic bidding.
+
+To try it for one creative, add an arbitration override in **Admin →
+Orchestration** with `scope_type: Creative`, the creative ID as `scope_id`, and
+`strategy: jev_bid` in the configuration. Forced routes such as explicit mentions
+and a pinned primary agent bypass this arbitration. Fresh judgments are recorded
+as `routing_decision` activity entries.
+
 ## Hook rules
 
 Hook events act around an agent turn instead of routing it to a responder.

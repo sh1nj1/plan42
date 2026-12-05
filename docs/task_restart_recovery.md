@@ -24,9 +24,18 @@ gateway probes enqueue recovery for online agents that have suspended work.
 Every positive probe can retry this trigger, so enqueue failure does not
 require a second offline-to-online transition.
 
+## Gateway restart during a turn
+
+When the agent gateway interrupts an in-flight request, Collavre finalizes the
+stream so far and suspends the same task with reason `gateway_restart`. A
+positive gateway health probe can trigger resumption. The recurring sweep also
+retries after the suspension delay. The resumed attempt receives context about
+the partial response and completed actions.
+
 ## Solid Queue ownership
 
-The implementation targets the installed Solid Queue 1.7.0 behavior:
+The implementation relies on the Solid Queue behavior described below. See
+[Gemfile.lock](../Gemfile.lock) for the installed version.
 
 - Workers claim jobs in `solid_queue_claimed_executions`, linked to a process.
 - Process heartbeats default to 60 seconds. The alive threshold defaults to

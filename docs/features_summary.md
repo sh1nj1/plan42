@@ -115,11 +115,13 @@
 
 ### External Services
 *   **Google Calendar**: Integration for meeting scheduling.
-*   **Github**:
+*   **GitHub**:
     *   **Webhooks**: Handle GitHub events.
     *   **PR Analysis**: Automatic analysis of Pull Requests.
     *   **Popup**: GitHub integration interface.
     *   **Admin Control**: Configuration restricted to admins.
+*   **Slack** integrates linked channels with creative discussions.
+*   **Translation** displays eligible creatives and comments in the reader’s English or Korean locale.
 
 ## Administration
 

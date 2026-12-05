@@ -81,8 +81,8 @@ Trigger loops remain placement-local. Loop starts take the topic lock before the
 creative row, the same order as topic moves.
 
 The writer audit additionally found existing serialization in human-comment loop
-resumption (`creative.with_lock`), Linear inbound updates/removal, the Linear
-outbound job, and History application (locked rows before snapshot validation).
+resumption (`creative.with_lock`) and History application (locked rows before
+snapshot validation).
 GitHub Markdown source updates affect externally managed, read-only creatives,
 which cannot enter the type-transition path. New creative/inbox/import creation
 has no pre-existing row/type to overwrite. Any future writer on an existing
