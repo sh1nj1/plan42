@@ -143,7 +143,46 @@ class CliProxyToolUsageTest < ActiveSupport::TestCase
     client.send(:context)[:user] = agent
     client.instance_variable_set(:@model, "paperclip/codex_local")
     client.chat([])
-    assert_equal({ x_cli_events: "reasoning" }, conversation.params)
+    assert_equal({ x_cli_events: "reasoning", service_tier: "default" }, conversation.params)
+  end
+
+  test "codex_local sends the agent's Fast mode as service_tier on every request" do
+    agent = users(:ai_bot)
+    [ [ true, "priority" ], [ false, "default" ] ].each do |fast_mode, tier|
+      agent.codex_fast_mode = fast_mode
+      client, conversation = client_with([])
+      client.send(:context)[:user] = agent
+      client.instance_variable_set(:@model, "paperclip/codex_local/gpt-5.4")
+      client.chat([])
+      assert_equal tier, conversation.params[:service_tier]
+    end
+  end
+
+  test "a Fast agent on a codex_local model without Fast support sends service_tier default" do
+    agent = users(:ai_bot)
+    agent.codex_fast_mode = true
+    client, conversation = client_with([])
+    client.send(:context)[:user] = agent
+    client.instance_variable_set(:@model, "paperclip/codex_local/gpt-5.3")
+    client.chat([])
+    assert_equal "default", conversation.params[:service_tier]
+  end
+
+  test "service_tier is omitted without an agent or outside codex_local" do
+    client, conversation = client_with([])
+    client.instance_variable_set(:@model, "paperclip/codex_local")
+    client.chat([])
+    assert_not conversation.params.key?(:service_tier)
+
+    agent = users(:ai_bot)
+    agent.codex_fast_mode = true
+    %w[paperclip/claude_local paperclip/codex_custom].each do |model|
+      client, conversation = client_with([])
+      client.send(:context)[:user] = agent
+      client.instance_variable_set(:@model, model)
+      client.chat([])
+      assert_not conversation.params.key?(:service_tier), model
+    end
   end
 
   %w[claude_local codex_local].each do |adapter|
@@ -163,6 +202,7 @@ class CliProxyToolUsageTest < ActiveSupport::TestCase
         assert_equal adapter == "codex_local", logged["codex_fast_mode_configured"]
         client.ask("Summary")
         assert_equal logged, Collavre::ActivityLog.order(:id).last.log.fetch("run_options")
+        assert_equal(adapter == "codex_local" ? "priority" : :omitted, conversation.params.fetch(:service_tier, :omitted))
         if expected
           assert_equal expected, conversation.params[:reasoning_effort]
         else
