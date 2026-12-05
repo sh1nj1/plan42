@@ -41,6 +41,7 @@ module Tools
           topic_id: args["topic_id"],
           agent_id: args["agent_id"],
           message: args["message"], once: args["once"] == true,
+          paused: recurring_task_paused?(task, args),
           created_at: task.created_at&.iso8601
         }
       end

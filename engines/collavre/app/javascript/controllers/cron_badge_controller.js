@@ -13,6 +13,9 @@ export default class extends Controller {
     deleteConfirm: String,
     deleteError: String,
     updateError: String,
+    pauseLabel: String,
+    resumeLabel: String,
+    pauseError: String,
   }
 
   stopPropagation(event) {
@@ -47,6 +50,40 @@ export default class extends Controller {
       this.finishMessageSave(task, operationId)
       releaseTreeReload()
     }
+  }
+
+  async togglePause(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    const button = event.currentTarget
+    const task = button.closest('[data-cron-badge-target="task"]')
+    const paused = button.dataset.cronPaused !== 'true'
+    const releaseTreeReload = this.holdCreativeTreeReload()
+    button.disabled = true
+
+    try {
+      const response = await this.fetchWithCsrfRetry(button.dataset.cronUpdateUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused }),
+      })
+      if (!response.ok) throw new Error(`Cron pause toggle failed (${response.status})`)
+
+      this.applyPausedState(task, button, paused)
+      invalidateCreativeTree()
+    } catch (error) {
+      console.error(error)
+      await alertDialog(this.pauseErrorValue)
+    } finally {
+      button.disabled = false
+      releaseTreeReload()
+    }
+  }
+
+  applyPausedState(task, button, paused) {
+    task?.classList.toggle('cron-task--paused', paused)
+    button.dataset.cronPaused = String(paused)
+    button.textContent = paused ? this.resumeLabelValue : this.pauseLabelValue
   }
 
   holdCreativeTreeReload() {

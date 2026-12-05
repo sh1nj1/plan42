@@ -14,6 +14,9 @@ module Collavre
   # `wait: 1.minute`. Boot-time scheduling is handled by the engine
   # initializer (see collavre/engine.rb).
   #
+  # Paused tasks (`paused: true` in their arguments) are skipped entirely;
+  # resuming does not backfill occurrences missed while paused.
+  #
   # Duplicate-execution guard: uses Rails.cache with a per-task, per-minute
   # key so that even if this job runs twice in the same minute window,
   # each task fires at most once. (This cache is process-local and acceptable
@@ -23,6 +26,8 @@ module Collavre
   # duplicate scheduler chains — works across all environments without
   # shared cache infrastructure.
   class CronSchedulerJob < ApplicationJob
+    include Crons::RecurringTaskArguments
+
     queue_as :default
 
     def perform
@@ -30,6 +35,7 @@ module Collavre
       dynamic_tasks = SolidQueue::RecurringTask.where(static: false)
 
       dynamic_tasks.find_each do |task|
+        next if recurring_task_paused?(task)
         next unless schedule_matches?(task, now)
         next if already_dispatched?(task, now)
 
@@ -92,7 +98,7 @@ module Collavre
     end
 
     def cron_arguments(task, arguments)
-      arguments.except(:once).merge(
+      arguments.except(:once, :paused).merge(
         recurring_task_id: run_once?(task) ? nil : task.id
       )
     end

@@ -14,3 +14,7 @@ ko:
       update_error: 예약 작업 메시지를 수정하지 못했습니다. 다시 시도해 주세요.
       message_required: 예약 작업 메시지를 입력해 주세요.
       not_available: 정보 없음
+      pause: 일시 중지
+      resume: 재개
+      paused: 일시 중지됨
+      pause_error: 예약 작업 상태를 변경하지 못했습니다. 다시 시도해 주세요.

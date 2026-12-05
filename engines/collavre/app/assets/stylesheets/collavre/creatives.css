@@ -1065,7 +1065,21 @@ creative-tree-row.is-being-edited .creative-tree {
     gap: var(--space-2);
 }
 
+.cron-task-paused-status {
+    font-weight: 600;
+}
+
+.cron-task:not(.cron-task--paused) .cron-task-paused-status,
+.cron-task--paused .cron-task-next-run {
+    display: none;
+}
+
+.cron-task--paused code {
+    opacity: 0.6;
+}
+
 .cron-task-save,
+.cron-task-pause-toggle,
 .cron-task-delete {
     flex: 1;
     justify-content: center;

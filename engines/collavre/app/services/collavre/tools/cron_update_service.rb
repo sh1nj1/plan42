@@ -8,22 +8,24 @@ module Tools
     include Collavre::Crons::RecurringTaskArguments
 
     tool_name "cron_update"
-    tool_description "Update the schedule, message, or description of an existing recurring job. Only jobs for creatives you have write access to can be updated."
+    tool_description "Update the schedule, message, or description of an existing recurring job, or pause/resume it. A paused job keeps its configuration but does not run; resuming does not replay missed runs. Only jobs for creatives you have write access to can be updated."
 
     tool_param :key, description: "The unique key of the cron job to update.", required: true
     tool_param :schedule, description: "New cron schedule expression (optional).", required: false
     tool_param :message, description: "New message content (optional).", required: false
     tool_param :description, description: "New description (optional).", required: false
+    tool_param :paused, description: "Set true to pause the job, false to resume it (optional).", required: false
 
     sig do
       params(
         key: String,
         schedule: T.nilable(String),
         message: T.nilable(String),
-        description: T.nilable(String)
+        description: T.nilable(String),
+        paused: T.nilable(T::Boolean)
       ).returns(T::Hash[Symbol, T.untyped])
     end
-    def call(key:, schedule: nil, message: nil, description: nil)
+    def call(key:, schedule: nil, message: nil, description: nil, paused: nil)
       raise "Current.user is required" unless Current.user
 
       task = SolidQueue::RecurringTask.find_by(key: key, static: false)
@@ -44,10 +46,8 @@ module Tools
         task.schedule = schedule
       end
 
-      if message.present?
-        new_args = args.merge("message" => message)
-        task.arguments = [ new_args.symbolize_keys ]
-      end
+      new_args = updated_arguments(args, message: message, paused: paused)
+      task.arguments = [ new_args.symbolize_keys ] unless new_args == args
 
       task.description = description if description.present?
 
@@ -60,8 +60,18 @@ module Tools
         key: task.key,
         schedule: task.schedule,
         description: task.description,
+        paused: recurring_task_paused?(task, new_args),
         next_run: task.next_time&.iso8601
       }
+    end
+
+    private
+
+    def updated_arguments(args, message:, paused:)
+      args = args.merge("message" => message) if message.present?
+      return args if paused.nil?
+
+      paused ? args.merge("paused" => true) : args.except("paused")
     end
   end
 end

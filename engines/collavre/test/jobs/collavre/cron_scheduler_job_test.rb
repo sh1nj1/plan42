@@ -309,5 +309,39 @@ module Collavre
         CronSchedulerJob.perform_now
       end
     end
+
+    test "skips paused tasks and keeps paused run-once tasks" do
+      recurring = SolidQueue::RecurringTask.create!(
+        key: "cron_test_paused", class_name: "Collavre::CronActionJob", schedule: "*/5 * * * *",
+        queue_name: "default", static: false,
+        arguments: [ { creative_id: 1, topic_id: nil, agent_id: 1, message: "test", paused: true } ]
+      )
+      once = SolidQueue::RecurringTask.create!(
+        key: "cron_test_paused_once", class_name: "Collavre::CronActionJob", schedule: "*/5 * * * *",
+        queue_name: "default", static: false,
+        arguments: [ { creative_id: 1, topic_id: nil, agent_id: 1, message: "test", once: true, paused: true } ]
+      )
+
+      assert_no_enqueued_jobs(only: Collavre::CronActionJob) do
+        CronSchedulerJob.perform_now
+      end
+      assert SolidQueue::RecurringTask.exists?(recurring.id)
+      assert SolidQueue::RecurringTask.exists?(once.id)
+    end
+
+    test "does not pass the paused flag to the cron action job" do
+      task = SolidQueue::RecurringTask.create!(
+        key: "cron_test_resumed", class_name: "Collavre::CronActionJob", schedule: "*/5 * * * *",
+        queue_name: "default", static: false,
+        arguments: [ { creative_id: 1, topic_id: nil, agent_id: 1, message: "test", paused: false } ]
+      )
+
+      assert_enqueued_with(
+        job: Collavre::CronActionJob,
+        args: [ { creative_id: 1, topic_id: nil, agent_id: 1, message: "test", recurring_task_id: task.id } ]
+      ) do
+        CronSchedulerJob.perform_now
+      end
+    end
   end
 end

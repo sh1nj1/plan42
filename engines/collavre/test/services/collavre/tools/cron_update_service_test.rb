@@ -82,6 +82,32 @@ module Collavre
       ensure
         static_task&.destroy
       end
+
+      test "pauses and resumes a job while preserving its arguments" do
+        result = CronUpdateService.new.call(key: @task.key, paused: true)
+        assert result[:success]
+        assert_equal true, result[:paused]
+        args = @task.reload.arguments.first.stringify_keys
+        assert_equal true, args["paused"]
+        assert_equal "original message", args["message"]
+
+        result = CronUpdateService.new.call(key: @task.key, message: "edited while paused")
+        assert_equal true, result[:paused]
+        assert_equal true, @task.reload.arguments.first.stringify_keys["paused"]
+
+        result = CronUpdateService.new.call(key: @task.key, paused: false)
+        assert_equal false, result[:paused]
+        args = @task.reload.arguments.first.stringify_keys
+        assert_not args.key?("paused")
+        assert_equal "edited while paused", args["message"]
+      end
+
+      test "leaves arguments untouched when neither message nor paused changes" do
+        CronUpdateService.new.call(key: @task.key, paused: false)
+
+        assert_equal "original message", @task.reload.arguments.first.stringify_keys["message"]
+        assert_not @task.arguments.first.stringify_keys.key?("paused")
+      end
     end
   end
 end

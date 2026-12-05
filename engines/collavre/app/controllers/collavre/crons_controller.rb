@@ -11,15 +11,15 @@ module Collavre
       task = find_recurring_task
       return head :not_found unless task
 
-      message = params[:message].to_s
-      if message.blank?
+      changes = update_params
+      if changes.empty? || changes.key?(:message) && changes[:message].blank?
         return render json: { error: t("collavre.crons.message_required") }, status: :unprocessable_entity
       end
 
-      result = Tools::CronUpdateService.new.call(key: task.key, message: message)
+      result = Tools::CronUpdateService.new.call(key: task.key, **changes)
       return render json: result, status: :unprocessable_entity if result[:error]
 
-      render json: { message: message }
+      render json: changes.merge(paused: result[:paused])
     end
 
     def destroy
@@ -35,6 +35,13 @@ module Collavre
 
     def set_creative
       @creative = Creative.find(params[:creative_id]).effective_origin
+    end
+
+    def update_params
+      changes = {}
+      changes[:message] = params[:message].to_s if params.key?(:message)
+      changes[:paused] = ActiveModel::Type::Boolean.new.cast(params[:paused]) if params.key?(:paused)
+      changes
     end
 
     def recurring_tasks
