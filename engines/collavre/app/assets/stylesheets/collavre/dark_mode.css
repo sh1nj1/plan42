@@ -133,9 +133,10 @@ section.creative {
   background: var(--surface-section);
 }
 
+/* Element-level reset: keep input buttons at element specificity so any
+ * component class (.btn, .primary-action-button, ...) can size them. */
 button,
-input[type="button"],
-input[type="submit"] {
+input:where([type="button"], [type="submit"]) {
   border: none;
   border-radius: var(--radius-2);
   padding: 2px 4px;
