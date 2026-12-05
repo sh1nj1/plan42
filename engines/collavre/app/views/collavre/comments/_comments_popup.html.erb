@@ -7,6 +7,7 @@
      data-fullscreen="<%= fullscreen %>"
      data-comments--loop-status-labels-value="<%= t('collavre.trigger_loop.status').to_json %>"
      data-docked="<%= docked %>"
+     <% if docked %>data-action="pagehide@window->comments--popup#saveDockedChat"<% end %>
      data-docked-empty-text="<%= t('collavre.creatives.workspace.select_chat') %>"
      data-default-title="<%= t('collavre.comments.comments') %>"
      data-close-label="<%= t('collavre.comments.close') %>"
