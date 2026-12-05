@@ -21,6 +21,22 @@ module CollavreGithub
       assert_requested fresh
     end
 
+    test "reads the stored token under the row lock rotation holds" do
+      Account.find(@account.id).update!(token: "gho_new")
+      stub_request(:get, "https://api.github.com/user").with(headers: { "Authorization" => "token gho_old" })
+        .to_return(status: 401)
+      stub_request(:get, "https://api.github.com/user").with(headers: { "Authorization" => "token gho_new" })
+        .to_return(status: 200, body: { login: "me" }.to_json, headers: { "Content-Type" => "application/json" })
+      relation_locks = []
+      original = Account.method(:lock)
+      Account.stub(:lock, ->(*args) { relation_locks << args; original.call(*args) }) do
+        proxy = TokenRefreshingClient.new(Octokit::Client.new(access_token: "gho_old"), @account)
+        assert_equal "me", proxy.user[:login]
+      end
+
+      assert_equal 1, relation_locks.size
+    end
+
     test "gives up when the stored token is unchanged" do
       stub = stub_request(:get, "https://api.github.com/repos/acme/app/pulls/1").to_return(status: 401)
 

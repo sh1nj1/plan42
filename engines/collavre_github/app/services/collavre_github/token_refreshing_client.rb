@@ -28,11 +28,19 @@ module CollavreGithub
     def refresh_token!
       return false unless @account&.persisted?
 
-      fresh = @account.class.find_by(id: @account.id)&.token
+      fresh = locked_stored_token
       return false if fresh.blank? || fresh == __getobj__.access_token
 
       __getobj__.access_token = fresh
       true
+    end
+
+    # TokenRotation resets the token at GitHub (which invalidates it at once)
+    # and saves the replacement while holding the account's row lock. Reading
+    # under the same lock waits for that commit instead of returning the old
+    # token mid-rotation.
+    def locked_stored_token
+      @account.class.transaction { @account.class.lock.find_by(id: @account.id)&.token }
     end
   end
 end
