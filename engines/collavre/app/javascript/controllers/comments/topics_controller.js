@@ -843,21 +843,10 @@ export default class extends Controller {
             if (response.ok) {
                 if (String(this.currentTopicId) === String(topicId)) {
                     this._topicScrollInterrupted = false
-                    // Archiving the topic in view switches to All Messages, but
-                    // the preference save is debounced 500ms and both this
-                    // reload and the "archived" broadcast's own reload can beat
-                    // it. restoreSelection() accepts archived ids now, so the
-                    // stale last_topic_id would drop the user straight back into
-                    // the topic they just archived out of. Flag it instead of
-                    // flushing the save: the broadcast reload cannot be ordered
-                    // behind the flush, only ignored.
+                    // Either reload (the local one or the archive broadcast's) can beat
+                    // the debounced fallback save and report the old topic as selected.
                     this.archivedAwayTopicId = String(topicId)
-                    // Both sources that outrank serverLastTopicId in the
-                    // currentTopicId getter have to go too, or the archived
-                    // topic stays the effective selection no matter what the
-                    // preference says: overrideTopicId (deep link) and the
-                    // ?topic_id= query parameter.
-                    this.releaseDeepLinkSelection(topicId)
+                    this.reloadTopicSelection.clear(this.creativeId, String(topicId))
                     this.currentTopicId = ""
                     this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
                 }

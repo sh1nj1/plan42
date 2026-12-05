@@ -102,6 +102,34 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     }
   })
 
+  test('restores the fallback after archiving a topic with a pending browser selection', async () => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '3' })
+    global.fetch = jest.fn(url => Promise.resolve(String(url).endsWith('/archive') ? { ok: true } : {
+      ok: true,
+      json: async () => ({
+        topics: TOPICS.slice(0, 2),
+        archived_topics: [TOPICS[2]],
+        last_topic_id: 1,
+        main_topic_id: 1,
+      }),
+    }))
+
+    await controller.archiveTopic({ stopPropagation: jest.fn(), currentTarget: { dataset: { id: '3' } } })
+    controller.cancelPendingSaveLastTopic()
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe('1')
+    expect(controller.reloadTopicSelection.read()).toBeNull()
+  })
+
   test('restores the server preference when the stored browser selection is malformed', async () => {
     document.body.dataset.currentUserId = '7'
     sessionStorage.setItem(controller.reloadTopicSelection.storageKey, '{')
