@@ -2,8 +2,9 @@
 
 module Collavre
   # An agent's defaults for how its CLI Proxy turns run: the reasoning effort
-  # sent with each request, and the Codex Fast mode its workspace manifests
-  # publish. See CliProxy::RunOptions for how a message overrides them.
+  # and Codex Fast mode (as service_tier) sent with each request. Workspace
+  # manifests still publish Fast mode for proxies that predate the per-request
+  # field. See CliProxy::RunOptions for how a message overrides them.
   module AgentRunOptions
     extend ActiveSupport::Concern
 
@@ -21,8 +22,9 @@ module Collavre
 
     private
 
-    # The proxy reads Fast mode from the manifest only when it syncs, and would
-    # otherwise pick a change up at its next hourly refetch.
+    # Proxies that predate per-request service_tier read Fast mode from the
+    # manifest only when they sync, and would otherwise pick a change up at
+    # their next hourly refetch.
     def provisioning_sync_needed?
       leaving = saved_change_to_llm_vendor? && llm_vendor_before_last_save.to_s.strip.downcase == "cli_proxy" && !cli_proxy_agent?
       leaving || codex_fast_mode_runtime_changed?

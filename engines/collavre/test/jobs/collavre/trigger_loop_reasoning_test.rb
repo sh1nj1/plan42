@@ -41,6 +41,19 @@ module Collavre
       assert_requested request
     end
 
+    test "a codex Fast agent sends service_tier priority in the real request body" do
+      @verifier.update!(llm_model: "paperclip/codex_local", reasoning_effort: nil, codex_fast_mode: true)
+      data = { choices: [ { index: 0, message: { role: "assistant", content: "ok" } } ] }
+      request = stub_request(:post, "https://proxy.example.com/v1/chat/completions")
+        .with { |req| JSON.parse(req.body)["service_tier"] == "priority" }
+        .to_return(status: 200, body: data.to_json, headers: { "Content-Type" => "application/json" })
+      client = AiClient.new(vendor: @verifier.llm_vendor, model: @verifier.llm_model, system_prompt: nil,
+                            llm_api_key: @verifier.llm_api_key, gateway_url: @verifier.gateway_url,
+                            log_interactions: false, context: { user: @verifier })
+      client.chat([ { role: "user", parts: [ { text: "hi" } ] } ])
+      assert_requested request
+    end
+
     private
 
     def stub_verifier_response(content)

@@ -6,8 +6,9 @@ module Collavre
     # reasoning effort. Effort resolves as message override > agent default >
     # proxy default (nil, meaning the request omits the field).
     #
-    # Codex Fast mode is deliberately not here. The proxy takes it from the
-    # workspace manifest only, never per request.
+    # Codex Fast mode is not a per-message option: it is the agent's setting,
+    # sent with every codex_local request as service_tier (see
+    # AiClient::CliToolEvents#cli_codex_fast_mode).
     class RunOptions
       MODEL_PREFIX = AdapterEngine::MODEL_PREFIX
 
