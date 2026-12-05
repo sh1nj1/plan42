@@ -63,6 +63,8 @@ en:
       strategy_primary_first: "Primary agent responds first, others only if unavailable"
       strategy_round_robin: "Rotate between agents for each message"
       strategy_bid: "Select agent based on relevance score"
+      strategy_jev_bid: "The Jev judge picks the responder or nobody; falls back to bid when unsure or unavailable"
+      strategy_jev_bid_scope_hint: "To try it on a single Creative, add an arbitration override with scope_type: Creative, that Creative's scope_id, and config strategy: jev_bid."
       scheduling_options: "Scheduling Options"
       opt_max_concurrent: "Maximum simultaneous jobs per agent"
       opt_daily_token: "Daily token usage limit"
@@ -85,3 +87,4 @@ en:
       invalid_scope_type: "Invalid scope_type at '%{type}' index %{index}: '%{scope_type}'. Use %{scopes}."
       invalid_scope_id: "Invalid scope_id at '%{type}' index %{index}: must be a positive integer."
       invalid_override_config: "Invalid config at '%{type}' index %{index}: expected an object."
+      unknown_strategy: "Unknown arbitration strategy: %{strategy}. Use one of: %{strategies}."
