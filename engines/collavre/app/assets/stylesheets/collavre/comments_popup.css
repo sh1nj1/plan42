@@ -1022,11 +1022,18 @@ body.chat-fullscreen {
 .copy-comment-link-btn {
     border: none;
     background: none;
-    /* Buttons inherit the body font globally; keep the compact action strip at its prior size. */
-    font-size: 0.8125rem;
     font-weight: bold;
     cursor: pointer;
     color: var(--color-chat-btn-text);
+}
+
+/* Buttons inherit the body font globally; keep the per-message action strip at its prior size. */
+.convert-comment-btn,
+.delete-comment-btn,
+.edit-comment-btn,
+.review-comment-btn,
+.copy-comment-link-btn {
+    font-size: 0.8125rem;
 }
 
 .comment-approval-reason {

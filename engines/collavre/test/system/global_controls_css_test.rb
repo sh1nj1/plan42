@@ -24,6 +24,7 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
     <div class="comments-popup-actions"><button class="popup-close-btn">×</button></div>
     <form id="new-comment-form" style="width:280px"><textarea></textarea></form>
     <div class="comment-actions"><button class="copy-comment-link-btn">Copy link</button></div>
+    <button class="creative-action-btn" id="voice-comments-btn">Voice</button>
     <div class="comment-content-action-controls"><button type="button">Translate</button></div>
   HTML
 
@@ -118,7 +119,7 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
           muted: color('.text-muted', 'color'),
           helper: color('.form-text', 'color'),
           outline: getComputedStyle(primary).outlineStyle,
-          commentActions: ['.copy-comment-link-btn', '.comment-content-action-controls button'].map((selector) =>
+          commentActions: ['.copy-comment-link-btn', '.comment-content-action-controls button', '#voice-comments-btn'].map((selector) =>
             getComputedStyle(document.querySelector(selector)).fontSize),
           inputButtons: ['#bare-submit', '#btn-submit', '#inline-primary'].map((selector) => {
             const style = getComputedStyle(document.querySelector(selector))
@@ -136,8 +137,9 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
     assert_equal muted, geometry["muted"], ".text-muted in #{theme.inspect}"
     assert_equal geometry["muted"], geometry["helper"], ".form-text in #{theme.inspect}"
     assert_equal "solid", geometry["outline"], "primary action focus ring in #{theme.inspect}"
-    # Inherited body font must not enlarge the compact comment action strip.
-    assert_equal [ "13px", "13px" ], geometry["commentActions"], "comment action font in #{theme.inspect}"
+    # Inherited body font must not enlarge the compact comment action strip,
+    # and that compact size must not leak into the composer's body-size buttons.
+    assert_equal [ "13px", "13px", "16px" ], geometry["commentActions"], "comment action font in #{theme.inspect}"
     # The global button reset must not squeeze input buttons that carry a component class or none at all.
     geometry["inputButtons"].each do |selector, padded, border|
       assert padded, "#{selector} keeps button padding in #{theme.inspect}"
