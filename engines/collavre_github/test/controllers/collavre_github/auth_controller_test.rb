@@ -140,7 +140,9 @@ module CollavreGithub
         login: "oldlogin",
         name: "Old Name",
         token: "ghp-old-token",
-        avatar_url: "https://old.avatar"
+        avatar_url: "https://old.avatar",
+        token_leased_until: 1.minute.from_now,
+        token_revoked_at: 1.minute.ago
       )
 
       OmniAuth.config.test_mode = true
@@ -164,6 +166,8 @@ module CollavreGithub
       assert_equal "New Name", existing.name
       assert_equal "ghp-new-token", existing.token
       assert_equal "https://new.avatar", existing.avatar_url
+      assert_nil existing.token_leased_until
+      assert_not existing.reconnect_required?
     ensure
       OmniAuth.config.test_mode = false
       OmniAuth.config.mock_auth[:github] = nil

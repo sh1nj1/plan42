@@ -27,7 +27,7 @@ module CollavreGithub
         task_required: :forbidden, task_not_active: :forbidden, requester_unknown: :forbidden,
         requester_ambiguous: :forbidden, no_write_permission: :forbidden, agent_access_disabled: :forbidden,
         repo_required: :unprocessable_entity, repo_not_linked: :forbidden,
-        not_connected: :not_found, rate_limited: :too_many_requests
+        not_connected: :not_found, reconnect_required: :not_found, rate_limited: :too_many_requests
       }.freeze
 
       attr_reader :code
@@ -54,8 +54,10 @@ module CollavreGithub
       @usage_context = agent ? { agent: agent } : { requester: user }
     end
 
+    # Returns the account with its token leased (Account#lease_token!).
     def call
       account = @agent ? grant_for_agent : grant_for_person
+      account.lease_token!
       audit(true)
       account
     rescue Refused => e
@@ -102,6 +104,7 @@ module CollavreGithub
     def connected_account(person)
       account = CollavreGithub::Account.find_by(user_id: person.id)
       refuse!(:not_connected) if account&.token.blank?
+      refuse!(:reconnect_required) if account.reconnect_required?
       account
     end
 

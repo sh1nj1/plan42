@@ -17,7 +17,7 @@ module CollavreGithub
           user: current_user, agent: calling_agent,
           task_id: request.headers[TASK_HEADER], repo: params[:repo]
         )
-        render json: { token: account.token, login: account.login, expires_at: nil }
+        render json: { token: account.token, login: account.login, expires_at: account.token_leased_until&.iso8601 }
       rescue CredentialGrant::Refused => e
         render json: { error: e.code, message: e.message }, status: e.status
       end

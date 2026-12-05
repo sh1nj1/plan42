@@ -50,6 +50,10 @@ production: &production
     class: CollavreGithub::PrBlockerSweepJob
     queue: default
     schedule: every 5 minutes
+  github_token_rotation:
+    class: CollavreGithub::RotateLeasedTokensJob
+    queue: default
+    schedule: every minute
   github_webhook_delivery_prune:
     class: CollavreGithub::WebhookDeliveryPruneJob
     queue: default
@@ -111,6 +115,10 @@ desktop:
     class: CollavreGithub::PrBlockerSweepJob
     queue: default
     schedule: every 5 minutes
+  github_token_rotation:
+    class: CollavreGithub::RotateLeasedTokensJob
+    queue: default
+    schedule: every minute
   github_webhook_delivery_prune:
     class: CollavreGithub::WebhookDeliveryPruneJob
     queue: default
@@ -172,6 +180,10 @@ development:
     class: CollavreGithub::PrBlockerSweepJob
     queue: default
     schedule: every 5 minutes
+  github_token_rotation:
+    class: CollavreGithub::RotateLeasedTokensJob
+    queue: default
+    schedule: every minute
   github_webhook_delivery_prune:
     class: CollavreGithub::WebhookDeliveryPruneJob
     queue: default

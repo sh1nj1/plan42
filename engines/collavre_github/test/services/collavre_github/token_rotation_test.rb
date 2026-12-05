@@ -1,0 +1,80 @@
+# frozen_string_literal: true
+
+require_relative "../../test_helper"
+
+module CollavreGithub
+  class TokenRotationTest < ActiveSupport::TestCase
+    RESET_URL = "https://api.github.com/applications/client-123/token"
+
+    setup do
+      @account = create_github_account(create_user(email: "rotate@example.com"), token: "gho_old")
+      @now = Time.current.change(usec: 0)
+      @account.update!(token_leased_until: @now - Account::ROTATION_GRACE - 1.minute)
+      @settings = { github_client_id: "client-123", github_client_secret: "secret-456" }
+    end
+
+    test "resets a due token and ends the lease" do
+      stub = stub_request(:patch, RESET_URL)
+        .with(basic_auth: [ "client-123", "secret-456" ], body: { access_token: "gho_old" }.to_json)
+        .to_return(status: 200, body: { token: "gho_new" }.to_json, headers: { "Content-Type" => "application/json" })
+
+      assert_equal :rotated, rotate
+
+      assert_requested stub
+      @account.reload
+      assert_equal [ "gho_new", nil, @now ], [ @account.token, @account.token_leased_until, @account.token_rotated_at ]
+    end
+
+    test "uses the configured API endpoint" do
+      @settings[:github_api_endpoint] = "https://ghe.example.com/api/v3/"
+      stub = stub_request(:patch, "https://ghe.example.com/api/v3/applications/client-123/token")
+        .to_return(status: 200, body: { token: "gho_new" }.to_json, headers: { "Content-Type" => "application/json" })
+
+      assert_equal :rotated, rotate
+      assert_requested stub
+    end
+
+    test "falls back to Rails credentials for the OAuth app" do
+      @settings = {}
+      credentials = { github: { client_id: "client-123", client_secret: "secret-456" } }
+      stub = stub_request(:patch, RESET_URL).with(basic_auth: [ "client-123", "secret-456" ])
+        .to_return(status: 200, body: { token: "gho_new" }.to_json, headers: { "Content-Type" => "application/json" })
+
+      Rails.application.credentials.stub(:dig, ->(*path) { credentials.dig(*path) }) { assert_equal :rotated, rotate }
+      assert_requested stub
+    end
+
+    test "marks the account for reconnect when GitHub no longer knows the token" do
+      stub_request(:patch, RESET_URL).to_return(status: 404, body: { message: "Not Found" }.to_json,
+                                                headers: { "Content-Type" => "application/json" })
+
+      assert_equal :revoked, rotate
+
+      @account.reload
+      assert_equal [ "gho_old", nil, @now ], [ @account.token, @account.token_leased_until, @account.token_revoked_at ]
+      assert @account.reconnect_required?
+    end
+
+    test "leaves the lease for a retry when GitHub fails otherwise" do
+      stub_request(:patch, RESET_URL).to_return(status: 500)
+
+      assert_raises(Octokit::InternalServerError) { rotate }
+      assert_not_nil @account.reload.token_leased_until
+    end
+
+    test "skips an account whose lease was extended meanwhile" do
+      Account.where(id: @account.id).update_all(token_leased_until: @now + 10.minutes)
+
+      assert_equal :skipped, rotate
+      assert_not_requested :patch, RESET_URL
+    end
+
+    private
+
+    def rotate
+      Collavre::IntegrationSettings::Resolver.stub(:get, ->(key) { @settings[key] }) do
+        TokenRotation.call(@account, now: @now)
+      end
+    end
+  end
+end

@@ -32,12 +32,15 @@ module CollavreGithub
         assert_response :unauthorized
       end
 
-      test "lends a person their own token, uncached" do
-        post "/github/api/token", params: { repo: "someone/else" }, headers: bearer(@user)
+      test "lends a person their own token until the lease ends, uncached" do
+        freeze_time do
+          post "/github/api/token", params: { repo: "someone/else" }, headers: bearer(@user)
 
-        assert_response :success
-        assert_equal({ "token" => "gho_test_token_abc123", "login" => "testuser", "expires_at" => nil },
-                     response.parsed_body)
+          assert_response :success
+          assert_equal({ "token" => "gho_test_token_abc123", "login" => "testuser",
+                         "expires_at" => (Time.current + Account::LEASE_DURATION).iso8601 },
+                       response.parsed_body)
+        end
         assert_includes response.headers["Cache-Control"], "no-store"
       end
 

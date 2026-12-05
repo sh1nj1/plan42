@@ -7,8 +7,9 @@ module CollavreGithub
       options = { access_token: account.token }
       api_endpoint = resolve_api_endpoint
       options[:api_endpoint] = api_endpoint if api_endpoint.present?
-      @client = Octokit::Client.new(options)
-      @client.auto_paginate = true
+      octokit = Octokit::Client.new(options)
+      octokit.auto_paginate = true
+      @client = TokenRefreshingClient.new(octokit, account)
     end
 
     def organizations

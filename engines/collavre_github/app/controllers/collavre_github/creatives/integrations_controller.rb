@@ -18,7 +18,7 @@ module CollavreGithub
         all_repositories = all_links.map(&:repository_full_name).uniq
 
         render json: {
-          connected: account.present?,
+          connected: account.present? && !account.reconnect_required?,
           account: account&.slice(:login, :name, :avatar_url, :agent_access_enabled),
           selected_repositories: links.map(&:repository_full_name),
           all_repositories: all_repositories,

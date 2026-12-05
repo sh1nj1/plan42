@@ -28,6 +28,20 @@ module CollavreGithub
       assert_equal [ @task.id, @agent.id, @owner.id, "human" ], [ usage.task_id, usage.agent_id, usage.requester_id, usage.requester_kind ]
     end
 
+    test "a grant leases the token" do
+      freeze_time do
+        grant
+        assert_equal Time.current + Account::LEASE_DURATION, @account.reload.token_leased_until
+      end
+    end
+
+    test "a token GitHub revoked is refused until the owner reconnects" do
+      @account.update!(token_revoked_at: Time.current)
+
+      assert_refused(:reconnect_required) { grant }
+      assert_refused(:reconnect_required) { CredentialGrant.call(user: @owner) }
+    end
+
     test "git's credential path forms name the same repository" do
       [ "/Acme/App.git", "acme/app.git/", "ACME/APP" ].each do |path|
         assert_equal @account, grant(repo: path)
