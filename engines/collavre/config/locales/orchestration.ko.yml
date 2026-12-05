@@ -12,6 +12,7 @@ ko:
         suspended:
           agent_offline: "⏸️ @%{agent} 연결이 끊겨 답변을 일시중지했습니다. @%{agent}가 다시 연결되면 자동으로 이어서 답변합니다."
           server_restart: "⏸️ @%{agent}가 답변하는 도중 서버가 재시작되었습니다. 자동으로 이어서 답변합니다."
+          gateway_restart: "⏸️ @%{agent}가 답변하는 도중 게이트웨이 연결이 끊겼습니다. 게이트웨이가 다시 연결되면 자동으로 이어서 답변합니다."
           quota: "⏸️ @%{agent}가 사용량 한도에 도달했습니다. 한도가 초기화되면 자동으로 이어서 답변합니다."
           quota_until: "⏸️ @%{agent}가 사용량 한도에 도달했습니다. %{time} 이후 자동으로 이어서 답변합니다."
         resumed: "▶️ @%{agent}의 일시중지된 답변을 이어서 진행합니다."
@@ -24,6 +25,7 @@ ko:
         resume_reasons:
           agent_offline: "연결이 끊김"
           server_restart: "서버 재시작"
+          gateway_restart: "게이트웨이 재시작 또는 연결 끊김"
           quota: "사용량 한도 도달"
         resume_partial_reply: "사용자에게 이미 표시된 답변:"
         resume_actions: "이 턴에 이미 기록된 작업:"

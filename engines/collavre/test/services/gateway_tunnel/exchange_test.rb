@@ -55,6 +55,23 @@ class GatewayTunnelExchangeTest < ActiveSupport::TestCase
     assert_equal "Gateway error: boom", error.message
   end
 
+  test "a shutdown error event surfaces as a gateway interruption" do
+    error = assert_raises(Collavre::GatewayTunnel::Error) do
+      run_exchange([ ->(job) { claim_and_upload(job, [ { "seq" => 0, "type" => "error", "message" => "gateway shutting down" } ]) } ])
+    end
+
+    assert_equal "tunnel_gateway_interrupted", error.code
+    assert_equal Collavre::GatewayTunnel::SHUT_DOWN, error.message
+  end
+
+  test "a revoked credential is not a gateway interruption" do
+    error = assert_raises(Collavre::GatewayTunnel::Error) do
+      run_exchange([ ->(job) { job.fail!("Gateway credential was revoked") } ])
+    end
+
+    assert_equal "tunnel_gateway_error", error.code
+  end
+
   test "a cancelled job surfaces as cancelled" do
     error = assert_raises(Collavre::GatewayTunnel::Error) { run_exchange([ ->(job) { job.cancel! } ]) }
 
@@ -71,6 +88,7 @@ class GatewayTunnelExchangeTest < ActiveSupport::TestCase
     error = assert_raises(Collavre::GatewayTunnel::Error) { run_exchange(script) }
 
     assert_equal "Gateway stopped responding", error.message
+    assert_equal "tunnel_gateway_interrupted", error.code
     assert_predicate Collavre::GatewayTunnelJob.last, :failed?
   end
 
@@ -82,6 +100,7 @@ class GatewayTunnelExchangeTest < ActiveSupport::TestCase
     end
 
     assert_equal "Reverse tunnel gateway is not connected", error.message
+    assert_equal "tunnel_gateway_interrupted", error.code
   end
 
   test "a deadline or idle timeout cancels the job" do

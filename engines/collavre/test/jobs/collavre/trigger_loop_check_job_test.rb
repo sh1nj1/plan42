@@ -1634,6 +1634,42 @@ module Collavre
       assert_equal 1, child_loop&.dig("infra_retry_count")
     end
 
+    test "retries without consuming iteration on agent gateway error" do
+      @child.comments.create!(
+        content: "Partial\n\n⚠️ AI Error: [RubyLLM::ConnectionError] Gateway error: gateway shutting down",
+        topic_id: @topic.id,
+        user: @ai_bot, task: @task,
+        created_at: @task.created_at + 1.second
+      )
+
+      SystemEvents::Dispatcher.stub(:dispatch, ->(*_args) { [ @ai_bot ] }) do
+        TriggerLoopCheckJob.perform_now(@task.id)
+      end
+
+      @child.reload
+      assert_equal 0, child_loop&.dig("current_iteration")
+      assert_equal 1, child_loop&.dig("infra_retry_count")
+    end
+
+    test "does not treat a reply discussing a gateway failure as an infra error" do
+      merge_child_loop!("infra_retry_count" => 1)
+
+      @child.comments.create!(
+        content: "Fixed handling of \"gateway shutting down\" and \"Gateway error: \" replies [STATUS: CONTINUE]",
+        topic_id: @topic.id,
+        user: @ai_bot, task: @task,
+        created_at: @task.created_at + 1.second
+      )
+
+      SystemEvents::Dispatcher.stub(:dispatch, ->(*_args) { [ @ai_bot ] }) do
+        TriggerLoopCheckJob.perform_now(@task.id)
+      end
+
+      @child.reload
+      assert_equal 0, child_loop&.dig("infra_retry_count")
+      assert_equal 1, child_loop&.dig("current_iteration")
+    end
+
     test "transitions to stuck after MAX_INFRA_RETRIES consecutive infra errors" do
       # Set infra_retry_count to 2 (one below MAX_INFRA_RETRIES=3)
       merge_child_loop!("infra_retry_count" => 2)

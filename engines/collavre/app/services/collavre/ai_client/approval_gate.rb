@@ -64,7 +64,7 @@ module Collavre
         return false unless pending&.dig("approved") && pending.key?("result")
 
         if pending["messages"].present?
-          AiAgent::ApprovalConversation.restore(@conversation, pending)
+          restore_snapshot(pending)
         else
           # Approvals paused before snapshots were introduced still resume with
           # their stored result, never with permission to execute another call.
@@ -82,8 +82,25 @@ module Collavre
         return false unless pending&.dig("kind") == "approval_gate"
         raise CancelledError unless pending["decision"]
 
-        AiAgent::ApprovalConversation.restore(@conversation, pending)
+        restore_snapshot(pending)
         true
+      end
+
+      # A snapshot replays the conversation up to the approval, so a turn
+      # suspended after that point (a gateway restart, a quota stop) would not
+      # otherwise learn what its interrupted attempt went on to do.
+      def restore_snapshot(pending)
+        AiAgent::ApprovalConversation.restore(@conversation, pending)
+        note = resumed_after_snapshot_note(pending)
+        @conversation.add_message(role: :user, content: note) if note
+      end
+
+      def resumed_after_snapshot_note(pending)
+        task = context&.dig(:task)
+        return unless task&.suspended_at && pending["requested_at"].present?
+        return unless task.suspended_at > Time.iso8601(pending["requested_at"])
+
+        Orchestration::ResumeContext.render(task.trigger_event_payload)
       end
     end
   end
