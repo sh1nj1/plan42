@@ -2253,8 +2253,7 @@ export default class extends Controller {
             )
             const consumedSelfEcho = this.consumeSelfEcho(data.client_id, lastTopicRevision)
             const orphanedSelfEcho = !consumedSelfEcho && this.isLastTopicSaveFromThisTab(data.client_id)
-            const hasNewerPendingPick = this._pendingPick &&
-                String(this.effectiveCreativeIdFor(this._pendingPick.creativeId)) === String(claimedEffectiveCreativeId)
+            const hasNewerPendingPick = this.reloadTopicSelection.hasPendingPickFor(claimedEffectiveCreativeId)
             if (consumedSelfEcho || (orphanedSelfEcho && hasNewerPendingPick)) {
                 if (isCurrentRevision) {
                     this.setLastKnownRemoteTopicId(claimedEffectiveCreativeId, newTopicId)

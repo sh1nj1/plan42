@@ -151,7 +151,19 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     expect(saveLastTopic).not.toHaveBeenCalled()
   })
 
-  test('a broadcast supersedes a reload selection before the topic list loads', async () => {
+  test.each([
+    ['another tab', false, '2'],
+    ['an earlier save from this tab', true, '3'],
+  ])('reconciles a broadcast from %s before restoring the reload selection', async (_source, sameTab, expected) => {
+    let finishSave
+    let olderSave
+    let clientId
+    if (sameTab) {
+      saveLastTopic.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve }))
+      olderSave = controller.flushSaveLastTopic('2')
+      await Promise.resolve()
+      clientId = saveLastTopic.mock.calls[0][2]
+    }
     document.body.dataset.currentUserId = '7'
     controller.selectTopic('3', { userInitiated: true })
     controller.cancelPendingSaveLastTopic()
@@ -161,15 +173,21 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
     controller.creativeIdValue = '42'
-    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2 })
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
     })
 
-    await controller.loadTopics()
+    const loading = controller.loadTopics()
+    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2, client_id: clientId })
+    await loading
+    if (sameTab) {
+      finishSave(true)
+      await olderSave
+      await controller.flushSaveLastTopic(expected)
+    }
 
-    expect(controller.currentTopicId).toBe('2')
+    expect(controller.currentTopicId).toBe(expected)
     expect(controller.reloadTopicSelection.read()).toBeNull()
   })
 

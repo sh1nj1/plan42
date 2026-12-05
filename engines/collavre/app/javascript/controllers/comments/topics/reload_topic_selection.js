@@ -31,6 +31,14 @@ export default class ReloadTopicSelection {
         }
     }
 
+    hasPendingPickFor(effectiveCreativeId) {
+        const controller = this.controller
+        // A replacement controller can receive its tab's echo before loading topics.
+        const pick = controller._pendingPick || this.initialPick
+        return Boolean(pick) &&
+            String(controller.effectiveCreativeIdFor(pick.creativeId)) === String(effectiveCreativeId)
+    }
+
     reconcile(creativeId, effectiveCreativeId, selectionEpoch, { topicId, revision }) {
         const controller = this.controller
         this.restore(creativeId, selectionEpoch)
