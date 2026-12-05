@@ -6,7 +6,7 @@ Automated-test conventions for contributors. For **manual** QA of the live site
 ## Running Tests
 
 ```bash
-# All tests (host + engines)
+# Unit and integration tests (host + engines)
 bundle exec rake test
 
 # Single test file
@@ -16,8 +16,8 @@ bin/rails test test/controllers/some_test.rb
 bin/rails test engines/collavre/test/
 bin/rails test engines/collavre_github/test/
 
-# System tests
-bin/rails test:system
+# System tests (host + engines)
+bin/rake test:system
 ```
 
 > **Note:** `rake test` runs the host app plus every engine. Plain `rails test`

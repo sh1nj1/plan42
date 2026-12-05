@@ -20,7 +20,7 @@ cache reads/writes, provider/model, task/creative/topic, source comment IDs,
 execution UUID, occurrence time, and a normalization version. Input includes
 cache reads and writes, so **do not add cache columns to input again**.
 
-RubyLLM 2.1 exposes usage through `response.tokens` (`input`, `output`,
+RubyLLM exposes usage through `response.tokens` (`input`, `output`,
 `cache_read`, and `cache_write`). Normalization v1 reconstructs inclusive input
 from uncached input and cache fields for native providers and OpenAI-compatible
 gateways. Provider usage is retained when RubyLLM exposes it; streaming

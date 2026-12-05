@@ -10,6 +10,7 @@ thin agent entry point that indexes into this directory.
   engines, plus the multi-engine roster, namespacing, and cross-engine wiring.
 - [engines.md](engines.md) — per-engine reference of models, controllers,
   services, and routes.
+- [creative_types.md](creative_types.md) — type transitions and write locking.
 - [creative_model.md](creative_model.md) — the Creative content unit
   (closure_tree hierarchy, attributes, scopes).
 - [permissions.md](permissions.md) — the permission system and the converged
@@ -20,6 +21,8 @@ thin agent entry point that indexes into this directory.
   and shared trigger controls.
 - [workflow_rule_editor.md](workflow_rule_editor.md) — edit workflow rules,
   understand pin scope, and roll out routing through matching policies.
+
+- [features/token-usage.md](features/token-usage.md) — provider token usage reporting.
 
 ## Building & Contributing
 
@@ -46,11 +49,19 @@ thin agent entry point that indexes into this directory.
 - [mcp-configuration.md](mcp-configuration.md)
 - [approval-gates.md](approval-gates.md) — human decisions that pause and resume native agent turns.
 - [linked_creative.md](linked_creative.md)
+- [Slack setup](../engines/collavre_slack/docs/SETUP.md)
+- [Translation](../engines/collavre_translation/README.md)
+- [retired_integrations.md](retired_integrations.md) — Notion and Linear removal and upgrade notes.
+- [inline-agent-login.md](inline-agent-login.md)
+- [prompt_injection_screening.md](prompt_injection_screening.md)
 - [agent_gateway_health.md](agent_gateway_health.md) — how optional vendor
   endpoint checks and CLI proxy readiness become an agent's online status.
 
 ## Operations & Infrastructure
 
+- [agent_gateway_config_provisioning_requirements.md](agent_gateway_config_provisioning_requirements.md)
+- [agent_quota_recovery.md](agent_quota_recovery.md)
+- [multi_user_agent_load_test.md](multi_user_agent_load_test.md)
 - [task_restart_recovery.md](task_restart_recovery.md) — offline reconnect
   grace, worker ownership checks, and interrupted task recovery.
 - [deploy_to_lightsail.md](deploy_to_lightsail.md) — single-instance AWS
@@ -65,5 +76,6 @@ thin agent entry point that indexes into this directory.
 
 ## Reference
 
-- [dev.md](dev.md) — FAQ and troubleshooting.
+- [dev.md](dev.md) — development and production troubleshooting.
+- [dnd/drop_policies.md](dnd/drop_policies.md) — drag-and-drop rules.
 - [features_summary.md](features_summary.md)

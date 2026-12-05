@@ -71,23 +71,24 @@ An MCP server over a doc store returns documents. An MCP server over a tree retu
 
 ## Quick start
 
-Requires Ruby 3.4 (via [mise](https://mise.jdx.dev/)), Node, and libvips
-(`brew install vips` on macOS).
+Requires the Ruby version pinned in [mise.toml](mise.toml), Node.js 24 or newer,
+and libvips (`brew install vips` on macOS).
 
 ```bash
 git clone https://github.com/sh1nj1/plan42.git && cd plan42
-mise install && npm ci
-bin/setup            # bundle, prepare + seed the DB, then start the dev server on :3000
+mise install
+mise exec -- npm ci
+mise exec -- bin/setup  # install gems, prepare the database, and start the server on port 3000
 ```
 
-Sign in as `admin@example.com` / `password123` — set `DEFAULT_USER_EMAIL` and
+For local development, sign in as `admin@example.com` / `password123` — set `DEFAULT_USER_EMAIL` and
 `DEFAULT_USER_PASSWORD` before the first run to override.
 
 To point an agent at it over MCP, see [docs/mcp-configuration.md](docs/mcp-configuration.md).
 
 ## What's inside
 
-- **Rails 8**, 8 isolated engines — `collavre` is the core, and every `collavre_*` engine depends on it, never the reverse
+- **Rails 8**, seven isolated engines — `collavre` is the core, and every `collavre_*` engine depends on it, never the reverse
 - An **MCP server** and an **OpenAI-compatible completion API**
 - **Two-way sync** with GitHub and Slack
 - **Real-time chat** on every block (ActionCable), organized into topics
@@ -109,27 +110,25 @@ Stated up front, because you would find them anyway:
 bin/dev                                   # dev server on :3000
 ./script/install-hooks.sh                 # pre-push: changed-file RuboCop, i18n + dead-code checks
 ./bin/rubocop -a                         # full lint required before PR
-bin/rake test && bin/rails test:system   # tests required before PR; pre-push tests are temporarily disabled
+bin/rake test && bin/rake test:system    # host and engine suites
 ```
 
 `bin/dev` also starts the Solid Queue worker and recurring scheduler. Development
 jobs use the development database, including the minute-by-minute keep recovery
 sweep; run `bin/jobs` separately when starting Rails without `bin/dev`.
 
-System tests require a locally installed, trusted ChromeDriver on `PATH` or at
-`CHROMEDRIVER_PATH`. Install a driver compatible with your Chrome version through
-your trusted package manager or a verified Chrome for Testing distribution.
-Selenium Manager automatic downloads are disabled; a missing or invalid driver
-stops the test with a setup error. This applies to headless and visible Chrome.
-
-System tests run headless by default; `SYSTEM_TEST_DRIVER=chrome bin/rails test:system`
-to watch them in a real browser.
+System tests run headless by default. On supported platforms they use the
+repository-pinned Chrome for Testing and ChromeDriver. Use
+`SYSTEM_TEST_DRIVER=chrome bin/rake test:system` for a visible browser. See the
+[testing guide](docs/testing.md) for browser setup and custom installations.
 
 JavaScript is bundled with `jsbundling-rails`, so `npm ci` must run before
 `rails assets:precompile` in any production build. The provided `Dockerfile` and
 `render.yaml` both do this.
 
 ## More
+
+- [Developer documentation index](docs/README.md)
 
 - [Engine development guide](docs/engine_development.md) — Collavre is extended with local Rails engines
 - [Deploy to AWS Lightsail](docs/deploy_to_lightsail.md) — app + PostgreSQL on one instance
