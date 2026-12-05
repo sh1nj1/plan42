@@ -5,17 +5,25 @@ module Tools
   class CreativeUpdateService
     extend T::Sig
     extend ToolMeta
+    include CreativeTypeFields
 
     tool_name "creative_update_service"
-    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nUse creative_retrieval_service to find the correct Creative before updating."
+    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
 
     tool_param :id, description: "The ID of the Creative to update.", required: true
     tool_param :description, description: "New content/title for the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Replaces the whole body. If omitted, the description remains unchanged.", required: false
     tool_param :progress, description: "Set to 1.0 to mark a leaf Creative as complete. Only 1.0 is allowed; partial progress and updates on parent Creatives are rejected.", required: false
     tool_param :parent_id, description: "New parent Creative ID to move this Creative under. If omitted, nil, or 0, the parent remains unchanged.", required: false
+    tool_param :creative_type, description: "#{TYPE_PARAM_DESCRIPTION} If omitted, the type remains unchanged.", required: false
+    tool_param :rule, description: "#{RULE_PARAM_DESCRIPTION} If omitted, the rule settings remain unchanged.", required: false
 
-    sig { params(id: Integer, description: T.nilable(String), progress: T.nilable(Numeric), parent_id: T.nilable(Integer)).returns(T::Hash[Symbol, T.untyped]) }
-    def call(id:, description: nil, progress: nil, parent_id: nil)
+    sig do
+      params(
+        id: Integer, description: T.nilable(String), progress: T.nilable(Numeric), parent_id: T.nilable(Integer),
+        creative_type: T.nilable(String), rule: T.nilable(T::Hash[String, T.untyped])
+      ).returns(T::Hash[Symbol, T.untyped])
+    end
+    def call(id:, description: nil, progress: nil, parent_id: nil, creative_type: nil, rule: nil)
       raise "Current.user is required" unless Current.user
 
       creative = Creative.find_by(id: id)
@@ -29,105 +37,151 @@ module Tools
 
       # Get the effective origin for updating content
       base = creative.effective_origin
+      destination = Creative.find_by(id: parent_id) if parent_id.present? && parent_id != 0
 
-      updates = {}
-      parent_updates = {}
+      targets = review_targets(creative, base, destination, progress.present? || rule_conversion?(creative_type), parent_id)
+      return type_review_error(id) if type_change_under_review?(creative_type, rule, targets)
 
-      # Handle description update. The description is authored as Markdown: set it
-      # as the canonical markdown_source on the base/origin and let
-      # Describable#convert_markdown_to_html render the HTML description on save.
-      #
-      # Force the "source" editing surface (like create does) rather than letting
-      # convert_markdown_to_html preserve a prior "rich" preference: this update
-      # replaces the whole body with fresh tool/MCP-authored GFM, so the old
-      # rich-authored content the preference belonged to is gone. Tool writes can
-      # contain tables/raw HTML the Lexical nodes don't fully model; reopening in
-      # the source textarea preserves that structure, whereas a rich-editor
-      # round-trip could silently rewrite it.
-      description_provided = description.present?
-      if description_provided
-        base.content_type_input = "markdown"
-        base.markdown_source = description
-        base.markdown_editor = "source"
-      end
-
-      # Handle progress update
-      if progress.present?
-        progress_value = progress.to_f.clamp(0.0, 1.0)
-
-        # Only 100% (1.0) progress updates are allowed via tools
-        unless progress_value == 1.0
-          return { error: "Only progress of 1.0 (100%) is allowed. Partial progress updates are not supported.", id: id }
+      Creatives::AiWritePolicy.capture(
+        creatives: targets, anchor: Creatives::AiWritePolicy.agent_anchor || creative
+      ) do
+        with_rule_parent_lock(creative, rule) do
+          base.with_lock do
+            perform_update(
+              creative: creative, base: base, description: description, progress: progress,
+              parent_id: parent_id, creative_type: creative_type, rule: rule
+            )
+          end
         end
-
-        # Only leaf creatives (no children) can have progress updated directly
-        if base.children.exists?
-          return { error: "Cannot update progress on a parent Creative. Only leaf Creatives (with no children) can be marked complete.", id: id }
-        end
-
-        updates[:progress] = progress_value
-      end
-
-      # Handle parent change (on the creative itself, not base)
-      # Skip if parent_id is nil or 0 — these mean "don't change parent"
-      if parent_id.present? && parent_id != 0
-        new_parent_id = parent_id
-
-        # Prevent self-reference
-        if new_parent_id == creative.id
-          return { error: "Cannot set a Creative as its own parent", id: id }
-        end
-
-        new_parent = Creative.find_by(id: new_parent_id)
-        unless new_parent
-          return { error: "New parent Creative not found", parent_id: new_parent_id }
-        end
-        unless new_parent.has_permission?(Current.user, :write)
-          return { error: "No write permission on new parent Creative", parent_id: new_parent_id }
-        end
-        # Prevent circular reference
-        if new_parent.self_and_ancestors.include?(creative)
-          return { error: "Cannot move Creative under its own descendant", parent_id: new_parent_id }
-        end
-
-        parent_updates[:parent_id] = new_parent_id
-      end
-
-      # Apply updates
-      success = true
-
-      # Update parent on the creative (for linked creatives, parent is on the link, not origin)
-      if parent_updates.present?
-        success &&= creative.update(parent_updates)
-      end
-
-      # Update content on the base/origin. markdown_source is set on `base`
-      # directly (above), so save it whenever a description was provided even if
-      # `updates` (progress) is empty.
-      if updates.present? || description_provided
-        base.assign_attributes(updates) if updates.present?
-        success &&= base.save
-
-        # Note: progress updates are only allowed on leaf Creatives (validated above).
-        # Parent progress is automatically calculated from children.
-      end
-
-      if success
-        creative.reload
-        base.reload
-        {
-          success: true,
-          id: creative.id,
-          description: base.description,
-          parent_id: creative.parent_id,
-          progress: base.progress
-        }
-      else
-        { error: "Failed to update Creative", details: creative.errors.full_messages + base.errors.full_messages }
       end
     end
 
     private
+
+    # Lock the parent before the rule, as the rule editor does, so the parent
+    # admin check sees a stable placement.
+    def with_rule_parent_lock(creative, rule, &block)
+      parent = creative.parent
+      return yield if rule.nil? || parent.nil?
+
+      parent.with_lock(&block)
+    end
+
+    # A workflow rule is excluded from progress, so converting a leaf
+    # recalculates its ancestors just like a progress update does. Compare the
+    # normalized spelling TypeTransition will store, so "Workflow_Rule " counts.
+    def rule_conversion?(creative_type)
+      creative_type.is_a?(String) && creative_type.valid_encoding? &&
+        Creatives::TypeTransition.normalize(creative_type) == RULE_TYPE
+    end
+
+    def review_targets(creative, base, destination, affects_progress, parent_id)
+      targets = [ creative, base, destination ]
+      targets.concat(Creatives::ProgressPropagationTargets.new(base).call) if affects_progress
+      targets.concat(move_progress_targets(creative, destination)) if parent_id.present? && parent_id != 0
+      targets
+    end
+
+    def move_progress_targets(creative, destination)
+      sources = [ creative.parent, destination ].compact
+      [ *sources, *sources.flat_map { |source| Creatives::ProgressPropagationTargets.new(source.effective_origin).call } ]
+    end
+
+    def perform_update(creative:, base:, description:, progress:, parent_id:, creative_type:, rule:)
+      description_provided = prepare_description(base, description)
+      updates, error = progress_updates(base, progress, creative.id)
+      return error if error
+
+      parent_updates, error = parent_updates(creative, parent_id)
+      return error if error
+
+      type_provided = prepare_type(creative, base, creative_type)
+      result = nil
+      Creative.transaction(requires_new: true) do
+        result = apply_updates(creative, base, updates, parent_updates, description_provided || type_provided)
+        result = save_rule(creative, rule) || success_result(creative, base) if result[:success] && !rule.nil?
+        raise ActiveRecord::Rollback if result[:error]
+      end
+      result
+    end
+
+    # The type lives on the origin; the placement decides where a rule would apply.
+    def prepare_type(creative, base, creative_type)
+      return false if creative_type.nil?
+
+      base.creative_type_placement = creative
+      base.creative_type = creative_type
+      true
+    end
+
+    def prepare_description(base, description)
+      return false unless description.present?
+
+      # Tool-authored GFM is canonical and must reopen in the source editor so
+      # structures that the rich editor cannot represent are not rewritten.
+      base.content_type_input = "markdown"
+      base.markdown_source = description
+      base.markdown_editor = "source"
+      true
+    end
+
+    def progress_updates(base, progress, creative_id)
+      return [ {}, nil ] unless progress.present?
+
+      progress_value = progress.to_f.clamp(0.0, 1.0)
+      unless progress_value == 1.0
+        return [ {}, { error: "Only progress of 1.0 (100%) is allowed. Partial progress updates are not supported.", id: creative_id } ]
+      end
+      if base.children.exists?
+        return [ {}, { error: "Cannot update progress on a parent Creative. Only leaf Creatives (with no children) can be marked complete.", id: creative_id } ]
+      end
+
+      [ { progress: progress_value }, nil ]
+    end
+
+    def parent_updates(creative, parent_id)
+      return [ {}, nil ] unless parent_id.present? && parent_id != 0
+      return [ {}, { error: "Cannot set a Creative as its own parent", id: creative.id } ] if parent_id == creative.id
+
+      new_parent = Creative.find_by(id: parent_id)
+      return [ {}, { error: "New parent Creative not found", parent_id: parent_id } ] unless new_parent
+      unless new_parent.has_permission?(Current.user, :write)
+        return [ {}, { error: "No write permission on new parent Creative", parent_id: parent_id } ]
+      end
+      if new_parent.self_and_ancestors.include?(creative)
+        return [ {}, { error: "Cannot move Creative under its own descendant", parent_id: parent_id } ]
+      end
+
+      [ { parent_id: parent_id }, nil ]
+    end
+
+    def apply_updates(creative, base, updates, parent_updates, description_provided)
+      success = parent_updates.blank? || creative.update(parent_updates)
+      if success && (updates.present? || description_provided)
+        base.assign_attributes(updates) if updates.present?
+        success = base.save
+      end
+
+      success ? success_result(creative, base) : failure_result(creative, base)
+    end
+
+    def success_result(creative, base)
+      creative.reload
+      base.reload
+      {
+        success: true,
+        id: creative.id,
+        description: base.description,
+        parent_id: creative.parent_id,
+        progress: base.progress,
+        # A link row shows its origin's type unless it carries its own rule.
+        **type_result(creative.workflow_rule? ? creative : base)
+      }
+    end
+
+    def failure_result(creative, base)
+      { error: "Failed to update Creative", details: creative.errors.full_messages + base.errors.full_messages }
+    end
   end
 end
 end

@@ -12,6 +12,9 @@ module CollavreGithub
         @creative = creatives(:tshirt)
         @topic = Collavre::Topic.create!(name: "T", creative: @creative, user: @user)
         Collavre::Current.user = @user
+        # Tests that link a repository read the PR state through it; default
+        # to an open PR so they exercise attachment, not the open-only gate.
+        stub_github_pull_request("owner/repo", 77)
       end
 
       teardown do
@@ -30,12 +33,28 @@ module CollavreGithub
         assert_equal 77, channel.pr_number
       end
 
-      test "first attach seeds chip label and link so the chip is clickable before any webhook fires" do
+      test "returns a tagged channel reference and semantic destination context" do
+        creative = creatives(:unconvert_target)
+        topic = Collavre::Topic.create!(name: "Review", creative: creative, user: @user)
+
         result = PrMonitorService.new.call(
+          topic_id: topic.id,
+          pr_url: "https://github.com/owner/repo/pull/77"
+        )
+
+        channel = GithubPrChannel.last
+        assert_equal "ch_#{channel.id}", result[:channel_ref]
+        assert_not result.key?(:channel_id)
+        assert_equal({ id: topic.id, name: "Review" }, result[:topic])
+        assert_equal({ id: creative.id, title: "Unconvert Target" }, result[:creative])
+      end
+
+      test "first attach seeds chip label and link so the chip is clickable before any webhook fires" do
+        PrMonitorService.new.call(
           topic_id: @topic.id,
           pr_url: "https://github.com/owner/repo/pull/77"
         )
-        channel = GithubPrChannel.find(result[:channel_id])
+        channel = GithubPrChannel.last
         assert_equal "PR #77", channel.latest_label
         assert_equal "https://github.com/owner/repo/pull/77", channel.latest_link
       end
@@ -79,7 +98,7 @@ module CollavreGithub
           pr_url: "https://github.com/Owner/Repo/pull/88"
         )
         assert result[:ok]
-        channel = GithubPrChannel.find(result[:channel_id])
+        channel = GithubPrChannel.last
         assert_equal "owner/repo", channel.repo_full_name
       end
 
@@ -92,20 +111,38 @@ module CollavreGithub
           topic_id: @topic.id,
           pr_url: "https://github.com/OWNER/REPO/pull/99"
         )
-        assert_equal first[:channel_id], second[:channel_id]
+        assert_equal first[:channel_ref], second[:channel_ref]
         assert_equal 1, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
-      test "denies attachment when current user lacks write permission on the topic's creative" do
-        outsider = users(:two)
-        Collavre::Current.user = outsider
+      test "allows a user with feedback permission to attach a PR monitor" do
+        commenter = users(:two)
+        @creative.creative_shares.create!(user: commenter, permission: :feedback)
+        Collavre::Current.user = commenter
 
-        assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
+        assert_not @creative.has_permission?(commenter, :write)
+        assert_difference -> { @creative.comments.where(topic_id: @topic.id).count }, 1 do
+          result = PrMonitorService.new.call(
+            topic_id: @topic.id,
+            pr_url: "https://github.com/owner/repo/pull/77"
+          )
+          assert result[:ok]
+        end
+        assert GithubPrChannel.find_by!(topic_id: @topic.id).active?
+      end
+
+      test "denies attachment with read-only permission" do
+        reader = users(:two)
+        @creative.creative_shares.create!(user: reader, permission: :read)
+        Collavre::Current.user = reader
+
+        error = assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
           PrMonitorService.new.call(
             topic_id: @topic.id,
             pr_url: "https://github.com/owner/repo/pull/77"
           )
         end
+        assert_equal "No feedback permission on topic #{@topic.id}", error.message
         assert_equal 0, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
@@ -122,7 +159,7 @@ module CollavreGithub
         )
 
         assert result[:ok]
-        assert_equal channel.id, result[:channel_id]
+        assert_equal "ch_#{channel.id}", result[:channel_ref]
         assert channel.reload.active?
       end
 
@@ -190,7 +227,92 @@ module CollavreGithub
         # No CollavreGithub::RepositoryLink exists for owner/repo in @creative's
         # subtree, so pr_monitor cannot provision webhook events. It should
         # surface this in the response rather than silently succeeding.
-        assert_includes result[:webhook_warning].to_s, "no RepositoryLink found"
+        assert_includes result[:webhook_warning].to_s, "no verified RepositoryLink found"
+      end
+
+      test "does not provision through a name-only legacy link" do
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-legacy",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-legacy"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: nil
+        )
+
+        result = PrMonitorService.new.call(
+          topic_id: @topic.id,
+          pr_url: "https://github.com/owner/repo/pull/77"
+        )
+
+        assert_includes result[:webhook_warning].to_s, "no verified RepositoryLink found"
+        assert_not_requested :get, %r{https://api\.github\.com/repos/owner/repo}
+        assert_not_requested :post, %r{https://api\.github\.com/repos/owner/repo/hooks}
+        assert_not_requested :patch, %r{https://api\.github\.com/repos/owner/repo/hooks/}
+      end
+
+      test "skips a stale scoped id candidate and provisions through the live repository link" do
+        child = Collavre::Creative.create!(
+          parent: @creative,
+          description: "Child",
+          user: @user
+        )
+        child_topic = Collavre::Topic.create!(name: "Child topic", creative: child, user: @user)
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-reused-name",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-reused"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 111,
+          webhook_secret: "stale-secret"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: child,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 222,
+          webhook_secret: "live-secret"
+        )
+        stub_github_repository("owner/repo", id: 222)
+        webhook_url = CollavreGithub::Engine.routes.url_helpers.webhooks_url(
+          Rails.application.config.action_mailer.default_url_options
+        )
+        hook_id = 31313131
+        stub_github_hooks(
+          "owner/repo",
+          hooks: [ { id: hook_id, config: { url: webhook_url }, events: [ "pull_request" ] } ]
+        )
+        patched_body = nil
+        stub_request(:patch, "https://api.github.com/repos/owner/repo/hooks/#{hook_id}")
+          .with do |request|
+            patched_body = JSON.parse(request.body)
+            true
+          end
+          .to_return(
+            status: 200,
+            body: { id: hook_id, active: true }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+
+        result = PrMonitorService.new.call(
+          topic_id: child_topic.id,
+          pr_url: "https://github.com/owner/repo/pull/77"
+        )
+
+        assert_nil result[:webhook_warning]
+        assert_equal "live-secret", patched_body["config"]["secret"]
+        assert_includes patched_body["events"], "repository"
       end
 
       test "auto-provisions PR-channel webhook events when a RepositoryLink exists" do
@@ -205,8 +327,10 @@ module CollavreGithub
           creative: @creative,
           github_account: account,
           repository_full_name: "owner/repo",
+          repository_id: 101,
           webhook_secret: "secret-1234567890"
         )
+        stub_github_repository("owner/repo", id: 101)
 
         # Existing hook on the repo is subscribed only to `pull_request` —
         # exactly the production bug. WebhookProvisioner must PATCH it to add
@@ -250,6 +374,128 @@ module CollavreGithub
         assert_includes patched_events, "pull_request"
       end
 
+      test "serializes identity verification and forced refresh by repository id" do
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-prov-lock",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-lock"
+        )
+        link = CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-lock-1234"
+        )
+
+        inside_lock = false
+        identity_requests = 0
+        identity_verified_inside_lock = false
+        stub_request(:get, "https://api.github.com/repos/owner/repo")
+          .with do
+            identity_requests += 1
+            identity_verified_inside_lock = inside_lock
+            true
+          end
+          .to_return(
+            status: 200,
+            body: { id: 101, full_name: "owner/repo" }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+        lock_events = []
+        lock = lambda do |repository_id, &block|
+          assert_equal 101, repository_id
+          lock_events << :entered
+          inside_lock = true
+          block.call
+        ensure
+          inside_lock = false
+          lock_events << :released
+        end
+        provision = lambda do |links:, force_hook_refresh:, **|
+          assert inside_lock
+          assert_equal [ link.id ], links.map(&:id)
+          assert force_hook_refresh
+          [ [ links.fetch(0), :updated ] ]
+        end
+
+        CollavreGithub::RepositoryProvisioningLock.stub(:with_lock, lock) do
+          CollavreGithub::WebhookProvisioner.stub(:ensure_for_links, provision) do
+            result = PrMonitorService.new.call(
+              topic_id: @topic.id,
+              pr_url: "https://github.com/owner/repo/pull/77"
+            )
+
+            assert_nil result[:webhook_warning]
+          end
+        end
+
+        assert_equal [ :entered, :released ], lock_events
+        # One lookup verifies the account before reading the PR state; the
+        # provisioning lookup is the one that must run inside the lock.
+        assert_equal 2, identity_requests
+        assert identity_verified_inside_lock,
+          "repository identity must be verified inside the provisioning lock"
+      end
+
+      test "tries another identity-valid account when the first hook refresh fails" do
+        first_account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-prov-first",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-first"
+        )
+        second_user = users(:two)
+        second_account = CollavreGithub::Account.create!(
+          user: second_user,
+          github_uid: "pr-monitor-prov-second",
+          login: "owner",
+          name: second_user.name,
+          token: "ghp-test-token-second"
+        )
+        child = Collavre::Creative.create!(
+          parent: @creative,
+          description: "Child",
+          user: @user
+        )
+        child_topic = Collavre::Topic.create!(name: "Child topic", creative: child, user: @user)
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: first_account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-#{first_account.id}"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: child,
+          github_account: second_account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-#{second_account.id}"
+        )
+        stub_github_repository("owner/repo", id: 101)
+        attempts = []
+        provision = lambda do |account:, links:, **|
+          attempts << account.id
+          status = account == first_account ? :failed : :updated
+          [ [ links.fetch(0), status ] ]
+        end
+
+        result = nil
+        CollavreGithub::WebhookProvisioner.stub(:ensure_for_links, provision) do
+          result = PrMonitorService.new.call(
+            topic_id: child_topic.id,
+            pr_url: "https://github.com/owner/repo/pull/77"
+          )
+        end
+
+        assert_nil result[:webhook_warning]
+        assert_equal [ first_account.id, second_account.id ], attempts
+      end
+
       test "surfaces webhook_warning when GitHub rejects the hook PATCH" do
         # CollavreGithub::Client rescues Octokit/Faraday errors silently and
         # returns nil. Without surfacing that result, pr_monitor would report
@@ -266,8 +512,10 @@ module CollavreGithub
           creative: @creative,
           github_account: account,
           repository_full_name: "owner/repo",
+          repository_id: 101,
           webhook_secret: "secret-fail-1234"
         )
+        stub_github_repository("owner/repo", id: 101)
 
         webhook_url = CollavreGithub::Engine.routes.url_helpers.webhooks_url(
           Rails.application.config.action_mailer.default_url_options
@@ -296,7 +544,65 @@ module CollavreGithub
         assert_includes result[:webhook_warning], "webhook provisioning failed"
       end
 
-      test "provisions through the global primary link when topic's scoped link is non-primary" do
+      test "does not warn when a sibling instance's hook was successfully re-patched" do
+        # :shared no longer means "no GitHub call was made". The provisioner
+        # patches the registered hook's events and secret and only reports
+        # :shared once that succeeds, so warning here told the MCP caller
+        # provisioning had a problem after it had in fact done its job.
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-prov-sibling",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-sibling"
+        )
+        sibling_hook_id = 60606060
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-sibling-1234",
+          # Registered in this database: written by the sibling instance that
+          # created the hook, which is what proves the two share state.
+          webhook_hook_id: sibling_hook_id
+        )
+        stub_github_repository("owner/repo", id: 101)
+
+        sibling_url = "https://local.collavre.com/github/webhooks"
+        stub_request(:get, %r{https://api\.github\.com/repos/owner/repo/hooks})
+          .to_return(
+            status: 200,
+            body: [ { id: sibling_hook_id, config: { url: sibling_url }, events: [ "pull_request" ] } ].to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+        patched_body = nil
+        edit_stub = stub_request(:patch, "https://api.github.com/repos/owner/repo/hooks/#{sibling_hook_id}")
+          .with do |req|
+            patched_body = JSON.parse(req.body)
+            true
+          end
+          .to_return(
+            status: 200,
+            body: { id: sibling_hook_id, active: true }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+
+        result = PrMonitorService.new.call(
+          topic_id: @topic.id,
+          pr_url: "https://github.com/owner/repo/pull/77"
+        )
+
+        assert result[:ok]
+        assert_nil result[:webhook_warning],
+          "expected no warning after a successful shared-hook patch, got: #{result.inspect}"
+        assert_requested(edit_stub)
+        assert_includes patched_body["events"], "issue_comment"
+        assert_equal sibling_url, patched_body["config"]["url"],
+          "the sibling's URL must survive the patch"
+      end
+
+      test "force-refreshes through a verified scoped link when it is non-primary" do
         # When the same repo is linked from multiple creatives,
         # WebhookProvisioner only PATCHes hook events for the lowest-id
         # (primary) link. Non-primary links short-circuit to secret alignment
@@ -323,6 +629,7 @@ module CollavreGithub
           creative: sibling_creative,
           github_account: account,
           repository_full_name: "owner/repo",
+          repository_id: 101,
           webhook_secret: "primary-secret-1234"
         )
         # Higher id, sits in the topic's creative subtree → satisfies the
@@ -331,8 +638,10 @@ module CollavreGithub
           creative: @creative,
           github_account: account,
           repository_full_name: "owner/repo",
+          repository_id: 101,
           webhook_secret: "scoped-secret-5678"
         )
+        stub_github_repository("owner/repo", id: 101)
 
         webhook_url = CollavreGithub::Engine.routes.url_helpers.webhooks_url(
           Rails.application.config.action_mailer.default_url_options
@@ -371,6 +680,86 @@ module CollavreGithub
         # scoped link's. (WebhookProvisioner aligns the hook secret to the
         # primary link's webhook_secret.)
         assert_equal "primary-secret-1234", patched_body["config"]["secret"]
+      end
+      test "rejects a merged PR without creating a channel" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+
+        assert_no_difference -> { GithubPrChannel.count } do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert_not result[:ok]
+          assert_equal "merged", result[:pr_state]
+          assert_equal "owner/repo#77 is merged; only open PRs can be monitored.", result[:error]
+        end
+      end
+
+      test "rejects a PR closed without merge" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: false)
+
+        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+        assert_not result[:ok]
+        assert_equal "closed_without_merge", result[:pr_state]
+        assert_includes result[:error], "closed without merge"
+        assert_empty GithubPrChannel.where(topic_id: @topic.id)
+      end
+
+      test "does not reactivate a detached channel once the PR is merged" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+        channel = GithubPrChannel.create!(
+          topic_id: @topic.id,
+          config: { "repo_full_name" => "owner/repo", "pr_number" => 77, "pr_state" => "merged" },
+          state: :detached
+        )
+
+        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+        assert_not result[:ok]
+        assert channel.reload.detached?
+      end
+
+      test "attaches an open PR read through a verified repository link" do
+        link_verified_repository
+        WebhookProvisioner.stub(:ensure_for_links, ->(links:, **) { [ [ links.first, :updated ] ] }) do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert result[:ok]
+        end
+        assert_requested :get, "https://api.github.com/repos/owner/repo/pulls/77"
+      end
+
+      test "attaches when GitHub cannot report the PR state" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, status: 404)
+        WebhookProvisioner.stub(:ensure_for_links, ->(links:, **) { [ [ links.first, :updated ] ] }) do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert result[:ok]
+        end
+        assert GithubPrChannel.where(topic_id: @topic.id).exists?
+      end
+
+      private
+
+      def link_verified_repository
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-open-only",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-open-only"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-open-only"
+        )
+        stub_github_repository("owner/repo", id: 101)
       end
     end
   end

@@ -26,6 +26,7 @@
     <link rel="apple-touch-icon" href="/icon-1e3cf549d2.png">
 
     <%# Includes all stylesheet files in app/assets/stylesheets %>
+    <%# Tracked tags are mirrored in layouts/turbo_rails/frame; keep them in sync. %>
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= stylesheet_link_tag "avatar_preview" %>
     <%= stylesheet_link_tag "doorkeeper" %>
@@ -34,15 +35,9 @@
 
     <%= javascript_include_tag "application", "data-turbo-track": "reload", defer: true, type: "module" %>
 
-    <%# Admin-configured default themes for users without personal theme %>
-    <% default_styles = default_theme_styles %>
-    <% if default_styles.present? %>
-      <style id="default-theme-styles" data-turbo-track="reload"><%= default_styles %></style>
-    <% end %>
-
-    <%= render 'collavre/shared/custom_theme_style' %>
+    <%= render "layouts/turbo_tracked_theme_styles" %>
   </head>
-  <body class="<%= body_theme_class %>" data-current-user-id="<%= Current.user&.id %>" data-system-admin="<%= Current.user&.system_admin? %>" data-controller="action-text-attachment-link" data-action="click->action-text-attachment-link#download">
+  <body class="<%= class_names(body_theme_class, creative_description_alignment_class, 'creative-workspace': creative_workspace?) %>" data-current-user-id="<%= Current.user&.id %>" data-system-admin="<%= Current.user&.system_admin? %>" data-controller="action-text-attachment-link" data-action="click->action-text-attachment-link#download">
     <%= render 'collavre/shared/link_creative_modal' %>
     <% if Current.user %>
       <%= turbo_stream_from ["inbox", Current.user] %>
@@ -51,7 +46,7 @@
           self-healing counts missed while the socket was down. %>
       <span data-controller="inbox-badge" hidden></span>
     <% end %>
-    <div class="notice"><%= notice %></div>
+    <%= render "collavre/notices/zone" %>
 
     <%= render 'collavre/shared/navigation' %>
 
@@ -65,11 +60,21 @@
         </div>
       </div>
     </div>
-<% end %>
+    <% end %>
 
-    <main>
-      <%= yield %>
-    </main>
+    <% if creative_workspace? %>
+      <div class="creative-workspace-shell">
+        <%= render "collavre/creatives/workspace_tree" %>
+        <main>
+          <%= yield %>
+        </main>
+        <%= render "collavre/comments/comments_popup", docked: true, creative: @parent_creative %>
+      </div>
+    <% else %>
+      <main>
+        <%= yield %>
+      </main>
+    <% end %>
 
     <%= render 'shared/footer' %>
 

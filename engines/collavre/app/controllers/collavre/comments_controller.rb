@@ -7,6 +7,10 @@ module Collavre
 
     before_action :set_creative
     before_action :set_comment, only: [ :destroy, :show, :update, :convert, :approve, :deny, :update_action, :download_images, :remove_image ]
+    before_action :require_adoptable_images, only: [ :create, :update ]
+
+    include Collavre::Comments::ApprovalGateActions
+    include Collavre::Comments::HistoryTopicGuard
 
     def fullscreen
       # Render the creative index page with comments popup auto-opened in fullscreen.
@@ -25,122 +29,11 @@ module Collavre
     end
 
     def index
-      limit = 20
-
-      visible_scope = @creative.comments.visible_to(Current.user)
-      scope = visible_scope.with_attached_images.includes(:task, :topic, :comment_reactions, :comment_versions, :snapshot_as_result)
-
-      if params[:search].present?
-        words = params[:search].to_s.strip.downcase.split(/\s+/)
-                  .first(Creatives::Filters::SearchFilter::MAX_SEARCH_WORDS)
-        words.each do |word|
-          sanitized = "%#{ActiveRecord::Base.sanitize_sql_like(word)}%"
-          scope = scope.where("LOWER(comments.content) LIKE ?", sanitized)
-        end
-      end
-
-      # Filter by topic
-      # Logic:
-      # 1. Prefer params[:topic_id] if explicit.
-      # 2. If deep linking (around_comment_id), infer from target comment if valid.
-      # 3. Default to nil (Main).
-
-      effective_topic_id = params[:topic_id].presence
-
-      if params[:around_comment_id].present?
-        target_id = params[:around_comment_id].to_i
-        # Ensure target is visible and belongs to this creative
-        target_comment = visible_scope.find_by(id: target_id)
-
-        if target_comment
-          effective_topic_id = target_comment.topic_id
-          # Inform frontend about the topic switch
-          response.headers["X-Topic-Id"] = effective_topic_id.to_s
-        end
-      end
-
-      # Apply the Topic Filter
-      if effective_topic_id.present?
-        scope = scope.where(topic_id: effective_topic_id)
-      else
-        # Main view: exclude comments from archived topics
-        archived_topic_ids = @creative.topics.archived.pluck(:id)
-        scope = scope.where.not(topic_id: archived_topic_ids) if archived_topic_ids.any?
-      end
-
-      # Default order: Newest first (id DESC)
-      # This matches the column-reverse layout where the first item in the list is the visual bottom (Newest).
-      # We order by id, not created_at: id is a single monotonic sequence that reflects the true insertion
-      # (causal) order, whereas created_at is stamped by whichever process wrote the row. A user message is
-      # stamped by the web request while its agent reply is stamped by a background worker, and clock skew
-      # between those processes can backdate the reply below the message that triggered it. The pagination
-      # cursors below are all id-based ("Newer = higher id"), so ordering by id keeps display and cursors
-      # consistent.
-      scope = scope.order(id: :desc)
-
-
-      @comments = if params[:around_comment_id].present?
-        # Deep linking: Load context around a specific comment
-        target_id = params[:around_comment_id].to_i
-
-        # Newer messages have HIGHER IDs.
-        # Older messages have LOWER IDs.
-
-        # Newer bundle (including target): ID >= target_id
-        newer_bundle = scope.where("comments.id >= ?", target_id).reorder(id: :asc).limit(limit / 2 + 1)
-
-        # Older bundle: ID < target_id
-        older_bundle = scope.where("comments.id < ?", target_id).limit(limit / 2)
-
-        # Combine: [Newer (ASC) ... Target ... Older (DESC)]
-        # We need final output to be ASC due to restored view logic: [Oldest ... Target ... Newest]
-        (older_bundle.to_a.reverse + newer_bundle.to_a).uniq
-      elsif params[:after_id].present? && params[:before_id].present?
-          # Invalid state, prioritize before (loading older history)
-          scope.where("comments.id < ?", params[:before_id].to_i).limit(limit).to_a.reverse
-      elsif params[:before_id].present?
-        # Load OLDER messages (lower IDs)
-        # Visually scrolling UP
-        scope.where("comments.id < ?", params[:before_id].to_i).limit(limit).to_a.reverse
-      elsif params[:after_id].present?
-        # Load NEWER messages (higher IDs)
-        # Visually scrolling DOWN
-        # We want the ones immediately *after* the current newest.
-        # Since default sort is DESC (Newest first), "after" means id > after_id.
-        # But standard DESC query would give us the VERY Newest.
-        # We want the ones just above `after_id`.
-
-        # Use reorder(id: :asc) to get the ones immediately larger than after_id, then reverse back to DESC.
-        scope.where("comments.id > ?", params[:after_id].to_i).reorder(id: :asc).limit(limit)
-      else
-        # Initial Load (Latest messages)
-        scope.limit(limit).to_a.reverse
-      end
-
-      present_user_ids = CommentPresenceStore.list(@creative.id)
-
-      # Read receipts land on the nearest preceding PUBLIC comment, so a user who
-      # last read a private comment shows up above it. The index resolves that
-      # against the rendered window rather than the whole conversation.
-      # Fully qualified: a top-level ::Comments namespace exists too (see
-      # ::Comments::CommandProcessor below), so a bare Comments:: here would be
-      # resolved by lexical luck rather than intent.
-      read_receipts = Collavre::Comments::ReadReceiptIndex.new(creative: @creative, comments: @comments).receipts
-
-      if params[:after_id].present? || params[:before_id].present?
-        render partial: "collavre/comments/comment",
-               collection: @comments,
-               as: :comment,
-               locals: { read_receipts: read_receipts, present_user_ids: present_user_ids, current_topic_id: effective_topic_id }
-      else
-        render partial: "collavre/comments/list", locals: {
-          comments: @comments,
-          creative: @creative,
-          read_receipts: read_receipts,
-          present_user_ids: present_user_ids,
-          current_topic_id: effective_topic_id
-        }
-      end
+      Collavre::Comments::ListResponse.new(
+        controller: self,
+        creative: @creative,
+        history_scope_creative: @requested_creative
+      ).render
     end
 
     def create
@@ -157,11 +50,13 @@ module Collavre
 
       @comment = @creative.comments.build(comment_attributes)
 
-      validate_topic_id!(@comment.topic_id) or return
+      validate_comment_targets! or return
 
       @comment.user = Current.user
       @comment.images.attach(image_attachments) if image_attachments.present?
-      response = ::Comments::CommandProcessor.new(comment: @comment, user: Current.user).call
+      response = unless inbox_system_comment?
+        ::Comments::CommandProcessor.new(comment: @comment, user: Current.user).call
+      end
       if response.present?
         @comment.content = "#{@comment.content}\n\n#{response}"
         @comment.skip_dispatch = true
@@ -171,8 +66,7 @@ module Collavre
         InboxReplyService.call(@comment)
 
         # Dispatch is handled by Comment#after_create_commit callback
-        @comment = Comment.with_attached_images.includes(:comment_reactions, :comment_versions, :selected_version).find(@comment.id)
-        render partial: "collavre/comments/comment", locals: { comment: @comment, current_topic_id: current_topic_context }, status: :created
+        render_comment_response(status: :created)
       else
         render json: { errors: @comment.errors.full_messages }, status: :unprocessable_entity
       end
@@ -184,12 +78,11 @@ module Collavre
       end
 
       if @comment.user == Current.user
-        safe_params = comment_params.except(:quoted_comment_id, :quoted_text)
+        safe_params = comment_params.except(:quoted_comment_id, :quoted_text, :quoted_creative_id, :agent_run_options)
         validate_topic_id!(safe_params[:topic_id]) or return
 
-        if @comment.update(safe_params)
-          @comment = Comment.with_attached_images.includes(:comment_reactions, :comment_versions, :selected_version).find(@comment.id)
-          render partial: "collavre/comments/comment", locals: { comment: @comment, current_topic_id: current_topic_context }
+        if update_comment(safe_params)
+          render_comment_response
         else
           render json: { errors: @comment.errors.full_messages }, status: :unprocessable_entity
         end
@@ -213,7 +106,7 @@ module Collavre
         if (is_admin || is_creative_owner) && !is_owner && @comment.user.present? && !@comment.user.ai_user?
           inbox_creative = Creative.inbox_for(@comment.user)
           creative_path = Collavre::Engine.routes.url_helpers.creative_path(@creative, open_comments: true)
-          creative_link = "[#{@creative.creative_snippet}](#{creative_path})"
+          creative_link = "[#{@creative.creative_snippet_markdown}](#{creative_path})"
           msg = I18n.t(
             "inbox.comment_deleted_by_admin",
             admin_name: Current.user.name,
@@ -250,7 +143,19 @@ module Collavre
     def participants
       users = [ @creative.user ].compact + @creative.all_shared_users(:feedback).map(&:user)
       users = users.uniq
-      user_data = users.map { |u| view_context.user_json(u, email: true, ai_user: true) }
+      # Preloaded because agent liveness is read off the gateway row: without
+      # this the strip issues one query per agent every time it refreshes.
+      ActiveRecord::Associations::Preloader.new(records: users, associations: :agent_gateway).call
+      live_claude_agent_ids = live_claude_agent_ids_for(users)
+      user_data = users.map do |user|
+        liveness_status = user.agent_liveness_status(live_claude_agent_ids: live_claude_agent_ids)
+        view_context.user_json(user, email: true, ai_user: true)
+                    .merge(
+                      profile_url: user_path(user),
+                      agent_online: liveness_status == :online,
+                      agent_health_status: user.ai_user? ? liveness_status : nil
+                    )
+      end
       response.headers["Cache-Control"] = "no-store"
       response.headers["Pragma"] = "no-cache"
       response.headers["Expires"] = "0"
@@ -327,22 +232,94 @@ module Collavre
 
     private
 
+    # A signed blob id is not a capability: a comment may only adopt blobs the
+    # commenter can already read (their own direct uploads included).
+    def require_adoptable_images
+      blobs = Array(params.dig(:comment, :images)).grep(String).filter_map { |id| ActiveStorage::Blob.find_signed(id) }
+      return if BlobAccess.adoptable(blobs).size == blobs.size
+
+      render json: { error: I18n.t("collavre.comments.no_permission") }, status: :forbidden
+    end
+
+    def live_claude_agent_ids_for(users)
+      agent_ids = users.filter_map { |user| user.id if user.claude_channel_agent? }
+      AgentSubscription.live.where(agent_id: agent_ids).distinct.pluck(:agent_id)
+    end
+
     def github_synced_content_comment?(comment)
       return false unless comment.topic&.name == Collavre::Creative::CONTENT_TOPIC_NAME
       comment.creative&.github_markdown?
     end
 
+    # A document-mode quote may only point at a creative the sender can read;
+    # otherwise the agent would be handed content the sender never saw.
+    def validate_comment_targets!
+      return false unless validate_topic_id!(@comment.topic_id)
+      return true if @comment.quoted_creative_id.blank? || @comment.quoted_creative&.has_permission?(Current.user, :read)
+
+      render json: { error: I18n.t("collavre.comments.creative_quote.not_readable") }, status: :forbidden
+      false
+    end
+
     def comment_params
-      params.require(:comment).permit(:content, :private, :topic_id, :quoted_comment_id, :quoted_text, :review_type, images: [])
+      permitted = params.require(:comment).permit(:content, :private, :topic_id, :quoted_comment_id, :quoted_text,
+                                                  :quoted_creative_id, :review_type, images: [],
+                                                  agent_run_options: CliProxy::RunOptions::MESSAGE_KEYS)
+      return permitted unless permitted.key?(:agent_run_options)
+
+      permitted.merge(agent_run_options: CliProxy::RunOptions.sanitize_message_options(permitted[:agent_run_options]))
+    end
+
+    def render_comment_response(status: :ok)
+      @comment = Comment.with_attached_images.includes(:comment_reactions, :comment_versions, :selected_version).find(@comment.id)
+      render partial: "collavre/comments/comment", locals: { comment: @comment, current_topic_id: current_topic_context }, status: status
     end
 
     def current_topic_context
       params[:topic_id].presence || params.dig(:comment, :topic_id).presence
     end
 
+    def inbox_system_comment?
+      @creative.inbox? && @comment.topic&.name == Creative::SYSTEM_TOPIC_NAME
+    end
+
     def validate_topic_id!(topic_id)
       return true if topic_id.blank? || @creative.topics.where(id: topic_id).exists?
       render json: { error: I18n.t("collavre.comments.invalid_topic") }, status: :unprocessable_entity
+      false
+    end
+
+    def update_comment(attributes)
+      return update_comment_under_topic_lock(attributes) unless attributes.key?(:topic_id)
+
+      attributes = attributes.dup
+      topic_id = attributes.delete(:topic_id)
+      Comment.transaction do
+        CommentMoveService.new(creative: @creative, user: Current.user).call(
+          comment_ids: [ @comment.id ], target_topic_id: topic_id
+        )
+        updated = @comment.reload.update(attributes)
+        raise ActiveRecord::Rollback unless updated
+
+        updated
+      end
+    rescue CommentMoveService::MoveError => e
+      @comment.errors.add(:topic, e.message)
+      false
+    end
+
+    def update_comment_under_topic_lock(attributes)
+      source_topic_id = @comment.topic_id
+      matching_context = false
+      updated = false
+      Comments::TopicMutation.call(source_topic_id, @creative.id) do
+        @comment.lock!
+        matching_context = @comment.creative_id == @creative.id && @comment.topic_id == source_topic_id
+        updated = @comment.update(attributes) if matching_context
+      end
+      return updated if matching_context
+
+      @comment.errors.add(:topic, I18n.t("collavre.comments.move_not_allowed"))
       false
     end
   end

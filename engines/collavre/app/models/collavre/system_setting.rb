@@ -42,9 +42,30 @@ module Collavre
     # Default LLM request timeout (seconds)
     DEFAULT_LLM_REQUEST_TIMEOUT_SECONDS = 1800
 
+    # Default wall-clock deadline for one AI agent turn (seconds).
+    # A turn is the full LLM -> tools -> LLM loop; llm_request_timeout_seconds
+    # bounds only a single request inside it.
+    DEFAULT_AI_AGENT_TURN_DEADLINE_SECONDS = 3600
+
+    # Default creative history retention settings
+    DEFAULT_CREATIVE_HISTORY_RETENTION_COUNT = 50
+    DEFAULT_CREATIVE_HISTORY_RETENTION_DAYS = 90
+    MIN_CREATIVE_HISTORY_RETENTION_COUNT = 10
+    MIN_CREATIVE_HISTORY_RETENTION_DAYS = 7
+
     # Default creative display settings (system-wide)
     DEFAULT_DISPLAY_LEVEL = 6
     DEFAULT_COMPLETION_MARK = ""
+
+    # Prompt-injection screening (Collavre::Screening). The probability
+    # thresholds apply to the screener's "injection" answer.
+    DEFAULT_SCREENING_MODEL = "jev-latest"
+    DEFAULT_SCREENING_THRESHOLD = 0.5
+    DEFAULT_SCREENING_BLOCK_THRESHOLD = 0.9
+    # What happens to a turn a screener could not answer for: ask the agent
+    # owner, deliver it unscreened, or refuse it.
+    SCREENING_ERROR_POLICIES = %w[approval pass block].freeze
+    DEFAULT_SCREENING_ERROR_POLICY = "approval"
 
     validates :key, presence: true, uniqueness: true
 
@@ -61,12 +82,15 @@ module Collavre
     def self.clear_all_cache
       # Clear known setting keys
       %w[
-        help_menu_link mcp_tool_approval_required max_login_attempts
+        help_menu_link max_login_attempts
         lockout_duration_minutes session_timeout_minutes password_min_length
         password_reset_rate_limit password_reset_rate_period_minutes
         api_rate_limit api_rate_period_minutes auth_providers_disabled
         creatives_login_required home_page_path home_page_path_authenticated default_light_theme_id default_dark_theme_id
-        display_level completion_mark llm_request_timeout_seconds
+        display_level completion_mark llm_request_timeout_seconds ai_agent_turn_deadline_seconds
+        creative_history_retention_count creative_history_retention_days
+        screening_enabled screening_model screening_threshold screening_block_threshold screening_owner_turns
+        screening_error_policy
       ].each { |k| Rails.cache.delete("system_setting:#{k}") }
     end
 
@@ -97,13 +121,6 @@ module Collavre
     def self.home_page_path_authenticated
       value = cached_value("home_page_path_authenticated")
       value.presence || DEFAULT_HOME_PAGE_PATH_AUTHENTICATED
-    end
-
-    def self.mcp_tool_approval_required?
-      if Current.mcp_tool_approval_required.nil?
-        Current.mcp_tool_approval_required = cached_value("mcp_tool_approval_required") == "true"
-      end
-      Current.mcp_tool_approval_required
     end
 
     # Account lockout settings
@@ -200,6 +217,52 @@ module Collavre
     def self.llm_request_timeout_seconds
       value = cached_value("llm_request_timeout_seconds")&.to_i
       value.nil? || value < 30 ? DEFAULT_LLM_REQUEST_TIMEOUT_SECONDS : value
+    end
+
+    # AI agent turn wall-clock deadline (seconds)
+    def self.ai_agent_turn_deadline_seconds
+      value = cached_value("ai_agent_turn_deadline_seconds")&.to_i
+      value.nil? || value < 60 ? DEFAULT_AI_AGENT_TURN_DEADLINE_SECONDS : value
+    end
+
+    def self.screening_enabled?
+      cached_value("screening_enabled") == "true"
+    end
+
+    def self.screening_owner_turns?
+      cached_value("screening_owner_turns") == "true"
+    end
+
+    def self.screening_model
+      cached_value("screening_model").presence || DEFAULT_SCREENING_MODEL
+    end
+
+    def self.screening_threshold
+      probability_setting("screening_threshold", DEFAULT_SCREENING_THRESHOLD)
+    end
+
+    def self.screening_block_threshold
+      [ probability_setting("screening_block_threshold", DEFAULT_SCREENING_BLOCK_THRESHOLD), screening_threshold ].max
+    end
+
+    def self.screening_error_policy
+      cached_value("screening_error_policy").presence_in(SCREENING_ERROR_POLICIES) || DEFAULT_SCREENING_ERROR_POLICY
+    end
+
+    def self.probability_setting(key, default)
+      value = Float(cached_value(key), exception: false)
+      value && value > 0 && value <= 1 ? value : default
+    end
+    private_class_method :probability_setting
+
+    def self.creative_history_retention_count
+      value = cached_value("creative_history_retention_count")&.to_i
+      value.nil? || value < MIN_CREATIVE_HISTORY_RETENTION_COUNT ? DEFAULT_CREATIVE_HISTORY_RETENTION_COUNT : value
+    end
+
+    def self.creative_history_retention_days
+      value = cached_value("creative_history_retention_days")&.to_i
+      value.nil? || value < MIN_CREATIVE_HISTORY_RETENTION_DAYS ? DEFAULT_CREATIVE_HISTORY_RETENTION_DAYS : value
     end
   end
 end

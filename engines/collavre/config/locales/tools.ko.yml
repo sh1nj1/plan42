@@ -1,0 +1,54 @@
+ko:
+  collavre:
+    tools:
+      creative_type_fields:
+        errors:
+          type_under_review: ai_write_policy=review가 적용되는 곳에서는 creative_type과 rule을 바꿀 수 없습니다. 사람 관리자에게 UI에서 변경해 달라고 요청하세요.
+          invalid_rule: 규칙이 올바르지 않습니다
+          rule_save_failed: 규칙을 저장하지 못했습니다
+          rule_type_required: 'rule은 workflow_rule 크리에이티브에만 쓸 수 있습니다. creative_type: "%{type}"을 함께 전달하세요'
+          rule_not_editable: '이 규칙은 편집할 수 없습니다. 활성 상태이고 일반 문서 바로 아래에 있어야 합니다.'
+          rule_admin_required: 규칙과 상위 크리에이티브에 대한 admin 권한이 없습니다
+      creative_links:
+        link_reference: "연결된 크리에이티브 [%{id}]"
+        errors:
+          current_user_required: Current.user가 필요합니다.
+          invalid_ids: ID는 중복 없는 양의 정수 배열이어야 하며 비어 있을 수 없습니다.
+          not_found: 크리에이티브를 찾을 수 없습니다.
+          failed: 크리에이티브를 연결하거나 해제할 수 없습니다. 변경된 내용은 없습니다.
+      creative_reorder:
+        errors:
+          current_user_required: Current.user가 필요합니다.
+          creative_not_found: 크리에이티브를 찾을 수 없습니다.
+          write_permission: 이 크리에이티브에 대한 쓰기 권한이 없습니다.
+          child_write_permission: 하나 이상의 하위 크리에이티브에 대한 쓰기 권한이 없습니다.
+          invalid_ids: ordered_ids는 정수 id 목록이어야 합니다.
+          duplicate_ids: ordered_ids에 중복된 id가 있습니다.
+          incomplete_list: ordered_ids에는 모든 직속 하위 항목이 정확히 한 번씩 포함되어야 합니다.
+          reorder_failed: 하위 항목 순서를 변경하지 못했습니다. 변경된 내용은 없습니다.
+          concurrent_change: 순서를 변경하는 동안 하위 항목이 바뀌었습니다. 다시 조회한 뒤 재시도하세요.
+      creative_remove_attachment:
+        errors:
+          current_user_required: Current.user가 필요합니다.
+          creative_not_found: 크리에이티브를 찾을 수 없습니다.
+          write_permission: 크리에이티브에 대한 쓰기 권한이 없습니다.
+          unembedded_review: 삽입되지 않은 기존 첨부 파일은 검토 변경안으로 만들 수 없습니다.
+          attachment_not_found: 이 크리에이티브에서 첨부 파일을 찾을 수 없습니다.
+      topic_message_create:
+        errors:
+          current_user_required: Current.user가 필요합니다.
+          archived_creative: 보관된 크리에이티브에는 토픽 메시지를 작성할 수 없습니다.
+          archived_topic: 보관된 토픽에는 메시지를 작성할 수 없습니다.
+          system_topic: 받은 편지함의 System 토픽에는 사용자가 메시지를 작성할 수 없습니다.
+          history_topic: History 토픽은 읽기 전용입니다.
+          current_topic: 에이전트는 현재 처리 중인 토픽에 토픽 메시지를 전달할 수 없습니다.
+          self_route: 에이전트는 고정되지 않은 토픽 메시지를 자신에게 다시 라우팅할 수 없습니다.
+      topic_move:
+        errors:
+          current_user_required: Current.user가 필요합니다.
+          source_permission: 토픽의 현재 크리에이티브에 대한 관리자 권한이 필요합니다.
+          target_permission: 대상 크리에이티브에 대한 쓰기 권한이 필요합니다.
+          same_creative: 토픽이 이미 대상 크리에이티브에 속해 있습니다.
+          reserved_topic: Main 토픽과 받은 편지함의 System 토픽은 이동할 수 없습니다.
+          session_topic: 실행 중인 에이전트 세션 토픽은 이동할 수 없습니다.
+          duplicate_name: "'%{name}' 토픽이 대상 크리에이티브에 이미 존재합니다."

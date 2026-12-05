@@ -19,7 +19,7 @@ import {
   registerCodeHighlighting
 } from "@lexical/code"
 import { ListItemNode, ListNode, $isListItemNode, $isListNode, INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND } from "@lexical/list"
-import { $createLinkNode, LinkNode, AutoLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link"
+import { LinkNode, AutoLinkNode } from "@lexical/link"
 import { TableNode, TableRowNode, TableCellNode, INSERT_TABLE_COMMAND } from "@lexical/table"
 import { TablePlugin } from "@lexical/react/LexicalTablePlugin"
 import TableHoverActionsPlugin from "./plugins/table_hover_actions_plugin"
@@ -37,9 +37,7 @@ import {
   COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_LOW,
   FORMAT_TEXT_COMMAND,
-  REDO_COMMAND,
-  SELECTION_CHANGE_COMMAND,
-  UNDO_COMMAND
+  SELECTION_CHANGE_COMMAND
 } from "lexical"
 import { $patchStyleText } from "@lexical/selection"
 import { $generateHtmlFromNodes, $generateNodesFromDOM } from "@lexical/html"
@@ -48,9 +46,7 @@ import FileUploadPlugin, {
   INSERT_IMAGE_COMMAND,
   INSERT_FILE_COMMAND
 } from "./plugins/image_upload_plugin"
-import { ImageNode } from "../lib/lexical/image_node"
-import { AttachmentNode } from "../lib/lexical/attachment_node"
-import { VideoNode } from "../lib/lexical/video_node"
+import { UPLOAD_NODES } from "../lib/lexical/upload_nodes"
 import AttachmentCleanupPlugin from "./plugins/attachment_cleanup_plugin"
 import MarkdownShortcutsPlugin from "./plugins/markdown_shortcuts_plugin"
 import ListTabIndentPlugin from "./plugins/list_tab_indent_plugin"
@@ -68,6 +64,9 @@ import { $convertToMarkdownString } from "@lexical/markdown"
 import { updateResponsiveImages } from "../lib/responsive_images"
 import { CODE_TOKEN_THEME } from "../lib/editor/code_token_theme"
 import { detectCodeLanguage, normalizeFenceLang, bridgeCodeFenceLanguages, markLanguageResolved, isLanguageResolved, clearLanguageResolved } from "../lib/editor/code_languages"
+import { CreativeLinkNode } from "../lib/lexical/creative_link_node"
+import CreativeLinksPlugin from "./plugins/creative_links_plugin"
+import { $createToolbarLinkNode, $findLinkNode } from "../lib/lexical/link_toolbar"
 
 const URL_MATCHERS = [
   createLinkMatcherWithRegExp(/https?:\/\/[^\s<]+/gi, (text) => text)
@@ -433,8 +432,12 @@ function ToolbarColorPicker({ icon, title, color, onChange, onClear, colorType }
 
 
 import LinkPopup from "./LinkPopup"
+import EmojiPicker from "./EmojiPicker"
+import HeadingButtons from "./HeadingButtons"
+import HistoryButtons from "./HistoryButtons"
 
-function Toolbar() {
+
+function Toolbar({ labels }) {
   const [editor] = useLexicalComposerContext()
   const [formats, setFormats] = useState({
     bold: false,
@@ -559,7 +562,6 @@ function Toolbar() {
   }, [editor])
 
   const toggleLink = useCallback(() => {
-    let hasLink = false
     let selectionText = ""
     let isRange = false
     let url = ""
@@ -571,17 +573,10 @@ function Toolbar() {
       isRange = true
       selectionText = selection.getTextContent()
 
-      const nodes = selection.getNodes()
-      const nodeWithLink = nodes.find((node) => {
-        if (node.getType() === "link") return true
-        const parent = node.getParent()
-        return parent?.getType() === "link"
-      })
+      const nodeWithLink = $findLinkNode(selection.getNodes())
 
       if (nodeWithLink) {
-        hasLink = true
-        const linkNode = nodeWithLink.getType() === "link" ? nodeWithLink : nodeWithLink.getParent()
-        url = linkNode.getURL()
+        url = nodeWithLink.getURL()
       }
     })
 
@@ -688,25 +683,8 @@ function Toolbar() {
 
   return (
     <div className="lexical-toolbar">
-      <button
-        type="button"
-        className="lexical-toolbar-btn"
-        onClick={() => editor.dispatchCommand(UNDO_COMMAND, undefined)}
-        disabled={!canUndo}
-        title="Undo (⌘/Ctrl+Z)"
-        aria-label="Undo">
-        ↩
-      </button>
-      <button
-        type="button"
-        className="lexical-toolbar-btn"
-        onClick={() => editor.dispatchCommand(REDO_COMMAND, undefined)}
-        disabled={!canRedo}
-        title="Redo (⇧⌘/Ctrl+Z)"
-        aria-label="Redo">
-        ↪
-      </button>
-      <span className="lexical-toolbar-separator" aria-hidden="true" />
+      <HistoryButtons editor={editor} canUndo={canUndo} canRedo={canRedo} />
+      <HeadingButtons editor={editor} labels={labels.headings} />
       <button
         type="button"
         className={`lexical-toolbar-btn ${formats.bold ? "active" : ""}`}
@@ -843,6 +821,8 @@ function Toolbar() {
         title="Attach file">
         📎
       </button>
+      <span className="lexical-toolbar-separator" aria-hidden="true" />
+      <EmojiPicker editor={editor} label={labels.emoji} />
       {showLinkPopup && (
         <LinkPopup
           initialLabel={linkPopupData.label}
@@ -860,23 +840,17 @@ function Toolbar() {
               if (!selection) return
 
               // Check if we are editing an existing link
-              const nodes = selection.getNodes()
-              const nodeWithLink = nodes.find((node) => {
-                if (node.getType() === "link") return true
-                const parent = node.getParent()
-                return parent?.getType() === "link"
-              })
+              const nodeWithLink = $findLinkNode(selection.getNodes())
 
               if (nodeWithLink) {
                 // UPDATE MODE
-                const linkNode = nodeWithLink.getType() === "link" ? nodeWithLink : nodeWithLink.getParent()
-                const newLink = $createLinkNode(finalUrl)
+                const newLink = $createToolbarLinkNode(finalUrl)
                 newLink.append($createTextNode(finalLabel))
-                linkNode.replace(newLink)
+                nodeWithLink.replace(newLink)
                 newLink.select()
               } else {
                 // CREATE MODE
-                const newLink = $createLinkNode(finalUrl)
+                const newLink = $createToolbarLinkNode(finalUrl)
                 newLink.append($createTextNode(finalLabel))
 
                 if ($isRangeSelection(selection) && !selection.isCollapsed()) {
@@ -928,6 +902,7 @@ function EditorInner({
   directUploadUrl,
   blobUrlTemplate,
   placeholderText,
+  labels,
   deletedAttachmentsRef
 }) {
   const [editor] = useLexicalComposerContext()
@@ -952,15 +927,14 @@ function EditorInner({
 
   return (
     <div className="lexical-editor-shell">
-      <Toolbar />
+      <Toolbar labels={labels} />
       <div className="lexical-editor-inner" ref={onAnchorRef}>
         <RichTextPlugin
           contentEditable={
             <ContentEditable
               className="lexical-content-editable shared-input-surface"
               onKeyDown={(event) => {
-                if (!onKeyDown) return
-                onKeyDown(event, editor)
+                onKeyDown?.(event, editor)
               }}
               onDragOver={handleDragOver}
             />
@@ -1013,6 +987,7 @@ function EditorInner({
         <TrailingParagraphPlugin />
         <InitialContentPlugin html={initialHtml} />
         <LinkAttributesPlugin />
+        <CreativeLinksPlugin />
         <ReadyPlugin onReady={onReady} />
         <FileUploadPlugin
           onUploadStateChange={onUploadStateChange}
@@ -1056,19 +1031,7 @@ function EnterKeyPlugin({ onEnterKey }) {
   return null
 }
 
-export default function InlineLexicalEditor({
-  initialHtml,
-  onChange,
-  onKeyDown,
-  onEnterKey,
-  onReady,
-  onUploadStateChange,
-  directUploadUrl,
-  blobUrlTemplate,
-  editorKey,
-  placeholderText,
-  deletedAttachmentsRef
-}) {
+export default function InlineLexicalEditor({ editorKey, ...props }) {
   const initialConfig = useMemo(
     () => ({
       namespace: "CreativeLexicalEditor",
@@ -1081,9 +1044,8 @@ export default function InlineLexicalEditor({
         ListNode,
         LinkNode,
         AutoLinkNode,
-        ImageNode,
-        AttachmentNode,
-        VideoNode,
+        CreativeLinkNode,
+        ...UPLOAD_NODES,
         TableNode,
         TableRowNode,
         TableCellNode
@@ -1099,18 +1061,7 @@ export default function InlineLexicalEditor({
 
   return (
     <LexicalComposer key={editorKey} initialConfig={initialConfig}>
-      <EditorInner
-        initialHtml={initialHtml}
-        onChange={onChange}
-        onKeyDown={onKeyDown}
-        onEnterKey={onEnterKey}
-        onReady={onReady}
-        onUploadStateChange={onUploadStateChange}
-        directUploadUrl={directUploadUrl}
-        blobUrlTemplate={blobUrlTemplate}
-        placeholderText={placeholderText}
-        deletedAttachmentsRef={deletedAttachmentsRef}
-      />
+      <EditorInner {...props} />
     </LexicalComposer>
   )
 }

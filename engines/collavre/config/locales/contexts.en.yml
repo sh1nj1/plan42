@@ -2,7 +2,18 @@
 en:
   collavre:
     contexts:
+      rule_context_label: "Automation rules apply from this context"
       inherited_label: "Inherited from parent"
       toggle_label: "Contexts"
       self_context_label: "Current creative context"
       navigate_label: "Go to creative"
+      add_context: "Add context"
+      context_list: "Context list"
+      search_placeholder: "Search contexts..."
+      enabled: "Enabled"
+      disabled: "Disabled"
+      update_error: "Could not update contexts. Refresh the list before trying again."
+      agent_access:
+        confirm: "Workflow rules in this context are handled by %{names}, who cannot respond on this creative yet. Add them to this creative with feedback permission?"
+        add: "Add"
+        error: "Could not add the agents. Share this creative with them from the share menu."

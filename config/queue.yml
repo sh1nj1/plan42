@@ -8,20 +8,37 @@ default: &default
       threads: 2
       processes: 1
       polling_interval: <%= ENV.fetch("AUTHZ_POLLING_INTERVAL", 0.1) %>
-    # Default worker for all other queues (excludes authz for strict priority,
-    # and linear_inbound which gets its own sequential worker below)
+    # Default worker for all other queues (excludes authz for strict priority)
     - queues: [default, mailers, active_storage_analysis, active_storage_purge]
       threads: 3
       processes: <%= ENV.fetch("JOB_CONCURRENCY", 1) %>
       polling_interval: 0.1
-    # Sequential worker for inbound Linear webhooks. A single thread + single
-    # process makes this queue a strict FIFO consumer so events apply in receipt
-    # order (a comment can arrive before its issue's create). Do NOT raise
-    # threads/processes here — concurrency would reintroduce out-of-order applies.
-    - queues: [linear_inbound]
-      threads: 1
+    # Dedicated worker for AI agent turns (AiAgentJob). A turn streams from
+    # the LLM for minutes, so these must not share threads with short jobs
+    # (broadcasts, mailers, notifications) on the default worker. Thread
+    # count sets execution capacity; the orchestrator's max_concurrent_jobs
+    # (admin-configurable, code default 5) gates admission—set both together.
+    # Threads block on provider I/O (GVL released), so they are cheap; each
+    # does hold one DB connection for its whole turn — see the pool sizing
+    # in config/database.yml.
+    - queues: [ai_agents]
+      threads: <%= ENV.fetch("AI_AGENT_THREADS", 12) %>
       processes: 1
       polling_interval: 0.1
+    # Translation provider calls can block for up to a minute. Keep their
+    # capacity separate from default jobs and AI agent turns.
+    - queues: [translations]
+      threads: 2
+      processes: 1
+      polling_interval: 0.1
+    # Dedicated worker for gateway and vendor endpoint health probes. Probes
+    # spend seconds blocked on unreachable hosts, so they must not hold threads
+    # needed by user-facing jobs. Size this pool to drain all configured probes
+    # within their three-minute TTL; see docs/agent_gateway_health.md.
+    - queues: [gateway_health]
+      threads: <%= ENV.fetch("GATEWAY_HEALTH_THREADS", 12) %>
+      processes: 1
+      polling_interval: 0.5
 
 development:
   <<: *default

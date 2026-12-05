@@ -1,23 +1,35 @@
+import { updateRemovalButtons, destroyedEventDetail, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
+import { needsCreativeReconciliation, fetchReconciledCreative } from '../lib/api/queue_reconciliation'
+import { queuedCreativePosition, rememberAcknowledgedPosition } from './recovered_creative_position'
+import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSaveRetry } from './failed_creative_save'
+import { updateQueuedCreativeRow, revealCreativeRow, queuedCreativeCompletion, queuedCreativeStatus, enqueueCreativeSnapshot, cacheSavedMarkdownSource, rowRefreshGuard } from './queued_creative_row'
+import { copyEditorIcons, initializeEditorForm, nextEditorTree } from './creative_inline_dataset'
+import { CreativeTypeEditor } from './creative_type_editor'
+import { trackCreate, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeDeferredAnchor, takeFailedDraft, createEditTickets, isMarkdownSourceDraft, fillFailedDraftForm, takeRetryDeletedIds, releaseFailedRows, holdRenderForCreates, trackNewRowSave, warnBeforeUnload, purgeOnUnload } from './background_creative_create'
+import { bindPersistedTree } from './persisted_creative_tree'
 import creativesApi from '../lib/api/creatives'
 import apiQueue from '../lib/api/queue_manager'
 import { $getSelection } from 'lexical'
 import { isSelectionAtDocumentStart, isSelectionAtDocumentEnd } from '../lib/lexical/selection_boundary'
 import { createInlineEditor } from './lexical_inline_editor'
+import { markdownCreativeCommandRange, openCreativeLinkPicker } from './creative_link_picker'
 import { renderCreativeTree, dispatchCreativeTreeUpdated } from '../creatives/tree_renderer'
 import { isProgressComplete, progressBaselineValueFrom, progressValueChangedFrom } from './creative_progress'
 import { renderMarkdown } from '../lib/utils/markdown'
-import { reconcileMarkdownSource } from './markdown_source_reconcile'
+import { restoreRowDraggable } from '../components/creative_tree_row_document_view'
+import { CreativeSaveQueue, isFailedSaveResult } from './creative_save_queue'
 import { isHtmlEmpty } from './html_content_empty'
-import { CreativeSaveQueue } from './creative_save_queue'
+import {
+  applyCreativeSaveResponse, captureDirectCreativeSaveSnapshot, captureQueuedCreativeSaveSnapshot,
+  creativeSaveSnapshotIsEmpty, resetCreativeSaveState,
+} from './creative_save_state'
+import { createListenerRegistry } from './dom_listener_registry'
+import { createDelegatedClickHandler } from './creative_row_editor_delegated_clicks'
 import { confirmDialog, alertDialog } from '../lib/utils/dialog'
 import { serverErrorMessage } from '../lib/api/api_error'
 import yaml from 'js-yaml'
 import {
-  treeRowElement,
-  hasDatasetValue,
-  isMarkdownEmpty,
-  readRowLevel,
-  editorPaddingForLevel,
+  treeRowElement, hasDatasetValue, readRowLevel, editorPaddingForLevel,
 } from './creative_row_editor_helpers'
 import {
   creativeTreeElement,
@@ -42,14 +54,44 @@ import {
   updateRowFromData,
   inlinePayloadFromTree,
 } from './creative_inline_payload'
+import { hideTreeEmptyState } from './creative_tree_empty_state'
 // Import Stimulus application from the global window (set by host app)
 const application = window.Stimulus
 
 let initialized = false;
-let creativeEditClickHandler = null;
-let addCreativeShortcutHandler = null;
+// The template node the current editor session was built against. Workspace
+// frame swaps replace the template without firing turbo:load, so the session
+// must be rebuilt whenever a different template node is in the document.
+let activeTemplate = null;
+let destroyActiveEditor = null;
+// Frame-only swaps rebuild the session (see initializeCreativeRowEditor)
+// without the outgoing session ever calling hideCurrent()/move(), so the
+// editing ping interval it may have started has no other path to stop.
+let stopActiveEditingPing = null;
+const globalListeners = createListenerRegistry();
 
-function deleteAttachment(signedId) {
+function teardownEditorSession() {
+  globalListeners.releaseAll();
+  if (stopActiveEditingPing) {
+    try {
+      stopActiveEditingPing();
+    } catch (e) {
+      console.error('CreativeRowEditor: Failed to stop editing ping', e);
+    }
+    stopActiveEditingPing = null;
+  }
+  if (destroyActiveEditor) {
+    try {
+      destroyActiveEditor();
+    } catch (e) {
+      console.error('CreativeRowEditor: Failed to destroy inline editor', e);
+    }
+    destroyActiveEditor = null;
+  }
+  activeTemplate = null;
+}
+
+function deleteAttachment(signedId, { keepalive = false } = {}) {
   if (!signedId) return;
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
   fetch(`/attachments/${signedId}`, {
@@ -57,21 +99,32 @@ function deleteAttachment(signedId) {
     headers: {
       'X-CSRF-Token': csrfToken,
     },
+    keepalive,
   }).catch(err => console.error('Error deleting attachment:', err));
 }
 
 export function initializeCreativeRowEditor() {
+  // Rebuild the session on every call: the Stimulus wrapper controller
+  // reconnects whenever the workspace center frame swaps its content, which
+  // is the only lifecycle signal for non-promoted frame navigations.
+  setupEditorSession();
   if (initialized) return;
   initialized = true;
 
-  document.addEventListener('turbo:load', function () {
+  document.addEventListener('turbo:load', setupEditorSession);
+}
+
+function setupEditorSession() {
     const template = document.getElementById('inline-edit-form');
+    if (template && template === activeTemplate) return;
+    teardownEditorSession();
     if (!template) return;
+    activeTemplate = template;
 
     initializeEventListeners();
 
     // Listen for attachment deletions from queue manager
-    window.addEventListener('api-queue-attachments-deleted', (event) => {
+    globalListeners.add(window, 'api-queue-attachments-deleted', (event) => {
       const attachmentIds = event.detail?.attachmentIds;
       if (attachmentIds && attachmentIds.length > 0) {
         attachmentIds.forEach(deleteAttachment);
@@ -79,7 +132,7 @@ export function initializeCreativeRowEditor() {
     });
 
     // Listen for failed requests to prevent silent data loss
-    window.addEventListener('api-queue-request-failed', (event) => {
+    globalListeners.add(window, 'api-queue-request-failed', (event) => {
       const { item, error } = event.detail;
       console.error('Queue request failed permanently:', item, error);
 
@@ -102,6 +155,8 @@ export function initializeCreativeRowEditor() {
       // Match the id exactly — a substring test (e.g. path.includes("23")) also matches
       // "/creatives/123", flagging the wrong row's toolbar as failed.
       const failedCreativeId = (item.path.match(/\/creatives\/(\d+)/) || [])[1];
+      const failedTree = document.getElementById(`creative-${failedCreativeId}`);
+      if (failedTree) failedTree.dataset.saveState = 'error';
       if (form.dataset.creativeId && failedCreativeId === form.dataset.creativeId) {
         console.log('Restoring dirty state for current creative');
         isDirty = true;
@@ -147,14 +202,14 @@ export function initializeCreativeRowEditor() {
     const unlinkBtn = document.getElementById('inline-unlink');
     const unconvertBtn = document.getElementById('inline-unconvert');
     const closeBtn = document.getElementById('inline-close');
-    const parentSuggestions = document.getElementById('parent-suggestions');
-    const parentSuggestBtn = document.getElementById('inline-recommend-parent');
     const methodInput = document.getElementById('inline-method');
     const parentInput = document.getElementById('inline-parent-id');
     const beforeInput = document.getElementById('inline-before-id');
     const afterInput = document.getElementById('inline-after-id');
     const childInput = document.getElementById('inline-child-id');
     const originIdInput = document.getElementById('inline-origin-id');
+    const historyAnchorInput = document.getElementById('inline-history-anchor-id');
+    const changeGroupTokenInput = document.getElementById('inline-change-group-token');
     const metadataBtn = document.getElementById('inline-metadata-btn');
     const metadataPopup = document.getElementById('metadata-popup');
     const metadataEditor = document.getElementById('metadata-yaml-editor');
@@ -181,6 +236,10 @@ export function initializeCreativeRowEditor() {
           onEnterKey: handleEditorEnterKey,
           onUploadStateChange: handleUploadStateChange
         });
+        destroyActiveEditor = () => {
+          typeEditor.dispose();
+          if (lexicalEditor && typeof lexicalEditor.destroy === 'function') lexicalEditor.destroy();
+        };
       } catch (e) {
         console.error('CreativeRowEditor: Failed to create inline editor', e);
       }
@@ -211,10 +270,17 @@ export function initializeCreativeRowEditor() {
     let uploadCompletionPromise = null;
     let resolveUploadCompletion = null;
     let addNewInProgress = false;
+    // hideCurrent() clears currentTree and hides the shared form before its
+    // close save settles. Without a separate transition guard, that temporary
+    // "no editor" state lets another row or Add reuse the form while the old
+    // save still owns its completion and recovery callbacks.
+    let closeSaveInProgress = false;
+    const editTickets = createEditTickets();
     let originalContent = '';
     let originalProgress = 0;
     let originalOriginId = '';
     let isDirty = false;
+    let editorRevision = 0;
     let completionCascadePending = false;
     let editingPingInterval = null;
 
@@ -225,8 +291,61 @@ export function initializeCreativeRowEditor() {
       }
     }
 
+    // Announces that a creative is being edited and keeps re-announcing it: the
+    // sync controller expires the lock when the pings stop, so a single event
+    // is not enough. Every path that puts the editor on a persisted row must go
+    // through this.
+    function startEditingPresence(creativeId) {
+      const parsedId = parseInt(creativeId, 10);
+      if (Number.isNaN(parsedId)) return;
+      const announce = () => document.dispatchEvent(new CustomEvent('creative-editing:start', {
+        detail: { creativeId: parsedId }
+      }));
+      announce();
+      stopEditingPing();
+      editingPingInterval = setInterval(announce, 3000);
+    }
+
     // Clean up editing ping on Turbo navigation to prevent interval leak
-    document.addEventListener('turbo:before-cache', () => stopEditingPing());
+    globalListeners.add(document, 'turbo:before-cache', () => stopEditingPing());
+    // A render flushes the open row's edits; when that fails and the user keeps
+    // them, the row holds later renders too, as long as they stay unsaved. A
+    // chosen type alone is worth saving, as saveForm() would.
+    let keptUnsavedTree = null;
+    const flushOpenRow = (target, tree = currentTree) => (isDirty || pendingSave) && target.contains(tree) && !creativeSaveSnapshotIsEmpty({ ...captureBufferSnapshot(), creativeType: typeEditor.value }) ? saveForm(tree, parentInput.value).then(isFailedSaveResult, () => true).then((failed) => ((keptUnsavedTree = failed ? tree : null), failed)) : null;
+    const openRow = { flush: flushOpenRow, keptUnsaved: (target) => !!keptUnsavedTree && keptUnsavedTree === currentTree && (isDirty || pendingSave) && target.contains(currentTree), keep: () => !editingPingInterval && currentTree && startEditingPresence(form.dataset.creativeId), release: (target) => purgeOpenDraft(target) };
+    // Closing is a later edit request too: a click still waiting on a pending
+    // create must not reopen the editor after it.
+    const closeByUser = (event) => editTickets.take() && hideCurrent(event);
+    // So is an action confirmed on the open row: the waiting click must not move
+    // the editor while the dialog is up, or the action would hit the wrong row.
+    const confirmForCurrent = (message, options) => editTickets.take() && confirmDialog(message, options);
+    // Discarding the open new row's draft also deletes the uploads removed from
+    // it since it opened: nothing on the server refers to them. A saved row's
+    // removed uploads stay, as its saved content still does.
+    const purgeOpenDraft = (target, remove = deleteAttachment) => !form.dataset.creativeId && target.contains(currentTree) && lexicalEditor.getDeletedAttachments?.().forEach((id) => remove(id));
+    const holdRender = (event) => holdRenderForCreates(event, () => confirmDialog(form.dataset.discardFailedDraftMessage, { danger: true }).then((agreed) => (agreed && purgeOpenDraft(event.target), agreed)), openRow, deleteAttachment);
+    globalListeners.add(document, 'turbo:before-frame-render', holdRender);
+    globalListeners.add(document, 'turbo:before-render', holdRender);
+    globalListeners.add(window, 'beforeunload', (event) => warnBeforeUnload(event, openRow));
+    // The page is gone before these deletes finish, so they must outlive it.
+    const deleteOnUnload = (id) => deleteAttachment(id, { keepalive: true });
+    globalListeners.add(window, 'pagehide', (event) => purgeOnUnload(event, () => purgeOpenDraft(document, deleteOnUnload), deleteOnUnload));
+
+    // Registered with the module-level teardown so a workspace frame swap —
+    // which rebuilds the session without ever calling hideCurrent()/move() on
+    // the outgoing one — still stops this session's ping and reports the
+    // creative it was pinging for as no longer being edited.
+    stopActiveEditingPing = () => {
+      if (!editingPingInterval) return;
+      const editCreativeId = form.dataset.creativeId;
+      stopEditingPing();
+      if (editCreativeId) {
+        document.dispatchEvent(new CustomEvent('creative-editing:stop', {
+          detail: { creativeId: parseInt(editCreativeId, 10) }
+        }));
+      }
+    };
 
     const destroyedCreativeIds = new Set();
 
@@ -265,10 +384,16 @@ export function initializeCreativeRowEditor() {
       }
     }
 
+    // The server's answer, carried on the row by TreeBuilder's `has_children`. It is
+    // set whether or not the children have been fetched, so it is the only reliable
+    // source for a collapsed node — its children container is rendered empty with
+    // `data-loaded="false"` until the user expands it.
+    function rowFlagHasChildren(row) {
+      return !!(row && (row.hasChildren || row.getAttribute?.('has-children')));
+    }
+
     function currentRowHasChildren() {
-      const row = currentRowElement || (currentTree ? treeRowElement(currentTree) : null);
-      if (!row) return false;
-      return !!(row.hasChildren || row.getAttribute?.('has-children'));
+      return rowFlagHasChildren(currentRowElement || (currentTree ? treeRowElement(currentTree) : null));
     }
 
     function activateMarkdownMode(source) {
@@ -306,13 +431,14 @@ export function initializeCreativeRowEditor() {
       if (descriptionInput) descriptionInput.value = renderMarkdown(md);
     }
 
+    const typeEditor = new CreativeTypeEditor(form, () => scheduleSave({ immediate: typeEditor.value !== undefined }), () => saveQueue.saving);
+
     function applyCreativeData(data, tree) {
-      if (!data) return;
-      const creativeId = data.id;
+      const creativeId = data?.id;
       if (!creativeId) return;
-      form.action = `/creatives/${creativeId}`;
-      if (methodInput) methodInput.value = 'patch';
-      form.dataset.creativeId = creativeId;
+      data = recoverFailedCreative(apiQueue, data, tree);
+      initializeEditorForm(form, methodInput, data);
+      typeEditor.load(data);
       const content = data.description_raw_html || data.description || '';
       descriptionInput.value = content;
 
@@ -339,12 +465,12 @@ export function initializeCreativeRowEditor() {
         lexicalEditor.load(content, `creative-${creativeId}-${Date.now()}`);
       }
 
-      pendingSave = false;
+      pendingSave = needsCreativeSaveRetry(apiQueue, creativeId, tree);
       // Dirty detection is HTML-based for the rich surface (compares the editor's
       // HTML projection), and Markdown-source-based for the textarea surface.
       originalContent = useTextarea ? (data.markdown_source || '') : content;
-      isDirty = false;
-      setSaveStatus('');
+      isDirty = pendingSave;
+      setSaveStatus(queuedCreativeStatus(tree));
       const progressNumber = Number(data.progress ?? 0);
       const normalizedProgress = Number.isNaN(progressNumber) ? 0 : progressNumber;
       setProgressState(normalizedProgress);
@@ -376,15 +502,18 @@ export function initializeCreativeRowEditor() {
         lexicalEditor.focus();
       }
       updateActionButtonStates();
-      // Reload metadata if the popup is open
-      if (isMetadataPopupVisible()) {
-        if (data.data !== undefined) {
-          // Use data already fetched from API response — avoids extra request
-          const yamlStr = yaml.dump(data.data || {}, { lineWidth: -1 });
-          metadataEditor.value = yamlStr;
-        } else {
-          loadMetadataForCreative(creativeId);
-        }
+      reloadOpenMetadata(creativeId, data);
+    }
+
+    // Reload metadata if the popup is open, now for the row the editor opened.
+    function reloadOpenMetadata(creativeId, data) {
+      if (!isMetadataPopupVisible()) return;
+      metadataPopup.dataset.creativeId = creativeId || '';
+      if (data.data !== undefined) {
+        // Use data already fetched from API response — avoids extra request
+        metadataEditor.value = yaml.dump(data.data || {}, { lineWidth: -1 });
+      } else {
+        loadMetadataForCreative(creativeId);
       }
     }
 
@@ -409,6 +538,7 @@ export function initializeCreativeRowEditor() {
     }
 
     function persistStructureChange(newParentId, { beforeId = '', afterId = '' } = {}) {
+      dropDeferredAnchor(currentTree);
       parentInput.value = newParentId || '';
       beforeInput.value = beforeId || '';
       afterInput.value = afterId || '';
@@ -490,6 +620,7 @@ export function initializeCreativeRowEditor() {
         const isArchived = targetRow?.hasAttribute('archived');
         archiveBtn.textContent = isArchived ? (archiveBtn.dataset.restoreLabel || 'Restore') : (archiveBtn.dataset.archiveLabel || 'Archive');
       }
+      updateRemovalButtons(deleteBtn, deleteWithChildrenBtn, Boolean(originalOriginId));
       if (deleteBtn) deleteBtn.disabled = !hasCreativeId;
       if (deleteWithChildrenBtn) deleteWithChildrenBtn.disabled = !hasCreativeId;
       if (linkBtn) linkBtn.disabled = !hasCreativeId || linkBtn.style.display === 'none';
@@ -540,13 +671,22 @@ export function initializeCreativeRowEditor() {
 
     async function handleEditButtonClick(tree) {
       if (!tree) return;
+      // Do not let a second session take over the shared form while an earlier
+      // close still owns it. The initiating switch continues below after its
+      // own hideCurrent() resolves; only later, competing clicks are ignored.
+      if (closeSaveInProgress) return;
+      const wait = editTickets.waitToEdit(tree);
+      if (wait && await wait) return;
 
       if (currentTree === tree) {
         await hideCurrent();
         return;
       }
       if (currentTree) {
-        await hideCurrent(false);
+        // A failed save keeps the editor on the outgoing row with the draft the
+        // server rejected; loadCreative() below would replace the shared form
+        // buffer and destroy it, so the switch is abandoned instead.
+        if (await hideCurrent(false, { switching: true }) === SAVE_FAILED) return;
       }
       currentTree = tree;
       currentRowElement = treeRowElement(tree);
@@ -559,128 +699,36 @@ export function initializeCreativeRowEditor() {
       updateActionButtonStates();
 
       // Notify sync controller that editing started + periodic ping
-      const editCreativeId = form.dataset.creativeId || currentRowElement?.getAttribute('creative-id');
-      if (editCreativeId) {
-        const parsedId = parseInt(editCreativeId, 10);
-        document.dispatchEvent(new CustomEvent('creative-editing:start', {
-          detail: { creativeId: parsedId }
-        }));
-        if (editingPingInterval) clearInterval(editingPingInterval);
-        editingPingInterval = setInterval(() => {
-          document.dispatchEvent(new CustomEvent('creative-editing:start', {
-            detail: { creativeId: parsedId }
-          }));
-        }, 3000);
-      }
+      startEditingPresence(tree.dataset.id || currentRowElement?.getAttribute('creative-id'));
     }
 
     function initializeEventListeners() {
-      if (!creativeEditClickHandler) {
-        creativeEditClickHandler = function (e) {
-          const tree = e.detail?.treeElement || e.detail?.button?.closest('.creative-tree');
-          if (!tree) return;
-          e.preventDefault();
-          handleEditButtonClick(tree);
-        };
-        document.addEventListener('creative-edit-click', creativeEditClickHandler);
-      }
-
-      if (!addCreativeShortcutHandler) {
-        addCreativeShortcutHandler = function (event) {
-          if (event.defaultPrevented || event.isComposing) return;
-          if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          const target = event.target;
-          const interactiveSelector = 'input, textarea, select, button, a, [contenteditable="true"], [data-lexical-editor-root]';
-          if (target && target.closest && target.closest(interactiveSelector)) return;
-          if (target && target.isContentEditable) return;
-          const addButton = document.querySelector('.creative-actions-row .add-creative-btn, .creative-actions-row .new-root-creative-btn');
-          if (!addButton) return;
-          event.preventDefault();
-          addButton.click();
-        };
-        document.addEventListener('keydown', addCreativeShortcutHandler);
-      }
-
-      document.body.addEventListener('click', function (e) {
-        // Delegated event for .edit-inline-btn
-        const editBtn = e.target.closest('.edit-inline-btn');
-        if (editBtn) {
-          e.preventDefault();
-          const tree = editBtn.closest('.creative-tree');
-          if (!tree) return;
-          handleEditButtonClick(tree);
-          return; // Event handled
-        }
-
-        // Delegated event for .add-creative-btn
-        const addBtn = e.target.closest('.add-creative-btn:not(#inline-add):not(#inline-level-down):not(#inline-level-up)');
-        if (addBtn) {
-          e.preventDefault();
-          if (template.style.display === 'block') {
-            hideCurrent();
-            return;
-          }
-          const tree = addBtn.closest('.creative-tree');
-          let parentId, container, insertBefore, beforeId = '';
-          if (tree) {
-            parentId = tree.dataset.id;
-            container = tree.querySelector('.creative-children');
-            if (!container) {
-              container = document.createElement('div');
-              container.className = 'creative-children';
-              container.id = 'creative-children-' + parentId;
-              tree.appendChild(container);
-            }
-            insertBefore = container.firstElementChild;
-            beforeId = insertBefore ? creativeIdFrom(insertBefore) : '';
-          } else {
-            parentId = addBtn.dataset.parentId || '';
-            const rootContainer = document.getElementById('creatives');
-            container = rootContainer;
-            insertBefore = rootContainer.firstElementChild;
-            beforeId = insertBefore ? creativeIdFrom(insertBefore) : '';
-          }
-          startNew(parentId, container, insertBefore, beforeId);
-          return; // Event handled
-        }
-
-
-        // Delegated event for .new-root-creative-btn
-        const newRootBtn = e.target.closest('.new-root-creative-btn');
-        if (newRootBtn) {
-          e.preventDefault();
-          const container = document.getElementById('creatives');
-          if (!container) return;
-
-          if (template.style.display === 'block') {
-            hideCurrent();
-            return;
-          }
-          const insertBefore = container.firstElementChild;
-          const beforeId = insertBefore ? creativeIdFrom(insertBefore) : '';
-          startNew('', container, insertBefore, beforeId);
-          return; // Event handled
-        }
-
-        // Delegated event for .append-parent-btn
-        const appendParentBtn = e.target.closest('.append-parent-btn');
-        if (appendParentBtn) {
-          e.preventDefault();
-          const targetId = appendParentBtn.dataset.childId;
-          const target = document.getElementById('creative-' + targetId);
-          if (!target) return;
-          const container = target.parentNode;
-          startNew(
-            container.id.startsWith('creative-children-') ? container.id.replace('creative-children-', '') : '',
-            container,
-            target,
-            targetId,
-            '',
-            targetId
-          );
-          return; // Event handled
-        }
+      globalListeners.add(document, 'creative-edit-click', function (event) {
+        const tree = event.detail?.treeElement || event.detail?.button?.closest('.creative-tree');
+        if (!tree) return;
+        event.preventDefault();
+        handleEditButtonClick(tree);
       });
+
+      globalListeners.add(document, 'keydown', function (event) {
+        if (event.defaultPrevented || event.isComposing) return;
+        if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const target = event.target;
+        const interactiveSelector = 'input, textarea, select, button, a, [contenteditable="true"], [data-lexical-editor-root]';
+        if (target && target.closest && target.closest(interactiveSelector)) return;
+        if (target && target.isContentEditable) return;
+        const addButton = document.querySelector('.creative-actions-row .add-creative-btn, .creative-actions-row .new-root-creative-btn');
+        if (!addButton) return;
+        event.preventDefault();
+        addButton.click();
+      });
+
+      globalListeners.add(document.body, 'click', createDelegatedClickHandler({
+        template,
+        startNew,
+        hideCurrent: () => closeByUser(),
+        handleEditButtonClick,
+      }));
     }
 
     function hideRow(tree) {
@@ -693,34 +741,16 @@ export function initializeCreativeRowEditor() {
       if (row) row.style.display = '';
     }
 
-    function insertRow(tree, data) {
-      if (tree.querySelector('.creative-row')) return;
-      const row = document.createElement('div');
-      row.className = 'creative-row';
-      row.style.display = 'none';
-      // TODO: remove DRY, use template or copy existing dom
-      row.innerHTML = `
-  <div class="creative-row-start">
-    <div class="creative-row-actions">
-      <button type="button" class="creative-action-btn edit-inline-btn" data-creative-id="${data.id}">
-        <!-- ok -->
-      </button>
-      <div class="creative-divider" style="width: 6px;"></div>
-    </div>
-    <a class="unstyled-link" href="/creatives/${data.id}">${data.description || ''}</a>
-  </div>
-  <div class="creative-row-end"><span class="creative-progress-incomplete">0%</span></div>`;
-      tree.insertBefore(row, tree.firstChild);
-    }
-
     function refreshRow(tree) {
       if (!tree) return;
       const id = tree.dataset?.id;
       if (!id) return;
+      if (tree.dataset.saveState) return;
       const rowEl = treeRowElement(tree);
+      const current = rowRefreshGuard(tree);
       creativesApi.get(id)
         .then(data => {
-          updateRowFromData(rowEl, data);
+          if (current()) updateRowFromData(rowEl, data);
         });
     }
 
@@ -738,7 +768,14 @@ export function initializeCreativeRowEditor() {
         });
     }
 
-    function saveForm(tree = currentTree, parentId = parentInput.value) {
+    function requestSave(tree = currentTree, parentId = parentInput.value) {
+      if (form.dataset.creativeId && typeEditor.value === undefined && !saveQueue.saving) {
+        return persistQueuedSave(tree);
+      }
+      return saveForm(tree, parentId);
+    }
+
+    function saveForm(tree, parentId) {
       // Reflect the in-flight save immediately, *before* awaiting pending uploads.
       // Direct-save callers (progress checkbox, structure moves) bypass
       // scheduleSave(), so without this an attachment upload still in flight would
@@ -751,20 +788,28 @@ export function initializeCreativeRowEditor() {
       // in-flight state until that request settles. Returning null keeps the
       // queue idle without ever flipping the in-flight flag.
       function performSave() {
-        // Sync markdown form fields before saving
         if (markdownMode) syncMarkdownToForm();
 
-        const isEmpty = markdownMode
-          ? isMarkdownEmpty(markdownTextarea?.value)
-          : isHtmlEmpty(descriptionInput.value);
-        if (isEmpty) {
+        const persistProgress = progressValueChanged(), progress = persistProgress ? readProgressValue() : progressBaselineValueFrom(originalProgress);
+        let snapshot = captureDirectCreativeSaveSnapshot({
+          markdownMode, markdownContent: markdownTextarea?.value,
+          htmlContent: descriptionInput.value, contentType: contentTypeInput?.value,
+          markdownSource: markdownSourceInput?.value,
+          markdownEditor: markdownEditorInput?.value,
+          progress,
+          persistProgress,
+          originId: originIdInput?.value, creativeType: typeEditor.value,
+        });
+        if (creativeSaveSnapshotIsEmpty(snapshot)) {
           pendingSave = false;
           // Nothing to persist — don't strand the "pending" label set above.
           if (tree === currentTree) setSaveStatus('');
           return null;
         }
 
-        const method = methodInput.value === 'patch' ? 'PATCH' : 'POST';
+        // The parent this request is sent with: a reparent while the save waited
+        // on its anchor changed the form, so the pre-wait argument is stale.
+        const method = methodInput.value === 'patch' ? 'PATCH' : 'POST', sentParentId = parentInput.value;
         pendingSave = false;
         if (!form.action) return null;
         // Only reflect this save's outcome while the editor is still bound to the
@@ -776,13 +821,7 @@ export function initializeCreativeRowEditor() {
         };
         applySaveStatus('saving');
 
-        // Capture values being saved to update dirty state on success
-        // NOTE: `let` (not `const`) — when the server rewrites markdown_source
-        // (e.g. data: URI → blob path) we reassign below.
-        let savedContent = markdownMode ? (markdownTextarea?.value || '') : descriptionInput.value;
-        const shouldPersistProgress = progressValueChanged();
-        const savedProgress = shouldPersistProgress ? readProgressValue() : progressBaselineValueFrom(originalProgress);
-        const savedOriginId = originIdInput ? originIdInput.value : '';
+        const shouldPersistProgress = snapshot.persistProgress;
         const cascadeProgressUpdate = completionCascadePending;
         const progressInputsDisabled = progressInput?.disabled ?? false;
         const hiddenProgressDisabled = progressHiddenInput?.disabled ?? false;
@@ -795,93 +834,43 @@ export function initializeCreativeRowEditor() {
         return creativesApi.save(form.action, method, form).then(function (r) {
           if (!r.ok) {
             applySaveStatus('error');
-            return r;
+            return typeEditor.failed(r);
           }
           return r.text().then(function (text) {
             try { return text ? JSON.parse(text) : {}; } catch (e) { return {}; }
           }).then(function (data) {
-            // Sync rewritten markdown source back into the textarea/hidden input.
-            // Server rewrites inline data: URIs in markdown_source to blob paths so
-            // re-saves don't re-import the same image. If the user typed during the
-            // request, merge the substitutions into the live textarea so the next
-            // save still carries blob paths instead of re-importing the data URI.
-            if (markdownMode && data && typeof data.markdown_source === 'string'
-                && data.markdown_source !== savedContent && markdownTextarea) {
-              const reconciled = reconcileMarkdownSource(
-                savedContent, data.markdown_source, markdownTextarea.value
-              );
-              if (reconciled !== null && reconciled !== markdownTextarea.value) {
-                markdownTextarea.value = reconciled;
+            const applied = applyCreativeSaveResponse(snapshot, data, {
+              applyCachedMarkdownSource: cacheSavedMarkdownSource(tree),
+              currentMarkdownSource: markdownMode ? markdownTextarea?.value : undefined,
+              applyCurrentMarkdownSource: (source) => {
+                markdownTextarea.value = source;
                 syncMarkdownToForm();
-              }
-              if (reconciled !== null) {
-                savedContent = data.markdown_source;
-              }
-            }
-
-            // Update dirty state to reflect successful save
-            originalContent = savedContent;
-            if (shouldPersistProgress) {
-              originalProgress = savedProgress;
-            }
-            originalOriginId = savedOriginId;
-
-            // If current values match what was just saved, clear dirty flag
-            const currentContent = markdownMode ? (markdownTextarea?.value || '') : descriptionInput.value;
-            if (currentContent === savedContent &&
-              readProgressValue() === savedProgress &&
-              originIdInput.value === savedOriginId) {
-              isDirty = false;
-            }
+              },
+            });
+            snapshot = typeEditor.acknowledgeSave(applied.snapshot, data, currentTree, tree);
+            const reset = resetCreativeSaveState(snapshot, {
+              content: markdownMode ? (markdownTextarea?.value || '') : descriptionInput.value,
+              progress: readProgressValue(),
+              originId: originIdInput?.value || '', creativeType: typeEditor.selectedValue,
+	    }, isDirty);
+            originalContent = reset.originalContent;
+            if (reset.originalProgress !== undefined) originalProgress = reset.originalProgress;
+            originalOriginId = reset.originalOriginId;
+            isDirty = reset.isDirty;
 
             if (method === 'POST' && data.id) {
               form.action = `/creatives/${data.id}`;
               methodInput.value = 'patch';
               form.dataset.creativeId = data.id;
-              if (tree) {
-                tree.id = `creative-${data.id}`;
-                tree.dataset.id = data.id;
-                tree.dataset.parentId = parentId || '';
-                const rowEl = treeRowElement(tree) || currentRowElement;
-                if (rowEl) {
-                  rowEl.setAttribute('creative-id', data.id);
-                  rowEl.creativeId = data.id;
-                  const creativeLink = `/creatives/${data.id}`;
-                  rowEl.setAttribute('link-url', creativeLink);
-                  rowEl.linkUrl = creativeLink;
-                  const levelValue = tree.dataset.level;
-                  if (levelValue) {
-                    rowEl.setAttribute('level', levelValue);
-                    rowEl.level = Number(levelValue);
-                  }
-                  if (parentId) {
-                    rowEl.setAttribute('parent-id', parentId);
-                    rowEl.parentId = parentId;
-                    rowEl.removeAttribute('is-root');
-                    rowEl.isRoot = false;
-                  } else {
-                    rowEl.removeAttribute('parent-id');
-                    rowEl.parentId = null;
-                    rowEl.setAttribute('is-root', '');
-                    rowEl.isRoot = true;
-                  }
-                  rowEl.canWrite = true;
-                  rowEl.setAttribute('can-write', '');
-                  rowEl.requestUpdate?.();
-                }
-                insertRow(tree, data);
-              }
-              const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
-              if (parentTree) refreshRow(parentTree);
+              adoptCreatedTree(tree, data, sentParentId, currentRowElement);
             } else if (method === 'PATCH') {
-              if (tree) refreshRow(tree);
+              refreshRow(tree);
             }
             if (cascadeProgressUpdate && tree) {
               refreshChildren(tree);
               completionCascadePending = false;
             }
 
-            // Delete removed attachments after successful save
             if (lexicalEditor && typeof lexicalEditor.getDeletedAttachments === 'function') {
               const deletedIds = lexicalEditor.getDeletedAttachments();
               if (deletedIds && deletedIds.length > 0) {
@@ -907,12 +896,68 @@ export function initializeCreativeRowEditor() {
           }
         });
       }
-      return waitForUploads().then(function () {
-        return saveQueue.runExclusive(performSave);
+      return trackNewRowSave(tree, Promise.all([waitForUploads(), retryFailedCreativeBeforeSave(apiQueue, form.dataset.creativeId, () => queueSaveIfDirty(tree), tree)]).then(function () {
+        // Waiting for the previous row's id counts as saving, so an Enter
+        // meanwhile joins this save rather than POSTing the row again.
+        return saveQueue.runExclusive(() => applyDeferredAnchor(tree)?.then(performSave) ?? performSave());
+      }).finally(() => releaseFailedRows(tree)));
+    }
+
+    function adoptCreatedTree(tree, data, parentId, fallbackRow) {
+      bindPersistedTree(tree, data, parentId, fallbackRow);
+      takeRetryDeletedIds(tree).forEach(deleteAttachment);
+      const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
+      if (parentTree) refreshRow(parentTree);
+    }
+
+    function applyDeferredAnchor(tree) {
+      return takeDeferredAnchor(tree)?.then((anchor) => {
+        if (!anchor || form.dataset.creativeId) return;
+        afterInput.value = anchor.afterId;
+        beforeInput.value = anchor.beforeId;
       });
     }
 
-    function hideCurrent(event) {
+    // Enter on a new creative: paint its row from the buffer, release the
+    // editor, and POST in the background so the next row opens at once.
+    // Returns the anchor promise the next row is positioned after, or null when
+    // the blocking path must handle it (empty, uploading, typed, or mid-save).
+    function createInBackground(tree, parentId) {
+      if (uploadsPending || saveQueue.saving || typeEditor.value !== undefined) return null;
+      const snapshot = captureBufferSnapshot();
+      if (creativeSaveSnapshotIsEmpty(snapshot)) return null;
+      const body = new FormData(form);
+      if (!snapshot.persistProgress) body.delete('creative[progress]');
+      const request = { action: form.action, body, snapshot, deletedIds: lexicalEditor.getDeletedAttachments?.() || [] };
+      revealCreativeRow(tree, snapshot);
+      tree.dataset.saveState = 'pending';
+      isDirty = false;
+      pendingSave = false;
+      saveQueue.cancelTimer();
+      currentTree = null;
+      currentRowElement = null;
+      template.style.display = 'none';
+      document.dispatchEvent(new CustomEvent('creative-editing:stop', { detail: { creativeId: null } }));
+      return trackCreate(tree, postNewCreative(tree, request, { afterId: afterInput.value, beforeId: beforeInput.value }, {
+        save: creativesApi.save,
+        // The open row's level-down may depend on the id this row just got.
+        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); if (currentTree) updateActionButtonStates(); },
+        failed: () => form.dataset.saveFailedMessage && alertDialog(form.dataset.saveFailedMessage),
+      }));
+    }
+
+    // Resolved by hideCurrent() when the flush-on-close save failed and the
+    // editor was left open on the outgoing row with the user's draft.
+    const SAVE_FAILED = 'save-failed';
+
+    // `switching` marks the calls that immediately open another row: the caller
+    // reassigns currentTree and moves the shared template as soon as the
+    // returned promise settles. It is deliberately a separate option rather
+    // than another meaning for the `event === false` argument, which only
+    // suppresses preventDefault(). Those callers MUST abort when hideCurrent
+    // resolves with SAVE_FAILED — the editor is still bound to the outgoing row
+    // holding the unsaved draft, and switching anyway would overwrite it.
+    function hideCurrent(event, { switching = false, waitForServer = false } = {}) {
       if (event?.preventDefault) {
         event.preventDefault();
       }
@@ -920,25 +965,86 @@ export function initializeCreativeRowEditor() {
       const tree = currentTree;
       const parentId = parentInput.value;
       const wasNew = !form.dataset.creativeId;
+      closeSaveInProgress = true;
 
-      // Notify sync controller that editing stopped
-      stopEditingPing();
       const editCreativeId = form.dataset.creativeId;
-      document.dispatchEvent(new CustomEvent('creative-editing:stop', {
-        detail: { creativeId: editCreativeId ? parseInt(editCreativeId, 10) : null }
-      }));
+
+      // Announcing "editing stopped" is what releases the row to everything
+      // that defers work while it is being edited — the sync controller's lock,
+      // and the tree controller, which holds a pending reload and drains it into
+      // a 300ms debounce on this event. So it must not be said until the row is
+      // genuinely released, which is only once the flush below has succeeded.
+      // Saying it up front (as this used to) handed out the all-clear while the
+      // editor still held the user's text: a save slower than that debounce let
+      // the deferred reload replace the whole container, taking the row and the
+      // editor attached inside it out of the document, and
+      // recoverFromFailedSave() then re-attached the editor to a detached row.
+      // On failure it is never announced at all — the editor stays open on the
+      // row, so presence was never interrupted and there is nothing to restore.
+      const releaseEditingPresence = function () {
+        stopEditingPing();
+        document.dispatchEvent(new CustomEvent('creative-editing:stop', {
+          detail: { creativeId: editCreativeId ? parseInt(editCreativeId, 10) : null }
+        }));
+      };
 
       currentTree = null;
       currentRowElement = null;
-      tree.draggable = true;
+      restoreRowDraggable(tree);
       updateActionButtonStates();
+
+      // A failed save leaves the editor hidden and currentTree cleared, so the
+      // DOM has to be reconciled here. The buffer in the editor is the user's
+      // only copy of what they typed — the server rejected it, and for an
+      // existing row loadCreative() would overwrite the buffer with the stored
+      // copy the moment another row is opened. Losing it would also be silent,
+      // because saveForm's own 'error' status is gated on `tree === currentTree`
+      // (already null by now) and creativesApi.save calls csrfFetch directly,
+      // bypassing the api queue whose 'api-queue-request-failed' listener is
+      // what normally alerts the user. So the draft is always kept: the editor
+      // is re-bound to the row it was typed in, whether or not that row was ever
+      // persisted, and the save is re-armed so the next close retries it.
+      const recoverFromFailedSave = function () {
+        currentTree = tree;
+        currentRowElement = treeRowElement(tree) || currentRowElement;
+        tree.draggable = false;
+        attachTemplate(tree);
+        template.style.display = 'block';
+        // The rendered row stays hidden underneath, as it is while editing —
+        // the editor is visible on top of it, so nothing is blank. The
+        // empty-state card likewise stays hidden: the row still exists.
+        hideRow(tree);
+        isDirty = true;
+        pendingSave = true;
+        setSaveStatus('error');
+        updateActionButtonStates();
+        // Nothing to do about presence here: releaseEditingPresence() is only
+        // called on the success path, so the ping never stopped and the row was
+        // never announced as free. That also covers a never-persisted draft,
+        // which has no id to re-announce with.
+
+        if (switching) {
+          // The caller was about to open another row; it aborts on this result,
+          // so the editor keeps the draft. Without an alert that click would
+          // look like it did nothing, so say why out loud. The localized string
+          // is carried on the form's data-* attribute (set in the ERB) because
+          // plain JS can't call the i18n `t()` helper.
+          const message = form.dataset.saveFailedMessage;
+          if (message) alertDialog(message);
+        }
+      };
 
       const finalizeHide = function () {
         template.style.display = 'none';
-        const p = (pendingSave || saveQueue.saving) ? saveForm(tree, parentId) : Promise.resolve();
-        return p.then(() => {
+        const p = flushOnClose(tree, parentId, editCreativeId, waitForServer);
+        return p.then((result) => {
+          if (isFailedSaveResult(result)) {
+            recoverFromFailedSave();
+            return SAVE_FAILED;
+          }
+          releaseEditingPresence();
           if (wasNew && !form.dataset.creativeId) {
-            removeTreeElement(tree);
+            discardEmptiedDraft(tree);
           } else if (!tree.querySelector('.creative-row')) {
             const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
             if (parentTree) {
@@ -948,20 +1054,69 @@ export function initializeCreativeRowEditor() {
             showRow(tree);
             refreshRow(tree);
           }
+        }, () => {
+          // Rethrowing here would only strand an unhandled rejection: the
+          // callers that must react to a failed save read the resolved value
+          // instead, and the rest are fire-and-forget.
+          recoverFromFailedSave();
+          return SAVE_FAILED;
         });
       };
 
-      if (uploadsPending) {
-        return waitForUploads().then(finalizeHide);
-      }
+      const closePromise = uploadsPending ? waitForUploads().then(finalizeHide) : finalizeHide();
+      return Promise.resolve(closePromise).finally(() => { closeSaveInProgress = false; });
+    }
 
-      return finalizeHide();
+    // An emptied new row is discarded: no create will drain the uploads removed
+    // from it, whether by an earlier failed create or since. removeTreeElement()
+    // restores the placeholder when this leaves the tree empty — see
+    // creative_tree_dom.js.
+    const discardEmptiedDraft = (tree) => { [...takeRetryDeletedIds(tree), ...(lexicalEditor.getDeletedAttachments?.() || [])].forEach(deleteAttachment); removeTreeElement(tree); };
+
+    function flushOnClose(tree, parentId, editCreativeId, waitForServer) {
+      if (!typeEditor.needsFlush(pendingSave, !!saveQueue.inFlight)) return apiQueue.waitFor(waitForServer ? `creative_${editCreativeId}` : null);
+      // The buffer is what is being saved, so show it now instead of waiting on the server.
+      revealCreativeRow(tree, captureBufferSnapshot());
+      const flushBuffer = () => typeEditor.flush(() => waitForServer ? saveForm(tree, parentId) : requestSave(tree, parentId));
+      // An in-flight save swallows the next request without sending it, so let it
+      // settle first and then save the edits made since.
+      return saveQueue.inFlight?.then(result => isFailedSaveResult(result) || !typeEditor.needsFlush(isDirty || pendingSave, false) ? result : flushBuffer()) ?? flushBuffer();
+    }
+
+    // Tears the session down for a row that is already gone from the DOM, so
+    // hideCurrent() is not usable: its flush would try to save — and then
+    // re-show and refresh — a detached row. The archive handler has always
+    // called this, but it was never defined anywhere in the module, so
+    // archiving threw a ReferenceError inside its .then() and silently left the
+    // editor bound to the removed row.
+    function closeEditor() {
+      isDirty = false;
+      pendingSave = null;
+      stopEditingPing();
+      const editCreativeId = form.dataset.creativeId;
+      if (editCreativeId) {
+        document.dispatchEvent(new CustomEvent('creative-editing:stop', {
+          detail: { creativeId: parseInt(editCreativeId, 10) }
+        }));
+      }
+      currentTree = null;
+      currentRowElement = null;
+      template.style.display = 'none';
+      updateActionButtonStates();
+    }
+
+    function applyFetchedCreative(data, tree, revision) {
+      if (currentTree !== tree || editorRevision !== revision) return false;
+      rememberAcknowledgedPosition(tree, data);
+      updateRowFromData(treeRowElement(tree), data);
+      applyCreativeData(data, tree);
+      return true;
     }
 
     function loadCreative(tree) {
       if (!tree) return;
       const id = tree.dataset?.id;
-      if (!id) return;
+      if (!id) return restoreFailedCreate(tree);
 
       // Try to use cached data from the row first for instant loading
       // BUT only if we have actual content in the dataset
@@ -971,37 +1126,52 @@ export function initializeCreativeRowEditor() {
       const hasProgress = hasDatasetValue(row, 'progressValue');
 
       const inlineData = inlinePayloadFromTree(tree);
+      const revision = ++editorRevision;
+      // Bind the shared form before exposing it, even while a fresh read is pending.
+      applyCreativeData(inlineData, tree);
 
       // CRITICAL: Require BOTH description AND progress to be present in the dataset
       // If either is missing, inlinePayloadFromTree defaults it (e.g. progress=0),
       // which would overwrite the real value on the server if we saved it.
-      if (inlineData && inlineData.id && hasDescription && hasProgress) {
+      if (inlineData && inlineData.id && hasDescription && hasProgress && !needsCreativeReconciliation(apiQueue, id, row)) {
         console.log('✅ Using cached data for creative', id, '- NO API CALL');
-        applyCreativeData(inlineData, tree);
         return;
       }
 
       // Fallback: if no cached data or incomplete data, fetch from API
       // This happens for lazily loaded children or rows without inline_editor_payload
       console.warn('⚠️ Incomplete or missing cached data for creative', id, '- making API call');
-      creativesApi.get(id)
-        .then(data => {
-          updateRowFromData(treeRowElement(tree), data);
-          applyCreativeData(data, tree);
-        });
+      fetchReconciledCreative(apiQueue, id, row, {
+	fetch: id => creativesApi.get(id),
+	apply: data => applyFetchedCreative(data, tree, revision),
+      });
     }
 
-    function beforeNewOrMove(wasNew, prev, prevParent) {
-      const needsSave = pendingSave || wasNew || saveQueue.saving;
-      const p = needsSave ? saveForm(prev, prevParent) : Promise.resolve();
-      return p.then(() => {
-        if (wasNew && !form.dataset.creativeId) {
-          removeTreeElement(prev);
-        } else {
-          showRow(prev);
-          refreshRow(prev);
-        }
-      });
+    // A row whose background create failed reopens as a new creative holding
+    // the rejected draft, so closing or Enter retries the create.
+    function restoreFailedCreate(tree) {
+      const draft = takeFailedDraft(tree);
+      if (!draft) return;
+      typeEditor.load();
+      resetOriginTracking();
+      if (isMarkdownSourceDraft(draft.snapshot)) activateMarkdownMode(draft.snapshot.markdownSource); else deactivateMarkdownMode();
+      fillFailedDraftForm(form, tree, draft, { methodInput, parentInput, afterInput, beforeInput, childInput, originIdInput, descriptionInput, contentTypeInput, markdownSourceInput, markdownEditorInput });
+      lexicalEditor.load(draft.snapshot.content, `new-${Date.now()}`);
+      setProgressState(draft.snapshot.progress);
+      updateProgressInputAvailability(draft.snapshot.progress);
+      originalProgress = 0;
+      // A new creative always saves on close, so the draft just has to read as unsaved.
+      isDirty = true;
+      pendingSave = true;
+      setSaveStatus('pending');
+      updateActionButtonStates();
+    }
+
+    // Flushes a never-saved row before the editor leaves it. A failed create
+    // resolves false with the draft kept open on the row (see hideCurrent), so
+    // the caller stays put instead of removing the only copy and moving on.
+    function beforeNewOrMove() {
+      return hideCurrent(false, { switching: true }).then((result) => result !== SAVE_FAILED);
     }
 
     /**
@@ -1010,6 +1180,27 @@ export function initializeCreativeRowEditor() {
      * IMPORTANT: Waits for pending uploads to complete before queueing
      * @param {Element} tree - The tree element whose row should be updated (defaults to currentTree)
      */
+    async function persistQueuedSave(tree = currentTree) {
+      try { return await queueSaveIfDirty(tree); } catch (error) {
+        tree.dataset.saveState = 'error';
+        setSaveStatus('error');
+        return { ok: false };
+      }
+    }
+
+    function captureBufferSnapshot(contentType = contentTypeInput?.value) {
+      if (markdownMode) syncMarkdownToForm();
+      return captureQueuedCreativeSaveSnapshot({
+        content: descriptionInput.value,
+        contentType,
+        markdownSource: markdownSourceInput?.value,
+        markdownEditor: markdownEditorInput?.value,
+        progress: readProgressValue(),
+        persistProgress: progressValueChanged(),
+        originId: originIdInput?.value,
+      });
+    }
+
     async function queueSaveIfDirty(tree = currentTree) {
       // Check both isDirty (text changes) and pendingSave (progress/structure changes)
       if (!isDirty && !pendingSave) return;
@@ -1029,105 +1220,50 @@ export function initializeCreativeRowEditor() {
       // Both editor surfaces persist Markdown now. The textarea surface
       // (markdownMode) syncs its value to the hidden fields here; the rich
       // surface already kept them current via onLexicalChange/applyCreativeData.
-      if (markdownMode) syncMarkdownToForm();
-      const capturedContentType = contentTypeInput ? contentTypeInput.value : 'html';
-      const isMarkdownSave = capturedContentType === 'markdown';
-      let currentContent = descriptionInput.value;
-      let currentProgress = readProgressValue();
-      let shouldPersistProgress = progressValueChanged();
-      const currentParentId = tree.dataset.parentId || '';
-      const currentBeforeId = tree.previousElementSibling ? creativeIdFrom(tree.previousElementSibling) : '';
-      const currentAfterId = tree.nextElementSibling ? creativeIdFrom(tree.nextElementSibling) : '';
+      let snapshot = captureBufferSnapshot();
+      const isMarkdownSave = snapshot.contentType === 'markdown';
+      const position = queuedCreativePosition(tree);
       const startCreativeId = creativeId;
-      let capturedMarkdownSource = isMarkdownSave ? (markdownSourceInput ? markdownSourceInput.value : '') : '';
-      const capturedMarkdownEditor = markdownEditorInput ? markdownEditorInput.value : '';
-
-      // Prevent saving empty content, matching saveForm behavior
-      // This avoids overwriting existing descriptions with empty strings during quick navigation
-      const isEmpty = isMarkdownSave
-        ? isMarkdownEmpty(capturedMarkdownSource)
-        : isHtmlEmpty(currentContent);
-      if (isEmpty) {
+      if (creativeSaveSnapshotIsEmpty(snapshot)) {
         pendingSave = false;
         return;
       }
 
       // CRITICAL: Wait for uploads to complete before queueing
       // But we already captured the values above, so switching editors won't affect us
-      await waitForUploads();
+      if (uploadsPending) await waitForUploads();
 
       // If we are still on the same creative (e.g. move awaited us), refresh the content
       // This ensures we capture the final HTML with signed IDs instead of blob URLs.
       // Markdown saves regenerate description from creative[markdown_source] server-side,
       // so we must re-sync and re-capture the latest textarea value too — otherwise edits
       // made during the upload wait get overwritten by the stale pre-wait source.
-      if (form.dataset.creativeId === startCreativeId) {
-        if (markdownMode) {
-          syncMarkdownToForm();
-          capturedMarkdownSource = markdownSourceInput ? markdownSourceInput.value : '';
-        } else if (isMarkdownSave && markdownSourceInput) {
-          // Rich surface: re-capture any Markdown produced by edits during the wait.
-          capturedMarkdownSource = markdownSourceInput.value;
-        }
-        currentContent = descriptionInput.value;
-        currentProgress = readProgressValue();
-        shouldPersistProgress = progressValueChanged();
-      }
+      if (form.dataset.creativeId === startCreativeId) snapshot = captureBufferSnapshot(snapshot.contentType);
 
       // Build request body
       // Note: before_id and after_id must be top-level params, not nested under creative[]
       // because CreativesController reads params[:before_id] and params[:after_id] for positioning
       const body = {
-        'creative[description]': currentContent,
-        'creative[content_type_input]': capturedContentType
+        'creative[description]': snapshot.content,
+        'creative[content_type_input]': snapshot.contentType
       };
       if (isMarkdownSave) {
-        body['creative[markdown_source]'] = capturedMarkdownSource;
-        if (capturedMarkdownEditor) {
-          body['creative[markdown_editor]'] = capturedMarkdownEditor;
+        body['creative[markdown_source]'] = snapshot.markdownSource;
+        if (snapshot.markdownEditor) {
+          body['creative[markdown_editor]'] = snapshot.markdownEditor;
         }
       }
 
-      if (shouldPersistProgress) {
-        body['creative[progress]'] = currentProgress;
+      if (snapshot.persistProgress) {
+        body['creative[progress]'] = snapshot.progress;
       }
 
-      // Always include parent_id, even if empty (for moving to root)
-      body['creative[parent_id]'] = currentParentId;
+      Object.assign(body, position);
+      body['creative[origin_id]'] = snapshot.originId;
+      if (historyAnchorInput?.value) body.history_anchor_id = historyAnchorInput.value;
+      if (changeGroupTokenInput?.value) body.change_group_token = changeGroupTokenInput.value;
 
-      if (currentBeforeId) {
-        body['before_id'] = currentBeforeId;  // Top-level, not creative[before_id]
-      }
-      if (currentAfterId) {
-        body['after_id'] = currentAfterId;  // Top-level, not creative[after_id]
-      }
-
-      // Update row dataset immediately to keep cached data fresh
-      // IMPORTANT: Use the passed tree parameter, not currentTree, because currentTree
-      // may have already been updated to point to a different creative
-      if (tree) {
-        const row = treeRowElement(tree);
-        if (row) {
-          row.dataset.descriptionHtml = currentContent;
-          row.descriptionHtml = currentContent;
-          row.dataset.descriptionRawHtml = currentContent;
-          if (shouldPersistProgress) {
-            row.dataset.progressValue = String(currentProgress);
-          }
-          row.dataset.contentType = capturedContentType;
-          row.dataset.markdownSource = isMarkdownSave ? capturedMarkdownSource : '';
-          // Persist which surface authored this save so a row re-opened from this
-          // cached payload (before any full GET refresh) reopens in the right
-          // editor — without it, rich-authored Markdown falls back to the textarea.
-          row.dataset.markdownEditor = isMarkdownSave ? capturedMarkdownEditor : '';
-          if (currentParentId) {
-            tree.dataset.parentId = currentParentId;
-            row.parentId = currentParentId;
-          }
-          // Trigger Lit component re-render to show updated values
-          row.requestUpdate?.();
-        }
-      }
+      updateQueuedCreativeRow(tree, snapshot);
 
       // Capture deleted attachments to delete AFTER successful save
       // Store as data (not callback) so it can be serialized to localStorage
@@ -1145,82 +1281,63 @@ export function initializeCreativeRowEditor() {
       // Capture per-enqueue values for the onSuccess closure so concurrent edits
       // on a different creative don't get clobbered when the response comes back.
       const onSuccessCreativeId = startCreativeId;
-      const onSuccessSavedMarkdown = isMarkdownSave ? capturedMarkdownSource : null;
       const onSuccessTree = tree;
-      apiQueue.enqueue({
+      const onSuccessSnapshot = snapshot;
+      const cascade = completionCascadePending;
+      completionCascadePending = false;
+      const complete = queuedCreativeCompletion(tree, () => {
+        if (cascade) refreshChildren(tree);
+        if (form.dataset.creativeId === startCreativeId) setSaveStatus(isDirty || pendingSave ? 'pending' : 'saved');
+      }, refreshRow, snapshot.persistProgress);
+      if (form.dataset.creativeId === startCreativeId) setSaveStatus('pending');
+      enqueueCreativeSnapshot(apiQueue, {
         path: `/creatives/${creativeId}`,
         method: 'PATCH',
         body: body,
         dedupeKey: `creative_${creativeId}`,
         deletedAttachmentIds: deletedAttachmentIds,  // Store as data for serialization
         onSuccess: function (data) {
-          if (!isMarkdownSave || !data || typeof data.markdown_source !== 'string') return;
-          if (data.markdown_source === onSuccessSavedMarkdown) return;
-
-          // Update the row dataset cache regardless of which creative is active now,
-          // so a later loadCreative() for this row picks up the rewritten source.
-          if (onSuccessTree) {
-            const row = treeRowElement(onSuccessTree);
-            if (row && row.dataset.markdownSource === onSuccessSavedMarkdown) {
-              row.dataset.markdownSource = data.markdown_source;
-              row.requestUpdate?.();
-            }
-          }
-
-          // Merge the data: URI -> blob path substitutions into the live textarea,
-          // even if the user typed during the queued save. We still require the
-          // same creative to be open (race-safe across editor switches).
-          if (form.dataset.creativeId === onSuccessCreativeId
-              && markdownMode
-              && markdownTextarea) {
-            const reconciled = reconcileMarkdownSource(
-              onSuccessSavedMarkdown, data.markdown_source, markdownTextarea.value
-            );
-            if (reconciled !== null && reconciled !== markdownTextarea.value) {
-              markdownTextarea.value = reconciled;
+          if (!complete(data)) return;
+          if (!isMarkdownSave) return;
+          const canApplyToCurrentEditor = form.dataset.creativeId === onSuccessCreativeId
+            && markdownMode
+            && markdownTextarea;
+          const applied = applyCreativeSaveResponse(onSuccessSnapshot, data, {
+            currentMarkdownSource: canApplyToCurrentEditor ? markdownTextarea.value : undefined,
+            applyCurrentMarkdownSource: (source) => {
+              markdownTextarea.value = source;
               syncMarkdownToForm();
-            }
-            if (reconciled !== null) {
-              originalContent = data.markdown_source;
-            }
+            },
+            applyCachedMarkdownSource: cacheSavedMarkdownSource(onSuccessTree),
+          });
+          if (canApplyToCurrentEditor && applied.currentApplied) {
+            originalContent = applied.snapshot.content;
           }
         }
-      });
+      }, complete, tree);
       // console.warn('apiQueue.enqueue disabled for debugging');
 
-      // Reset dirty state
-      originalContent = currentContent;
-      if (shouldPersistProgress) {
-        originalProgress = currentProgress;
-      }
-      isDirty = false;
-      pendingSave = false;
+      const reset = resetCreativeSaveState(snapshot);
+      originalContent = markdownMode ? snapshot.markdownSource : reset.originalContent;
+      if (reset.originalProgress !== undefined) originalProgress = reset.originalProgress;
+      isDirty = reset.isDirty;
+      pendingSave = reset.pendingSave;
       saveQueue.cancelTimer();
     }
 
     async function move(delta) {
       if (!currentTree) return;
-      const trees = Array.from(document.querySelectorAll('.creative-tree'));
-      const index = trees.indexOf(currentTree);
-      if (index === -1) return;
-      const target = trees[index + delta];
-      if (!target) return;
+      const target = nextEditorTree(currentTree, delta);
+      // A row still being created has no id to load the editor from yet.
+      if (await editTickets.waitToEdit(target)) return;
 
       const prev = currentTree;
+      if (!(await typeEditor.beforeMove(() => hideCurrent(false, { switching: true })))) return;
       const wasNew = !form.dataset.creativeId;
-      const prevParent = parentInput.value;
 
       // Queue save if dirty (non-blocking unless uploading)
       // CRITICAL: Pass 'prev' tree explicitly because currentTree will be updated immediately after
-      if (!wasNew) {
-        if (uploadsPending) {
-          // If uploading, we MUST wait for the upload to finish and the save to capture the new URL
-          // otherwise we risk saving the blob URL and losing the attachment
-          await queueSaveIfDirty(prev);
-        } else {
-          queueSaveIfDirty(prev);
-        }
-      }
+      if (wasNew ? !(await beforeNewOrMove()) : isFailedSaveResult(await persistQueuedSave(prev))) return;
 
       // Update UI immediately
       currentTree = target;
@@ -1248,48 +1365,14 @@ export function initializeCreativeRowEditor() {
         }));
       }
 
-      if (wasNew) {
-        // For new creatives, still need to save or cleanup
-        beforeNewOrMove(wasNew, prev, prevParent).then(() => {
-          loadCreative(target);
-          focusAfterMove();
-          // Notify editing started on new creative + start ping
-          const newCreativeId = target.dataset?.id || currentRowElement?.getAttribute('creative-id');
-          if (newCreativeId) {
-            const parsedNewId = parseInt(newCreativeId, 10);
-            document.dispatchEvent(new CustomEvent('creative-editing:start', {
-              detail: { creativeId: parsedNewId }
-            }));
-            stopEditingPing();
-            editingPingInterval = setInterval(() => {
-              document.dispatchEvent(new CustomEvent('creative-editing:start', {
-                detail: { creativeId: parsedNewId }
-              }));
-            }, 3000);
-          }
-        });
-      } else {
-        // For existing creatives, show the row and refresh if needed
-        if (prev.querySelector('.creative-row')) {
-          showRow(prev);
-        }
-        loadCreative(target);
-        focusAfterMove();
-        // Notify editing started on new creative + start ping
-        const newCreativeId = target.dataset?.id || currentRowElement?.getAttribute('creative-id');
-        if (newCreativeId) {
-          const parsedNewId = parseInt(newCreativeId, 10);
-          document.dispatchEvent(new CustomEvent('creative-editing:start', {
-            detail: { creativeId: parsedNewId }
-          }));
-          stopEditingPing();
-          editingPingInterval = setInterval(() => {
-            document.dispatchEvent(new CustomEvent('creative-editing:start', {
-              detail: { creativeId: parsedNewId }
-            }));
-          }, 3000);
-        }
+      // A new row was already flushed and shown (or discarded) above.
+      if (!wasNew && prev.querySelector('.creative-row')) {
+        showRow(prev);
       }
+      loadCreative(target);
+      focusAfterMove();
+      // Notify editing started on new creative + start ping
+      startEditingPresence(target.dataset?.id || currentRowElement?.getAttribute('creative-id'));
       updateActionButtonStates();
     }
 
@@ -1297,36 +1380,32 @@ export function initializeCreativeRowEditor() {
       if (!currentTree) return;
 
       // Prevent multiple simultaneous calls to addNew (e.g., from Lexical onChange + keyboard event)
-      if (addNewInProgress) {
-        return;
-      }
+      if (addNewInProgress) return;
       addNewInProgress = true;
       setTimeout(() => { addNewInProgress = false; }, 300);
+      // Claimed before the awaits below so a click still waiting on a pending
+      // create yields to this Enter instead of rebinding the form under it.
+      editTickets.take();
 
       const prev = currentTree;
+      if (!(await typeEditor.beforeMove(() => hideCurrent(false, { switching: true })))) return;
       const wasNew = !form.dataset.creativeId;
       const prevParent = parentInput.value;
 
       // Queue save if dirty (non-blocking unless uploading)
       // CRITICAL: Pass 'prev' tree explicitly
-      if (!wasNew) {
-        if (uploadsPending) {
-          await queueSaveIfDirty(prev);
-        } else {
-          queueSaveIfDirty(prev);
-        }
-      }
+      if (!wasNew && isFailedSaveResult(await persistQueuedSave(prev))) return;
 
-      // Notify editing stopped on previous creative
-      stopEditingPing();
-      const prevEditId = prev.dataset?.id || form.dataset?.creativeId;
-      if (prevEditId) {
-        document.dispatchEvent(new CustomEvent('creative-editing:stop', {
-          detail: { creativeId: parseInt(prevEditId, 10) }
-        }));
-      }
+      // Editing is NOT announced as stopped here. Both branches below end in
+      // startNew(), which flushes the previous row through hideCurrent() and
+      // announces the stop itself once that flush succeeds. Doing it here as
+      // well released the row while the flush was still in flight — the same
+      // window that let a deferred tree reload delete the open editor — and,
+      // for a row that had never been persisted, said nothing at all because
+      // there was no id to report. addChild() has always relied on hideCurrent()
+      // for this.
 
-      const handleAddNew = () => {
+      const handleAddNew = (anchor) => {
         const prevCreativeId = prev.dataset.id;
 
         const childContainer = document.getElementById('creative-children-' + prevCreativeId);
@@ -1345,15 +1424,17 @@ export function initializeCreativeRowEditor() {
           // real root are treated identically, and a real parent id is kept.
           parentId = prev.dataset.parentId || '';
           container = treeContainerElement(prev);
-          afterId = prev.dataset.id;
+          afterId = anchor || prev.dataset.id;
           insertBefore = nodeAfterTreeBlock(prev);
         }
         startNew(parentId, container, insertBefore, beforeId, afterId);
       };
 
       if (wasNew) {
-        // For new creatives, still need to save or cleanup
-        beforeNewOrMove(wasNew, prev, prevParent).then(handleAddNew).finally(() => {
+        // A new creative with content saves in the background; anything else
+        // (empty, uploading, ...) still saves or cleans up before moving on.
+        const anchor = createInBackground(prev, prevParent);
+        (anchor ? Promise.resolve(true) : beforeNewOrMove()).then((moved) => moved && handleAddNew(anchor)).finally(() => {
           addNewInProgress = false;
         });
       } else {
@@ -1368,19 +1449,14 @@ export function initializeCreativeRowEditor() {
 
     async function addChild() {
       if (!currentTree) return;
+      editTickets.take();
       const prev = currentTree;
+      if (!(await typeEditor.beforeMove(() => hideCurrent(false, { switching: true })))) return;
       const wasNew = !form.dataset.creativeId;
-      const prevParent = parentInput.value;
 
       // Queue save if dirty (non-blocking unless uploading)
       // CRITICAL: Pass 'prev' tree explicitly
-      if (!wasNew) {
-        if (uploadsPending) {
-          await queueSaveIfDirty(prev);
-        } else {
-          queueSaveIfDirty(prev);
-        }
-      }
+      if (!wasNew && isFailedSaveResult(await persistQueuedSave(prev))) return;
 
       const handleAddChild = () => {
         const parentId = prev.dataset.id;
@@ -1398,7 +1474,7 @@ export function initializeCreativeRowEditor() {
 
       if (wasNew) {
         // For new creatives, still need to save or cleanup
-        beforeNewOrMove(wasNew, prev, prevParent).then(handleAddChild);
+        beforeNewOrMove().then((moved) => moved && handleAddChild());
       } else {
         // For existing creatives, show the row if it exists and proceed
         if (prev.querySelector('.creative-row')) {
@@ -1413,8 +1489,11 @@ export function initializeCreativeRowEditor() {
       const previousTree = findPreviousTree(currentTree);
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
-      if (!previousId || previousId === currentTree.dataset?.id) return;
-      if (currentTree.dataset?.parentId === previousId) return;
+      // A row above still being created: level down once it has its id, unless
+      // another edit request (open, close, add, ...) came in meanwhile or the
+      // open row was moved (level up, move up/down) from right below it.
+      if (!previousId) return editTickets.afterCreate(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
+      if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;
       expandChildrenContainer(targetContainer);
@@ -1486,10 +1565,59 @@ export function initializeCreativeRowEditor() {
       updateActionButtonStates();
     }
 
+    // Mirrors move(1)'s own lookup, so "would move(1) actually move?" is answered
+    // by the same question move() asks rather than by a list captured earlier.
+    function hasNextTree(tree) {
+      const trees = Array.from(document.querySelectorAll('.creative-tree'));
+      const index = trees.indexOf(tree);
+      return index !== -1 && !!trees[index + 1];
+    }
+
+    // Root-level equivalent of refreshChildren(parentTree): the server is the only
+    // place that knows what the root tree looks like now, so ask the tree controller
+    // to refetch it. Returns false when the controller is not reachable, leaving the
+    // caller's DOM as-is.
+    //
+    // Looks `window.Stimulus` up on each call rather than using the module-level
+    // `application`, which is captured at import time and so is undefined whenever
+    // this module is loaded before the host app starts Stimulus. The archive handler
+    // resolves its controller the same way.
+    //
+    // requestReload(), not load(): a reload replaces the whole container, so it
+    // detaches whichever row the editor is currently sitting on together with the
+    // unsaved draft in it. The controller knows whether a row is being edited and
+    // holds the refetch until it is not.
+    function creativeTreeController() {
+      const container = document.getElementById('creatives');
+      if (!container) return null;
+      return window.Stimulus?.getControllerForElementAndIdentifier?.(container, 'creatives--tree') || null;
+    }
+
+    function reloadCreativeTree() {
+      const controller = creativeTreeController();
+      if (typeof controller?.requestReload !== 'function') return false;
+      controller.requestReload();
+      return true;
+    }
+
+    // A successful close releases any pending tree reload, but archive still has
+    // to land before that reload is safe: otherwise it can render the pre-archive
+    // server state and replace the row reference the response handler later removes.
+    function holdCreativeTreeReload() {
+      const controller = creativeTreeController();
+      if (typeof controller?.beginReloadHold !== 'function' ||
+          typeof controller?.endReloadHold !== 'function') return function () {};
+      controller.beginReloadHold();
+      return function () { controller.endReloadHold(); };
+    }
+
     function deleteCurrent(withChildren) {
       if (!currentTree || !form.dataset.creativeId) return;
       const id = form.dataset.creativeId;
       const tree = currentTree;
+      // A link displays its origin's children, but removing it only deletes the shell.
+      const isLink = Boolean(inlinePayloadFromTree(tree)?.origin_id);
+      withChildren = withChildren && !isLink;
       const trees = Array.from(document.querySelectorAll('.creative-tree'));
       const index = trees.indexOf(tree);
       const nextId = trees[index + 1] ? trees[index + 1].dataset.id : null;
@@ -1504,23 +1632,30 @@ export function initializeCreativeRowEditor() {
         apiQueue.removeByDedupeKey(`creative_${id}`);
       }
 
-      creativesApi.destroy(id, withChildren).then(() => {
-        const destroyedIds = [String(id)];
-        if (withChildren) {
-          const childrenContainer = document.getElementById("creative-children-" + id);
-          if (childrenContainer) {
-            childrenContainer.querySelectorAll('creative-tree-row').forEach(row => {
-              const cid = row.getAttribute('creative-id');
-              if (cid) destroyedIds.push(cid);
-            });
-          }
-        }
-        document.dispatchEvent(new CustomEvent('creative-destroyed', {
-          detail: { creativeIds: destroyedIds }
-        }));
+      creativesApi.destroy(id, withChildren).then((response) => {
         const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
         const childrenTree = document.getElementById("creative-children-" + id)
-        if (!withChildren && childrenTree && parentTree) {
+        const hasChildren = rowFlagHasChildren(treeRowElement(tree));
+        // removesSubtree lets the workspace sidebar drop the server-confirmed nodes in place.
+        document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: destroyedEventDetail(response, id, { isLink, withChildren, hasChildren, childrenTree }) }));
+        // "Delete only this" does not delete the children: DestroyService#reparent_children
+        // promotes them to the deleted creative's parent. When there is a parent row we
+        // refetch it below and the promoted children come back under it. When there is
+        // not — a top-level creative — they are promoted to the root, and the only copy
+        // of them in the DOM is inside the children container we are about to drop. That
+        // would leave the tree looking empty, and hand restoreTreeEmptyState() an empty
+        // container to put the "no creatives yet" card into, while the server still holds
+        // the promoted rows. Refetch the root tree instead.
+        //
+        // Whether there are children to promote is the server's answer, carried on
+        // the row's `has-children` flag — not "does the DOM hold a child row". A
+        // collapsed node gets a children container that TreeBuilder marks
+        // `loaded: false` and leaves empty until the user expands it, so asking the
+        // container would say "no children" for every tree the user never opened.
+        // The container is still consulted as well, because a child inserted
+        // client-side is in the DOM before any flag round-trips.
+        const promotesChildrenToRoot = removalPromotesChildren({ isLink, withChildren, parentTree, hasChildren, childrenTree });
+        if (shouldRefreshRemovalParent(isLink, withChildren, childrenTree, parentTree)) {
           refreshChildren(parentTree).then(() => {
             if (parentTree) refreshRow(parentTree);
           });
@@ -1530,20 +1665,38 @@ export function initializeCreativeRowEditor() {
         // Clear dirty state so move() doesn't try to save the just-deleted creative
         isDirty = false;
         pendingSave = null;
-        move(1);
+        // move(1) is a no-op when the deleted row was the last one: it bails on the
+        // missing target and leaves currentTree pointing at the row we are about to
+        // detach, with the inline template still attached to it and still displayed.
+        // The next Add click would then see display === 'block', read it as "close the
+        // open editor" and flush a save/refresh for a creative that no longer exists —
+        // so the restored CTA would need two clicks to create anything. Close the
+        // editor outright, as the archive path already does.
+        if (hasNextTree(tree)) {
+          move(1);
+        } else {
+          closeEditor();
+        }
+        // removeTreeElement() restores the empty-state placeholder if this leaves the
+        // tree with no rows (creative_tree_dom.js).
         removeTreeElement(tree);
+        if (promotesChildrenToRoot) reloadCreativeTree();
       });
     }
 
+    // The picker is a later edit request too, and the link goes to the row it
+    // was opened on even if the editor has moved on by the time one is picked.
     function linkExistingCreative() {
       if (!currentTree || !form.dataset.creativeId) return;
+      editTickets.take();
+      const tree = currentTree, parentId = form.dataset.creativeId;
 
       const modal = document.getElementById('link-creative-modal')
       const controller = application.getControllerForElementAndIdentifier(modal, 'link-creative')
       if (controller) {
         controller.open(linkBtn?.getBoundingClientRect(), (item) => {
-          creativesApi.linkExisting(form.dataset.creativeId, item.id).then(() => {
-            refreshChildren(currentTree).then(() => refreshRow(currentTree));
+          creativesApi.linkExisting(parentId, item.id).then(() => {
+            refreshChildren(tree).then(() => refreshRow(tree));
           });
         });
       }
@@ -1557,8 +1710,14 @@ export function initializeCreativeRowEditor() {
     }
 
     function startNew(parentId, container, insertBefore, beforeId = '', afterId = '', childId = '') {
+      // The close save still owns the shared form and may need to recover it on
+      // failure. Starting a new row here would replace that buffer and let the
+      // stale completion mutate the newer session.
+      if (closeSaveInProgress) return;
+      editTickets.take();
       resetOriginTracking();
       const performStart = () => {
+        typeEditor.load();
         let targetContainer = container || document.getElementById('creatives');
         if (targetContainer && targetContainer.matches && targetContainer.matches('creative-tree-row')) {
           targetContainer = targetContainer.parentNode;
@@ -1579,16 +1738,7 @@ export function initializeCreativeRowEditor() {
         rowComponent.level = level;
         rowComponent.setAttribute('level', level);
         const iconSource = document.querySelector('creative-tree-row[data-edit-icon-html]') || document.getElementById('creatives');
-        if (iconSource) {
-          if (iconSource.dataset.editIconHtml) {
-            rowComponent.dataset.editIconHtml = iconSource.dataset.editIconHtml;
-            rowComponent.editIconHtml = iconSource.dataset.editIconHtml;
-          }
-          if (iconSource.dataset.editOffIconHtml) {
-            rowComponent.dataset.editOffIconHtml = iconSource.dataset.editOffIconHtml;
-            rowComponent.editOffIconHtml = iconSource.dataset.editOffIconHtml;
-          }
-        }
+        copyEditorIcons(rowComponent, iconSource);
         if (parentId) {
           rowComponent.parentId = parentId;
           rowComponent.setAttribute('parent-id', parentId);
@@ -1613,6 +1763,8 @@ export function initializeCreativeRowEditor() {
         } else {
           targetContainer.appendChild(rowComponent);
         }
+        // A row now occupies the tree — the "no sub-creatives" placeholder must go.
+        hideTreeEmptyState();
 
         const finalizeSetup = () => {
           const newTree = rowComponent.querySelector('.creative-tree');
@@ -1639,7 +1791,7 @@ export function initializeCreativeRowEditor() {
           form.dataset.creativeId = '';
           parentInput.value = parentId || '';
           beforeInput.value = beforeId || '';
-          afterInput.value = afterId || '';
+          deferRowAnchor(newTree, afterId, afterInput);
           if (childInput) childInput.value = childId || '';
           resetOriginTracking();
           deactivateMarkdownMode();
@@ -1658,27 +1810,23 @@ export function initializeCreativeRowEditor() {
           document.dispatchEvent(new CustomEvent('creative-editing:start', {
             detail: { creativeId: null }
           }));
-          if (parentSuggestions) {
-            parentSuggestions.style.display = 'none';
-            parentSuggestions.innerHTML = '';
-          }
         };
 
-        if (rowComponent.updateComplete) {
-          rowComponent.updateComplete.then(finalizeSetup);
-        } else {
-          requestAnimationFrame(finalizeSetup);
-        }
+        if (rowComponent.updateComplete) rowComponent.updateComplete.then(finalizeSetup); else requestAnimationFrame(finalizeSetup);
       };
 
       if (currentTree) {
-        return Promise.resolve(hideCurrent(false)).then(performStart);
+        // Same as handleEditButtonClick: don't strand the rejected draft by
+        // moving the editor onto a brand-new row.
+        return Promise.resolve(hideCurrent(false, { switching: true }))
+          .then((result) => (result === SAVE_FAILED ? undefined : performStart()));
       }
 
       return performStart();
     }
 
-    function scheduleSave() {
+    function scheduleSave({ immediate = false } = {}) {
+      editorRevision += 1;
       // Skip scheduling save for already-destroyed creatives
       const creativeId = form.dataset?.creativeId;
       if (creativeId && destroyedCreativeIds.has(String(creativeId))) return;
@@ -1692,7 +1840,12 @@ export function initializeCreativeRowEditor() {
       // up/down, reorder) schedule a save without setting isDirty, and must not
       // keep showing the previous "saved" label.
       setSaveStatus('pending');
-      saveQueue.schedule(function () { saveForm(); });
+      if (!immediate) return saveQueue.schedule(() => requestSave());
+      const tree = currentTree;
+      saveQueue.runImmediately(
+        // The earlier save can acknowledge the type while the body stays dirty.
+        () => tree === currentTree && (typeEditor.value !== undefined || isDirty) && requestSave(tree),
+        () => { if (tree === currentTree) setSaveStatus('error'); });
     }
 
     function onLexicalChange(payload) {
@@ -1721,6 +1874,10 @@ export function initializeCreativeRowEditor() {
       markdownPreviewTimer = setTimeout(() => {
         if (markdownPreview) markdownPreview.innerHTML = renderMarkdown(md);
       }, 300);
+
+      // Like the toolbar picker, an opened inline picker is a later edit request.
+      const triggerRange = markdownCreativeCommandRange(md, markdownTextarea.selectionStart);
+      if (triggerRange && openCreativeLinkPicker(markdownTextarea, { triggerRange })) editTickets.take();
     }
 
     // Intercepts Shift+Enter via capture-phase keydown on Lexical's root element.
@@ -1736,7 +1893,7 @@ export function initializeCreativeRowEditor() {
       if (!editorInstance) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        hideCurrent();
+        closeByUser();
         return;
       }
       if (event.key === 'Enter' && event.altKey) {
@@ -1776,7 +1933,7 @@ export function initializeCreativeRowEditor() {
 
       if ((isArrowUp || isCtrlP) && atStart) {
         event.preventDefault();
-        // Don't call saveForm() here - move() handles async saving via queueSaveIfDirty
+        // Don't call requestSave() here - move() handles async saving via queueSaveIfDirty
         move(-1);
         requestAnimationFrame(() => lexicalEditor.focus());
         return;
@@ -1784,7 +1941,7 @@ export function initializeCreativeRowEditor() {
 
       if ((isArrowDown || isCtrlN) && atEnd) {
         event.preventDefault();
-        // Don't call saveForm() here - move() handles async saving via queueSaveIfDirty
+        // Don't call requestSave() here - move() handles async saving via queueSaveIfDirty
         move(1);
         requestAnimationFrame(() => lexicalEditor.focus());
       }
@@ -1792,6 +1949,7 @@ export function initializeCreativeRowEditor() {
 
     if (progressInput) {
       progressInput.addEventListener('change', function () {
+	editorRevision += 1;
         if (progressValue) {
           progressValue.textContent = formatProgressDisplay(readProgressValue());
         }
@@ -1810,68 +1968,18 @@ export function initializeCreativeRowEditor() {
         // when the user navigates away before the debounce timer fires.
         pendingSave = true;
         saveQueue.cancelTimer();
-        saveForm();
+        requestSave();
       });
     }
 
-    if (parentSuggestBtn && parentSuggestions) {
-      parentSuggestBtn.addEventListener('click', function () {
-        const originalLabel = parentSuggestBtn.textContent;
-        parentSuggestBtn.disabled = true;
-        parentSuggestBtn.textContent = `${originalLabel}...`;
-        parentSuggestions.innerHTML = '<option>...</option>';
-        parentSuggestions.style.display = 'block';
-
-        saveForm()
-          .then(function () {
-            const id = form.dataset.creativeId;
-            if (!id) {
-              parentSuggestions.style.display = 'none';
-              return;
-            }
-            return creativesApi.parentSuggestions(id).then(function (data) {
-              parentSuggestions.innerHTML = '';
-              if (data && data.length) {
-                data.forEach(function (s) {
-                  const opt = document.createElement('option');
-                  opt.value = s.id;
-                  opt.textContent = s.path;
-                  parentSuggestions.appendChild(opt);
-                });
-                parentSuggestions.style.display = 'block';
-              } else {
-                parentSuggestions.style.display = 'none';
-              }
-            });
-          })
-          .finally(function () {
-            parentSuggestBtn.textContent = originalLabel;
-            parentSuggestBtn.disabled = false;
-          });
-      });
-    }
-
-    if (parentSuggestions) {
-      parentSuggestions.addEventListener('change', function () {
-        if (!this.value) return;
-        parentInput.value = this.value;
-        const targetId = this.value;
-        saveForm().then(function () {
-          window.location.href = `/creatives/${targetId}`;
-        });
-      });
-    }
-
-    if (closeBtn) {
-      closeBtn.addEventListener('click', hideCurrent);
-    }
+    closeBtn?.addEventListener('click', closeByUser);
 
     upBtn.addEventListener('click', function () {
-      // Don't call saveForm() here - move() handles async saving via queueSaveIfDirty
+      // Don't call requestSave() here - move() handles async saving via queueSaveIfDirty
       move(-1);
     });
     downBtn.addEventListener('click', function () {
-      // Don't call saveForm() here - move() handles async saving via queueSaveIfDirty
+      // Don't call requestSave() here - move() handles async saving via queueSaveIfDirty
       move(1);
     });
 
@@ -1895,48 +2003,119 @@ export function initializeCreativeRowEditor() {
         const isArchived = row?.hasAttribute('archived');
         const confirmMsg = isArchived ? archiveBtn.dataset.restoreConfirm : archiveBtn.dataset.confirm;
 
-        if (await confirmDialog(confirmMsg)) {
+        if (await confirmForCurrent(confirmMsg)) {
+          const releaseTreeReload = holdCreativeTreeReload();
+          // Flush the editor BEFORE the archive request goes out, not after it has
+          // landed. The row is about to be removed (or the tree re-rendered), so a
+          // failed flush has nowhere safe to leave the draft once the server-side
+          // change is done — the previous ordering had to choose between stranding
+          // the archived row on screen and discarding the user's unsaved edits.
+          // Flushing first makes the failure recoverable: nothing has changed on the
+          // server yet, so the whole action is simply abandoned.
+          //
+          // `switching: true` because the editor cannot just stay quietly open here:
+          // the user asked for something that is now not happening, so they get the
+          // alert. recoverFromFailedSave() keeps the draft in the editor on this row,
+          // which is what that alert promises — and, because we abort, stays true.
+          const flushed = await hideCurrent(undefined, { switching: true, waitForServer: true }).catch(err => {
+            console.error('CreativeRowEditor: Failed to flush the editor before archiving', err);
+            return SAVE_FAILED;
+          });
+          if (flushed === SAVE_FAILED) {
+            releaseTreeReload();
+            return;
+          }
+
+          // The flush above already closed the editor, so a failed request has to
+          // say so: the row is still there unarchived, the editor is unexpectedly
+          // gone, and nothing else reports it — creativesApi goes straight to
+          // csrfFetch, bypassing the api queue whose failure listener would
+          // otherwise alert. The draft is not at risk (the flush persisted it), so
+          // this reports rather than recovers. Reopening the editor was considered
+          // and rejected: the request is in flight for an unbounded time, and the
+          // user may well have opened another row by the time it fails — stealing
+          // the shared editor back would then discard a newer draft to undo a
+          // cosmetic surprise.
+          const reportFailure = function (err) {
+            if (err) console.error('CreativeRowEditor: archive request failed', err);
+            // Localized in the ERB and carried on the button, like data-confirm.
+            // No literal fallback here, deliberately: an English string baked into
+            // the module is exactly what this project's i18n rule forbids.
+            const message = isArchived
+              ? archiveBtn.dataset.restoreFailureMessage
+              : archiveBtn.dataset.failureMessage;
+            if (message) alertDialog(message);
+          };
+
           const apiCall = isArchived ? creativesApi.unarchive(creativeId) : creativesApi.archive(creativeId);
           apiCall.then(res => {
-            if (res.ok) {
+            // csrfFetch resolves for any HTTP status, so a non-OK response is a
+            // failure that arrives on the fulfilled path.
+            if (!res || !res.ok) return reportFailure();
+            // The pre-flush closed the editor before the request went out, but it
+            // left the row on screen and clickable, and the request is in flight
+            // for an unbounded time. So the user can reopen that row — or one of
+            // its children — and start typing again before this lands. The editor
+            // template is attached *inside* the row it is bound to, so dropping
+            // this subtree would take that newer draft out of the document with
+            // no flush and no feedback, which is the same silent loss the
+            // pre-flush was introduced to stop.
+            const editorIsInsideArchivedSubtree = function () {
+              if (!currentTree) return false;
+              const editedRow = treeRowElement(currentTree) || currentTree;
+              if (row && (row === editedRow || row.contains(editedRow))) return true;
+              const childrenContainer = document.getElementById(`creative-children-${creativeId}`);
+              return !!childrenContainer?.contains(editedRow);
+            };
+
+            const applyToView = function () {
               if (!isArchived) {
-                // Archiving: remove from view
+                // Archiving: remove from view. Creative#archive! is an update_all,
+                // so it fires no destroy broadcast — this is the only chance to
+                // bring the empty-state placeholder back when the last row goes.
+                if (editorIsInsideArchivedSubtree()) {
+                  // Hand the timing to the tree controller instead of removing
+                  // anything here: it holds the refetch until editing stops, so
+                  // the draft stays in the editor and the archived row goes away
+                  // once the user is done with it. If there is no controller to
+                  // ask, the row is deliberately left in place anyway — a stale
+                  // row that the next reload corrects is a far smaller failure
+                  // than deleting what the user is typing.
+                  reloadCreativeTree();
+                  return;
+                }
                 const childrenContainer = document.getElementById(`creative-children-${creativeId}`);
                 if (childrenContainer) childrenContainer.remove();
-                if (row) row.remove();
+                removeTreeElement(row);
               } else {
-                // Restoring: reload tree to show updated state
-                const treeEl = document.querySelector('[data-controller="creatives--tree"]');
-                if (treeEl) {
-                  treeEl.innerHTML = '';
-                  delete treeEl.dataset.loaded;
-                  const ctrl = window.Stimulus?.getControllerForElementAndIdentifier(treeEl, 'creatives--tree');
-                  if (ctrl) ctrl.load();
-                }
+                // Restoring: only the server knows where the row belongs in the
+                // tree now, so refetch. Nothing is cleared here on the way: this
+                // request has been in flight for an unbounded time and the user
+                // may well have opened another row and started typing, and wiping
+                // the container would take that row — and the editor attached
+                // inside it — out of the document, discarding the newer draft.
+                // reloadCreativeTree() hands the timing to the tree controller,
+                // which defers the re-render until editing stops; load() then
+                // replaces the container itself, so clearing it first was only
+                // ever a blank flash.
+                reloadCreativeTree();
               }
-              closeEditor();
-            }
-          });
+            };
+            // The pending edit was already flushed and the editor closed above, so
+            // the view can just follow the server.
+            applyToView();
+          }, reportFailure).finally(releaseTreeReload);
         }
       });
     }
 
-    if (deleteBtn) {
-      deleteBtn.addEventListener('click', async function () {
-        if (await confirmDialog(deleteBtn.dataset.confirm, { danger: true })) deleteCurrent(false);
-      });
-    }
+    [[deleteBtn, false], [deleteWithChildrenBtn, true], [unlinkBtn, false]].forEach(([button, withChildren]) => button?.addEventListener('click', async function () {
+      if (await confirmForCurrent(button.dataset.confirm, { danger: true })) deleteCurrent(withChildren);
+    }));
 
-    if (deleteWithChildrenBtn) {
-      deleteWithChildrenBtn.addEventListener('click', async function () {
-        if (await confirmDialog(deleteWithChildrenBtn.dataset.confirm, { danger: true })) deleteCurrent(true);
-      });
-    }
-
-    // Expose for testing
+    // Exposed for tests and for the document view (creative_tree_row_document_view.js)
     window.creativeRowEditor = {
       setUploadsPending: (pending) => {
-        uploadsPending = pending;
         if (pending) {
           uploadCompletionPromise = new Promise((resolve) => {
             resolveUploadCompletion = resolve;
@@ -1957,17 +2136,13 @@ export function initializeCreativeRowEditor() {
           handleUploadStateChange(false);
         }
       },
-      isUploadPending: () => uploadsPending
+      isUploadPending: () => uploadsPending,
+      // Closes the editor once its draft is on the server; false when the save failed.
+      flush: () => hideCurrent(undefined, { switching: true, waitForServer: true }).then((result) => result !== SAVE_FAILED)
     };
 
     if (linkBtn) {
       linkBtn.addEventListener('click', linkExistingCreative);
-    }
-
-    if (unlinkBtn) {
-      unlinkBtn.addEventListener('click', async function () {
-        if (await confirmDialog(unlinkBtn.dataset.confirm, { danger: true })) deleteCurrent(false);
-      });
     }
 
     if (unconvertBtn) {
@@ -1975,10 +2150,10 @@ export function initializeCreativeRowEditor() {
         const creativeId = form.dataset.creativeId;
         if (!creativeId) return;
         const confirmText = unconvertBtn.dataset.confirm;
-        if (confirmText && !(await confirmDialog(confirmText))) return;
+        if (confirmText && !(await confirmForCurrent(confirmText))) return;
         const errorMessage = unconvertBtn.dataset.error || 'Failed to unconvert.';
         unconvertBtn.disabled = true;
-        saveForm()
+        saveForm(currentTree, parentInput.value)
           .then(function (saveResponse) {
             if (saveResponse && saveResponse.ok === false) {
               return saveResponse
@@ -2044,6 +2219,10 @@ export function initializeCreativeRowEditor() {
           return;
         }
 
+        // A later edit request: a click waiting on a pending create must not
+        // move the editor, and the popup saves to the row it was opened on.
+        editTickets.take();
+        metadataPopup.dataset.creativeId = creativeId;
         loadMetadataForCreative(creativeId);
         metadataPopup.style.display = 'block';
       });
@@ -2056,7 +2235,7 @@ export function initializeCreativeRowEditor() {
 
       if (metadataSaveBtn) {
         metadataSaveBtn.addEventListener('click', function () {
-          const creativeId = form.dataset.creativeId;
+          const creativeId = metadataPopup.dataset.creativeId;
           if (!creativeId) return;
 
           try {
@@ -2095,7 +2274,7 @@ export function initializeCreativeRowEditor() {
           // stays canonical; we only flip the authoring surface to rich so it
           // reopens in Lexical, and render it to HTML for the editor view.
           const confirmMsg = toggleMarkdownBtn.dataset.confirmToRichtext;
-          if (confirmMsg && !(await confirmDialog(confirmMsg))) return;
+          if (confirmMsg && !(await confirmForCurrent(confirmMsg))) return;
           const md = markdownTextarea?.value || '';
           const html = md ? renderMarkdown(md) : '';
           deactivateMarkdownMode();
@@ -2116,7 +2295,7 @@ export function initializeCreativeRowEditor() {
           const currentHtml = descriptionInput.value || '';
           if (!isHtmlEmpty(currentHtml)) {
             const confirmMsg = toggleMarkdownBtn.dataset.confirmToMarkdown;
-            if (confirmMsg && !(await confirmDialog(confirmMsg))) return;
+            if (confirmMsg && !(await confirmForCurrent(confirmMsg))) return;
           }
           const existingMarkdown = markdownSourceInput ? markdownSourceInput.value : '';
           activateMarkdownMode(existingMarkdown);
@@ -2134,7 +2313,7 @@ export function initializeCreativeRowEditor() {
       markdownTextarea.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
           event.preventDefault();
-          hideCurrent();
+          closeByUser();
           return;
         }
         // Shift+Enter → add new sibling (same as Lexical)
@@ -2144,5 +2323,4 @@ export function initializeCreativeRowEditor() {
         }
       });
     }
-  });
 }

@@ -14,7 +14,7 @@ module Collavre
       Use markdown formatting for readability.
     PROMPT
 
-    def perform(creative_id, comment_ids, user_id) # rubocop:disable Lint/UnusedMethodArgument -- user_id reserved for future audit/notification use
+    def perform(creative_id, comment_ids, user_id)
       creative = Creative.find(creative_id)
 
       # Fetch comments in chronological order
@@ -24,16 +24,10 @@ module Collavre
         .includes(:user, images_attachments: :blob)
         .to_a
 
-      return if comments.size < 2
+      return unless mergeable_selection?(comments)
 
       target_comment = comments.first
       topic_id = target_comment.topic_id
-
-      # Build conversation text
-      conversation = comments.map do |c|
-        author = c.user&.name || I18n.t("collavre.comments.anonymous")
-        "#{author}: #{c.content}"
-      end.join("\n\n")
 
       # Resolve AI agent (same as /compress — agent is required)
       agent = resolve_ai_agent(creative, topic_id)
@@ -43,49 +37,48 @@ module Collavre
         return
       end
 
-      client = AiClient.new(
-        vendor: agent.llm_vendor,
-        model: agent.llm_model,
-        system_prompt: SYSTEM_PROMPT,
-        llm_api_key: agent.llm_api_key || agent.creator&.llm_api_key,
-        gateway_url: agent.gateway_url.presence || agent.creator&.gateway_url,
-        context: {
-          creative: creative,
-          user: agent,
-          topic_id: topic_id
-        }
-      )
-
-      merged_content = String.new
-      result = client.chat([ { role: "user", text: conversation } ]) do |delta|
-        merged_content << delta
-      end
-
-      # AiClient returns nil on error (but still yields error text as delta).
-      # Check both: return value must be truthy AND content must be non-blank.
-      if result.nil? || merged_content.blank?
+      merged_content = ai_digest_comments(agent, comments, system_prompt: SYSTEM_PROMPT,
+        creative: creative, topic_id: topic_id, requester: User.find(user_id))
+      unless merged_content
         Rails.logger.error("[MergeCommentsJob] AI failed for comments #{comment_ids}")
         return
       end
 
-      # Update the first comment and delete the rest atomically
-      remaining_ids = comments[1..].map(&:id)
-      ActiveRecord::Base.transaction do
-        # Save snapshot for recovery before modifying/deleting originals
-        CommentSnapshot.create!(
-          creative: creative,
-          topic_id: topic_id,
-          user_id: user_id,
-          operation: "merge",
-          comments_data: serialize_comments(comments),
-          result_comment: target_comment
-        )
-
-        target_comment.update!(content: merged_content)
-        creative.comments.where(id: remaining_ids).destroy_all
+      Comments::TopicMutation.call(topic_id, creative_id) do
+        current_comments = lock_current_comments(comments, creative_id, topic_id)
+        persist_merge(current_comments, merged_content, user_id) if current_comments
       end
     rescue ActiveRecord::RecordNotFound => e
       Rails.logger.error("[MergeCommentsJob] Record not found: #{e.message}")
+    end
+
+    private
+
+    def mergeable_selection?(comments)
+      comments.size >= 2 && comments.map(&:topic_id).uniq.size == 1
+    end
+
+    def lock_current_comments(comments, creative_id, topic_id)
+      current_comments = Comment.where(id: comments.map(&:id)).order(created_at: :asc).lock.to_a
+      return unless current_comments.size == comments.size
+      return unless current_comments.all? { |comment| comment.creative_id == creative_id && comment.topic_id == topic_id }
+
+      current_comments
+    end
+
+    def persist_merge(comments, merged_content, user_id)
+      target_comment = comments.first
+      creative = target_comment.creative
+      CommentSnapshot.create!(
+        creative: creative,
+        topic_id: target_comment.topic_id,
+        user_id: user_id,
+        operation: "merge",
+        comments_data: serialize_comments(comments),
+        result_comment: target_comment
+      )
+      target_comment.update!(content: merged_content, agent_run_options: nil)
+      Comment.destroy_in_batch(creative.comments.where(id: comments[1..].map(&:id)))
     end
   end
 end

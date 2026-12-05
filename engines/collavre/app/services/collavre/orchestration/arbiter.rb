@@ -14,15 +14,16 @@ module Collavre
     class Arbiter
       # Default confidence threshold for bid strategy
       DEFAULT_CONFIDENCE_THRESHOLD = 0.3
-      def initialize(context, policy_resolver: nil)
+      def initialize(context, policy_resolver: nil, records: nil)
         @context = context
         @policy_resolver = policy_resolver || PolicyResolver.new(context)
+        @records = records || DispatchRecords.new
       end
 
       # Select which agents will respond from the candidates
       # @param candidates [Array<User>] Qualified agents from Matcher
       # @return [Array<User>] Agents that will actually respond
-      def select(candidates)
+      def select(candidates, commit: true)
         return [] if candidates.empty?
 
         # Review feedback is forced routing: the Matcher already restricts candidates
@@ -32,6 +33,14 @@ module Collavre
         # strategy with bid_fallback_enabled: false) or the Review button no-ops.
         return candidates if review_message?
 
+        # Mentions are forced routing too: the Matcher already narrowed candidates
+        # to the @mentioned agents. Arbitration must not second-guess it —
+        # with a topic primary agent pinned, arbitration_strategy is
+        # "primary_first", and a mention of any OTHER agent would otherwise be
+        # dropped for not being the primary. Explicitly inviting a second agent
+        # into a pinned topic is exactly the escape hatch the pin needs.
+        return candidates if mention_routed?
+
         strategy = @policy_resolver.arbitration_strategy
         selected = apply_strategy(strategy, candidates)
 
@@ -39,7 +48,16 @@ module Collavre
         max = @policy_resolver.max_responders
         selected = selected.take(max) if max.present? && max.positive?
 
+        commit_selection! if commit
         selected
+      end
+
+      def commit_selection!
+        pending = @pending_round_robin
+        return unless pending
+
+        Rails.cache.write(pending.first, pending.second, expires_in: 24.hours)
+        @pending_round_robin = nil
       end
 
       private
@@ -50,7 +68,23 @@ module Collavre
         comment_id = @context.dig("comment", "id") || @context.dig(:comment, :id)
         return false unless comment_id
 
-        Comment.find_by(id: comment_id)&.review_message? || false
+        @records.find(Comment, comment_id)&.review_message? || false
+      end
+
+      # True when the Matcher routed by @mention (mirrors Matcher#match_by_mention).
+      # Only an AI mention produces candidates; a mention naming nobody but humans
+      # yields [] and never reaches the Arbiter.
+      #
+      # Reads the mentions through the same ContextBuilder reader the Matcher
+      # uses: asked separately, the two would drift, and this side losing sight
+      # of a mention re-imposes the arbitration the mention exists to escape —
+      # in a pinned topic, primary_first would drop every non-primary agent that
+      # was explicitly invited.
+      def mention_routed?
+        ids = SystemEvents::ContextBuilder.mentioned_ids_in(@context)
+        return false if ids.empty?
+
+        User.where(id: ids).any?(&:ai_user?)
       end
 
       def apply_strategy(strategy, candidates)
@@ -75,13 +109,30 @@ module Collavre
         candidates
       end
 
-      # Primary agent responds if available, otherwise first candidate
+      # Primary agent responds. With no primary configured at all this degrades to
+      # "one candidate, not all" — the historical meaning of the bare
+      # primary_first policy.
       def strategy_primary_first(candidates)
         primary_id = @policy_resolver.primary_agent_id
         return candidates.take(1) if primary_id.blank?
 
         primary = candidates.find { |agent| agent.id == primary_id }
-        primary ? [ primary ] : candidates.take(1)
+        return [ primary ] if primary
+
+        # The primary is unavailable (no feedback permission, inbox-confined, or
+        # a stale id). What that means depends on where the primary came from:
+        #
+        # - A topic-column assignment is EXCLUSIVE. Stay silent: promoting an
+        #   arbitrary other agent is precisely the interloper the assignment
+        #   exists to keep out of the topic. (Mention- and review-routed
+        #   candidates bypass arbitration and never reach here.)
+        # - A policy-level primary_agent_id is only a PREFERENCE — the admin
+        #   reference defines primary_first as "primary agent responds first,
+        #   others only if unavailable". Keep that fallback intact so an
+        #   unassigned topic behaves exactly as it did before topic pinning.
+        return [] if @policy_resolver.topic_primary_agent_id.present?
+
+        candidates.take(1)
       end
 
       # Rotate between agents using Rails cache for state
@@ -105,8 +156,7 @@ module Collavre
                      sorted_candidates.first
         end
 
-        # Store current responder for next rotation
-        Rails.cache.write(cache_key, selected.id, expires_in: 24.hours)
+        @pending_round_robin = [ cache_key, selected.id ]
 
         [ selected ]
       end

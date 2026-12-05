@@ -221,10 +221,6 @@ details[open] > .org-chart-creative-row::before {
     white-space: nowrap;
 }
 
-.org-chart-direction-outgoing {
-    color: var(--color-brand);
-}
-
 .org-chart-direction-incoming {
     color: var(--color-warning);
 }

@@ -1,0 +1,8 @@
+{
+  "available": "Collavre Desktop {version} 버전을 설치할 수 있습니다. 다운로드가 끝나면 앱이 재시작됩니다.",
+  "install": "재시작하여 업데이트",
+  "later": "나중에",
+  "download_error": "업데이트를 다운로드하지 못했습니다. 다음 확인 때 다시 시도할 수 있습니다.",
+  "install_error": "업데이트를 설치하지 못했습니다. Collavre Desktop을 다시 시작합니다.",
+  "installing": "데스크톱 업데이트를 설치하고 있습니다."
+}

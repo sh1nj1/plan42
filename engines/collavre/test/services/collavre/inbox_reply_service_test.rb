@@ -33,6 +33,14 @@ module Collavre
       )
     end
 
+    test "cross-post preserves the selected model and thinking level" do
+      options = { "model" => "paperclip/claude_local/opus", "reasoning_effort" => "max" }
+      reply = Comment.create!(creative: @inbox, topic: @system_topic, user: @user,
+                              content: "Reply with options", agent_run_options: options, skip_dispatch: true)
+      cross_posted = InboxReplyService.call(reply)
+      assert_equal options, cross_posted.reload.agent_run_options
+    end
+
     test "cross-posts reply to original creative and topic" do
       reply = Comment.create!(
         creative: @inbox,
@@ -51,6 +59,36 @@ module Collavre
       main_topic = @creative.main_topic(fallback_user: @user)
       assert_equal main_topic.id, cross_posted.topic_id, "Topic should be Main topic"
       assert_equal @original_comment.id, cross_posted.quoted_comment_id
+    end
+
+    test "cross-posts to the visually preceding notification when timestamps are out of order" do
+      newer_original = Comment.create!(
+        creative: @creative,
+        user: @other_user,
+        content: "Newer original message",
+        skip_dispatch: true
+      )
+      Comment.create!(
+        creative: @inbox,
+        topic: @system_topic,
+        content: "Newer notification with an older timestamp",
+        user: nil,
+        skip_default_user: true,
+        quoted_comment: newer_original,
+        created_at: 1.day.ago
+      )
+      reply = Comment.create!(
+        creative: @inbox,
+        topic: @system_topic,
+        content: "Reply to the notification above",
+        user: @user,
+        skip_dispatch: true
+      )
+
+      InboxReplyService.call(reply)
+
+      cross_posted = @creative.comments.find_by!(user: @user, content: reply.content)
+      assert_equal newer_original.id, cross_posted.quoted_comment_id
     end
 
     # An inbox cross-post quotes the original comment purely for linkage. It must

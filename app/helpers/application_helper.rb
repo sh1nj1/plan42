@@ -62,9 +62,11 @@ module ApplicationHelper
   # anything stored there but missing here is silently dropped on render. The
   # `video`/`source` tags and `controls`/`preload`/`poster` attrs mirror that
   # sanitizer's media safelist so attached video nodes keep their native
-  # playback controls (play/pause/fullscreen) when displayed.
-  EMBED_ALLOWED_TAGS = %w[iframe a p div span br strong em b i u ul ol li h1 h2 h3 h4 h5 h6 blockquote code pre img hr table thead tbody tr th td figure figcaption action-text-attachment video source].freeze
-  EMBED_ALLOWED_ATTRS = %w[src title frameborder allow allowfullscreen style href class alt width height target rel sgid content-type filename colspan rowspan controls preload poster].freeze
+  # playback controls (play/pause/fullscreen) when displayed. Attachment download
+  # metadata must survive too: Turbo intercepts links without `download`, which
+  # prevents HTML attachments from reaching the browser download handler.
+  EMBED_ALLOWED_TAGS = (Rails::HTML5::SafeListSanitizer.allowed_tags.to_a | %w[iframe a p div span br strong em b i u ul ol li h1 h2 h3 h4 h5 h6 blockquote code pre img hr table thead tbody tr th td figure figcaption action-text-attachment video source]).freeze
+  EMBED_ALLOWED_ATTRS = (Rails::HTML5::SafeListSanitizer.allowed_attributes.to_a | %w[src title frameborder allow allowfullscreen style href class alt width height target rel sgid content-type filename colspan rowspan controls preload poster download data-filesize data-ppt-slide data-ppt-width data-ppt-height data-ppt-format]).freeze
 
   def embed_youtube_iframe(html)
     return html if html.blank?
@@ -87,9 +89,7 @@ module ApplicationHelper
   def creative_title_for_display(creative, length: 12)
     return "" unless creative
 
-    description_body = creative.effective_origin.description
-    title = description_body ? strip_tags(description_body) : ""
-    title.strip.truncate(length, omission: "...")
+    Collavre::HtmlText.truncated_label(creative.effective_origin.description, length)
   end
 
   def render_contact_creatives(creatives)

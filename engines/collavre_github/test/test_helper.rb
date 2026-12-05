@@ -78,6 +78,24 @@ module CollavreGithubTestHelpers
       )
   end
 
+  def stub_github_repository(repo, id:, full_name: repo)
+    stub_request(:get, "https://api.github.com/repos/#{repo}")
+      .to_return(
+        status: 200,
+        body: { id: id, full_name: full_name }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+  end
+
+  def stub_github_pull_request(repo, number, state: "open", merged: false, status: 200)
+    stub_request(:get, "https://api.github.com/repos/#{repo}/pulls/#{number}")
+      .to_return(
+        status: status,
+        body: { number: number, state: state, merged: merged }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+  end
+
   def stub_github_create_hook(repo)
     stub_request(:post, "https://api.github.com/repos/#{repo}/hooks")
       .to_return(

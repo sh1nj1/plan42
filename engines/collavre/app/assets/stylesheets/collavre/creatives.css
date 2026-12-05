@@ -160,22 +160,6 @@ html.creative-alignment-ready .page-title {
     margin: var(--space-1) 0;
 }
 
-.delete-options {
-    display: none;
-    position: absolute;
-    z-index: 10;
-    background: var(--surface-section);
-    border: 1px solid var(--border-color);
-    padding: 0.5em;
-    box-shadow: var(--shadow-3);
-    border-radius: var(--radius-2);
-    min-width: 220px;
-}
-
-.delete-one {
-    margin-bottom: 0.5em;
-}
-
 .tags {
     margin: 0.2em 2.0em;
     display: flex;
@@ -190,33 +174,6 @@ html.creative-alignment-ready .page-title {
 
 creative-tree-row.show-edit .creative-row {
     display: none !important;
-}
-
-.creative-tree.child-drop-indicator-active::after {
-    content: '↳';
-    position: absolute;
-    top: 50%;
-    margin-left: 12px;
-    color: var(--color-active);
-    font-size: 1.3em;
-    transform: translateY(-50%);
-    pointer-events: none;
-}
-
-
-.creative-link-drop-indicator {
-    position: fixed;
-    display: none;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--color-active) 90%, transparent);
-    color: var(--text-on-badge);
-    font-size: var(--text-0);
-    padding: 2px 8px;
-    border-radius: var(--radius-2);
-    transform: translate(-50%, -170%);
-    z-index: 9999;
-    font-weight: var(--weight-6);
-    letter-spacing: 1px;
 }
 
 .creative-tree-li {
@@ -255,6 +212,17 @@ creative-tree-row.show-edit .creative-row {
     /* Slight adjustment for text baseline */
     overflow-wrap: anywhere;
     word-break: break-word;
+}
+
+.creative-description-justified .creative-content {
+    text-align: justify;
+}
+
+/* Keep multiline headings readable, including headings within descriptions. */
+.creative-description-justified :is(h1, h2, h3, h4, h5, h6) .creative-content,
+.creative-description-justified :is(h1, h2, h3, h4, h5, h6).creative-content,
+.creative-description-justified .creative-content :is(h1, h2, h3, h4, h5, h6) {
+    text-align: left;
 }
 
 /* Allow attachments, images, and videos to be interactive independently of the
@@ -334,64 +302,79 @@ creative-tree-row.show-edit .creative-row {
     color: var(--text-muted);
 }
 
-/* Progress toggle (hover-to-complete) */
+/* Leaf creatives with binary progress are directly actionable. The checkbox and
+   the completion mark share one grid cell so the control keeps a single width
+   whichever state is showing. */
 .progress-toggle-wrap {
-    position: relative;
     cursor: pointer;
-    display: inline-flex;
+    display: inline-grid;
+    grid-template-areas: "progress-state";
     align-items: center;
-    padding-top: 4px;
+    justify-items: center;
+    min-width: 1.5em;
 }
 
-.progress-toggle-wrap .creative-progress-complete,
-.progress-toggle-wrap .creative-progress-incomplete {
-    padding-top: 0;
+.progress-toggle-wrap > * {
+    grid-area: progress-state;
 }
 
 .progress-toggle-checkbox {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
+    width: 1em;
+    height: 1em;
     margin: 0;
-    z-index: 1;
+    cursor: pointer;
+    accent-color: var(--color-brand);
+    transition: opacity 0.12s ease;
 }
 
-/* Desktop: show checkbox on row hover (same pattern as edit-btn, comments-btn) */
+/* A completed leaf shows the admin completion mark (blank by default) instead of
+   a checked box, so finished rows read as quietly as completed parent rows. */
+.progress-toggle-mark {
+    color: var(--color-brand);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.progress-toggle-wrap[data-current-progress="1"] .progress-toggle-checkbox {
+    opacity: 0;
+}
+
+.progress-toggle-wrap[data-current-progress="1"] .progress-toggle-mark {
+    opacity: 1;
+}
+
+/* Hover or keyboard focus brings the checked box back, so an accidental
+   completion is undone in place instead of through the inline editor. */
+.progress-toggle-wrap[data-current-progress="1"]:hover .progress-toggle-checkbox,
+.progress-toggle-wrap[data-current-progress="1"]:focus-within .progress-toggle-checkbox {
+    opacity: 1;
+}
+
+.progress-toggle-wrap[data-current-progress="1"]:hover .progress-toggle-mark,
+.progress-toggle-wrap[data-current-progress="1"]:focus-within .progress-toggle-mark {
+    opacity: 0;
+}
+
+/* On pointer devices, incomplete leaves keep their checkbox visible so the
+   next action is always apparent. Completed leaves stay quiet at rest and swap
+   their completion mark for the checked box when the row is hovered. */
 @media (hover: hover) {
-    .progress-toggle-checkbox {
-        width: 1em;
-        height: 1em;
-        visibility: hidden;
-        opacity: 0;
-        position: absolute;
-        margin: auto;
-        pointer-events: none;
-    }
-
-    .creative-row:hover .progress-toggle-wrap .creative-progress-complete,
-    .creative-row:hover .progress-toggle-wrap .creative-progress-incomplete {
-        visibility: hidden;
-    }
-
-    .creative-row:hover .progress-toggle-checkbox {
-        visibility: visible;
+    .creative-row:hover .progress-toggle-wrap[data-current-progress="1"] .progress-toggle-checkbox,
+    .creative-row .progress-toggle-wrap[data-current-progress="1"]:focus-within .progress-toggle-checkbox {
         opacity: 1;
-        position: absolute;
-        inset: 0;
-        margin: auto;
-        pointer-events: auto;
-        accent-color: var(--color-brand);
+    }
+
+    .creative-row:hover .progress-toggle-wrap[data-current-progress="1"] .progress-toggle-mark,
+    .creative-row .progress-toggle-wrap[data-current-progress="1"]:focus-within .progress-toggle-mark {
+        opacity: 0;
     }
 }
 
-/* Touch devices: always show both text and clickable area */
-@media (hover: none) {
-    .progress-toggle-checkbox {
-        opacity: 0;
-        pointer-events: auto;
+@media (prefers-reduced-motion: reduce) {
+    .progress-toggle-checkbox,
+    .progress-toggle-mark {
+        transition: none;
     }
 }
 
@@ -430,6 +413,30 @@ creative-tree-row.show-edit .creative-row {
     color: var(--text-muted);
     font-size: 1.2em;
     letter-spacing: 2px;
+
+    /*
+     * Hold the dots back for the first ~180ms. Most tree fetches resolve well
+     * inside that window, and an indicator that appears and vanishes again is
+     * itself the flicker we are trying to remove; a slow fetch still gets
+     * feedback.
+     *
+     * Deliberately animated *up* from transparent rather than declaring
+     * `opacity: 0` on the element: where animations are suppressed
+     * (reduced-motion overrides, headless test harnesses) the placeholder falls
+     * back to fully visible instead of disappearing altogether.
+     */
+    animation: creative-tree-loading-fade-in 300ms ease-out;
+}
+
+@keyframes creative-tree-loading-fade-in {
+    0%,
+    60% {
+        opacity: 0;
+    }
+
+    100% {
+        opacity: 1;
+    }
 }
 
 .creative-tree-loading-placeholder .creative-loading-indicator {
@@ -498,8 +505,10 @@ creative-tree-row.show-edit .creative-row {
 }
 
 
-.creative-row:hover .creative-toggle-btn {
-    visibility: visible;
+@media (hover: hover) and (not (any-pointer: coarse)) {
+    .creative-row:hover .creative-toggle-btn {
+        visibility: visible;
+    }
 }
 
 creative-tree-row:not([expanded]) .creative-toggle-btn {
@@ -524,10 +533,21 @@ creative-tree-row:not([expanded]) .creative-toggle-btn {
     /* Fixed width for alignment */
 }
 
-.creative-row:hover .edit-inline-btn {
-    color: var(--text-primary);
-    visibility: visible;
-    opacity: 1;
+@media (hover: hover) and (not (any-pointer: coarse)) {
+    .creative-row:hover .edit-inline-btn {
+        color: var(--text-primary);
+        visibility: visible;
+        opacity: 1;
+    }
+}
+
+/* Touch taps must not reveal hidden descendants through emulated hover. */
+@media (hover: none), (any-pointer: coarse) {
+    .creative-toggle-btn,
+    .edit-inline-btn {
+        visibility: visible;
+        opacity: 1;
+    }
 }
 
 @media (max-width: 768px) {
@@ -607,24 +627,22 @@ creative-tree-row:not([expanded]) .creative-toggle-btn {
 }
 
 creative-tree-row.chat-active .creative-row {
-    border: var(--border-1) solid var(--color-active);
-    border-radius: var(--radius-2);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--color-active) 25%, transparent),
-                0 0 14px color-mix(in srgb, var(--color-active) 12%, transparent);
+    background-color: color-mix(in srgb, var(--color-active) 6%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-active);
 }
 
-.creative-row:hover,
-.creative-row.level-1:hover,
-.creative-row.level-2:hover,
-.creative-row.level-3:hover {
-    background-color: var(--surface-hover);
+@media (hover: hover) {
+    .creative-row:hover {
+        box-shadow: inset 3px 0 0 var(--color-active);
+    }
 }
 
-.creative-progress {
-    color: var(--text-muted);
-    font-size: 0.9em;
-    margin-left: 10px;
-    margin-top: calc((1em * var(--creative-body-lh, 1.5) - 1em) / 2);
+creative-tree-row[is-title]:not(.chat-active) .creative-row {
+    background-color: transparent;
+}
+
+creative-tree-row.chat-active .creative-row.selected {
+    background-color: var(--border-drag-over);
 }
 
 .page-title {
@@ -779,12 +797,14 @@ creative-tree-row.chat-active .creative-row {
     visibility: hidden;
 }
 
-.creative-row:hover .comments-btn.no-comments {
-    visibility: visible;
-    opacity: 1.0;
+@media (hover: hover) and (not (any-pointer: coarse)) {
+    .creative-row:hover .comments-btn.no-comments {
+        visibility: visible;
+        opacity: 1.0;
+    }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none), (any-pointer: coarse) {
     .comments-btn.no-comments {
         visibility: visible;
         opacity: 0.2;
@@ -869,28 +889,6 @@ creative-tree-row.chat-active .creative-row {
         width: auto;
     }
 }
-/* Archive toggle button */
-.archive-toggle-btn {
-    background: none;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-2);
-    cursor: pointer;
-    padding: var(--space-1) var(--space-2);
-    color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.15s, color 0.15s;
-}
-.archive-toggle-btn:hover {
-    background: var(--surface-input);
-    color: var(--text-primary);
-}
-.archive-toggle-btn.active {
-    background: var(--color-active);
-    color: var(--color-badge-text);
-    border-color: var(--color-active);
-}
 
 /* Archived creative row */
 creative-tree-row[archived] .creative-tree {
@@ -915,19 +913,6 @@ creative-tree-row[archived] .creative-row {
     vertical-align: middle;
 }
 
-.creative-presence-user {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-}
-
-.creative-presence-user .avatar {
-    border: 2px solid var(--color-active, #4caf50);
-    width: 20px;
-    height: 20px;
-}
-
 /* --- Editing Conflict Indicator --- */
 creative-tree-row.is-being-edited {
     position: relative;
@@ -935,22 +920,6 @@ creative-tree-row.is-being-edited {
 
 creative-tree-row.is-being-edited .creative-tree {
     border-left: 3px solid var(--color-warning, #ff9800);
-}
-
-.creative-editing-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1, 4px);
-    font-size: var(--text-xs, 0.75rem);
-    color: var(--color-warning, #ff9800);
-    margin-left: var(--space-2, 8px);
-    white-space: nowrap;
-    animation: editing-pulse 1.5s ease-in-out infinite;
-}
-
-@keyframes editing-pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
 }
 
 /* Editing presence avatars */
@@ -986,6 +955,182 @@ creative-tree-row.is-being-edited .creative-tree {
    display:contents ensures no layout impact. */
 .creative-progress-area {
     display: contents;
+}
+
+.cron-badge-wrapper {
+    display: inline-flex;
+    position: relative;
+}
+
+.creative-row-end > .progress-toggle-wrap,
+.creative-row-end > .cron-badge-wrapper {
+    align-self: center;
+}
+
+.creative-cron-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: var(--space-1);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-round, 9999px);
+    background: transparent;
+
+    /* Inherit the host row's text color instead of pinning --text-muted.
+       On a selected topic chip the background flips to --color-secondary-active
+       and the chip text to --color-badge-text; a pinned muted grey left the
+       count at ~1.1:1 contrast there, invisible in dark mode. Inheriting keeps
+       the count on whatever token the surrounding text already resolved to. */
+    color: inherit;
+    font-size: var(--text-0);
+    white-space: nowrap;
+    border: 0;
+    cursor: pointer;
+    line-height: 1.5;
+}
+
+.popup-menu.cron-badge-popup {
+    width: min(360px, calc(100vw - 8px));
+    max-height: min(480px, calc(100vh - 8px));
+    padding: var(--space-3);
+    overflow-y: auto;
+    cursor: default;
+    color: var(--text-primary);
+    white-space: normal;
+}
+
+.cron-badge-popup-title,
+.cron-task,
+.cron-task-field,
+.cron-task-label,
+.cron-task-message {
+    display: block;
+}
+
+.cron-badge-popup-title {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-1);
+}
+
+.cron-task {
+    padding: var(--space-2) 0;
+    border-top: var(--border-1) solid var(--border-color);
+}
+
+.cron-task:first-of-type {
+    border-top: 0;
+}
+
+.cron-task-field {
+    margin-bottom: var(--space-2);
+}
+
+.cron-task-label {
+    margin-bottom: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-0);
+    font-weight: var(--weight-6);
+}
+
+.cron-task code,
+.cron-task time,
+.cron-task-message {
+    font-size: var(--text-0);
+}
+
+.cron-task-message {
+    max-height: 8em;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.cron-task-message-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 5em;
+    padding: var(--space-2);
+    border: var(--border-1) solid var(--border-color);
+    border-radius: var(--radius-2);
+    background: var(--surface-input);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--text-0);
+    resize: vertical;
+}
+
+.cron-task-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.cron-task-paused-status {
+    font-weight: 600;
+}
+
+.cron-task:not(.cron-task--paused) .cron-task-paused-status,
+.cron-task--paused .cron-task-next-run {
+    display: none;
+}
+
+.cron-task--paused code {
+    opacity: 0.6;
+}
+
+.cron-task-save,
+.cron-task-pause-toggle,
+.cron-task-delete {
+    flex: 1;
+    justify-content: center;
+}
+
+.cron-task-actions button:disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.creative-type-editor {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.creative-type-editor input[role="combobox"] {
+    box-sizing: border-box;
+    flex: 1 1 var(--space-12);
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    border: var(--border-1) solid var(--border-color);
+    border-radius: var(--radius-2);
+    background: var(--surface-input);
+    color: var(--text-input);
+    font: inherit;
+}
+
+.creative-type-editor input[role="combobox"],
+.creative-type-editor .btn {
+    min-height: var(--space-7);
+}
+
+.creative-type-editor label {
+    margin: 0;
+}
+
+.creative-type-editor [role="alert"]:not(:empty) {
+    flex-basis: 100%;
+    color: var(--color-danger);
+    overflow-wrap: anywhere;
+}
+
+.creative-type-editor button:disabled {
+    cursor: default;
+    opacity: 0.7;
 }
 
 /* ─── Bundle drag image (shared by creatives + comments) ─── */
@@ -1051,4 +1196,915 @@ creative-tree-row.is-being-edited .creative-tree {
     justify-content: center;
     box-shadow: var(--shadow-2);
 }
+/* ─── Imported PowerPoint slide ─── */
 
+.ppt-slide {
+    width: 100%;
+    max-width: 960px;
+    margin: var(--space-3, 12px) 0;
+    overflow: hidden;
+    border: var(--border-1, 1px) solid var(--border-color);
+    border-radius: var(--radius-2, 8px);
+    background: var(--surface-section);
+    color: var(--text-primary);
+}
+
+.ppt-slide--wide { aspect-ratio: 16 / 9; }
+.ppt-slide--standard { aspect-ratio: 4 / 3; }
+.ppt-slide--square { aspect-ratio: 1 / 1; }
+.ppt-slide--portrait { aspect-ratio: 3 / 4; }
+
+.ppt-slide-layout,
+.ppt-slide-group {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    grid-template-rows: repeat(24, minmax(0, 1fr));
+    width: 100%;
+    height: 100%;
+}
+
+.ppt-slide-element {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ppt-slide-text,
+.ppt-slide-title {
+    padding: 0.2em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ppt-slide-text p,
+.ppt-slide-title p {
+    margin: 0;
+}
+
+.ppt-slide-title {
+    font-size: 1.35em;
+    font-weight: 700;
+}
+
+.ppt-slide-image img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.ppt-slide-table,
+.ppt-slide-chart table {
+    width: 100%;
+    height: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.ppt-slide-table td,
+.ppt-slide-chart th,
+.ppt-slide-chart td {
+    border: var(--border-1, 1px) solid var(--border-color);
+    padding: 0.2em;
+    overflow-wrap: anywhere;
+}
+
+.ppt-slide-chart h3,
+.ppt-slide-notes h3 {
+    margin: 0 0 var(--space-2, 8px);
+}
+
+.ppt-slide-notes {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.5;
+    max-width: 960px;
+    margin-top: var(--space-2, 8px);
+    padding: var(--space-3, 12px);
+    border-left: var(--border-3, 3px) solid var(--border-color);
+}
+
+.ppt-col-1 { grid-column-start: 1; }
+.ppt-col-span-1 { grid-column-end: span 1; }
+.ppt-row-1 { grid-row-start: 1; }
+.ppt-row-span-1 { grid-row-end: span 1; }
+.ppt-col-2 { grid-column-start: 2; }
+.ppt-col-span-2 { grid-column-end: span 2; }
+.ppt-row-2 { grid-row-start: 2; }
+.ppt-row-span-2 { grid-row-end: span 2; }
+.ppt-col-3 { grid-column-start: 3; }
+.ppt-col-span-3 { grid-column-end: span 3; }
+.ppt-row-3 { grid-row-start: 3; }
+.ppt-row-span-3 { grid-row-end: span 3; }
+.ppt-col-4 { grid-column-start: 4; }
+.ppt-col-span-4 { grid-column-end: span 4; }
+.ppt-row-4 { grid-row-start: 4; }
+.ppt-row-span-4 { grid-row-end: span 4; }
+.ppt-col-5 { grid-column-start: 5; }
+.ppt-col-span-5 { grid-column-end: span 5; }
+.ppt-row-5 { grid-row-start: 5; }
+.ppt-row-span-5 { grid-row-end: span 5; }
+.ppt-col-6 { grid-column-start: 6; }
+.ppt-col-span-6 { grid-column-end: span 6; }
+.ppt-row-6 { grid-row-start: 6; }
+.ppt-row-span-6 { grid-row-end: span 6; }
+.ppt-col-7 { grid-column-start: 7; }
+.ppt-col-span-7 { grid-column-end: span 7; }
+.ppt-row-7 { grid-row-start: 7; }
+.ppt-row-span-7 { grid-row-end: span 7; }
+.ppt-col-8 { grid-column-start: 8; }
+.ppt-col-span-8 { grid-column-end: span 8; }
+.ppt-row-8 { grid-row-start: 8; }
+.ppt-row-span-8 { grid-row-end: span 8; }
+.ppt-col-9 { grid-column-start: 9; }
+.ppt-col-span-9 { grid-column-end: span 9; }
+.ppt-row-9 { grid-row-start: 9; }
+.ppt-row-span-9 { grid-row-end: span 9; }
+.ppt-col-10 { grid-column-start: 10; }
+.ppt-col-span-10 { grid-column-end: span 10; }
+.ppt-row-10 { grid-row-start: 10; }
+.ppt-row-span-10 { grid-row-end: span 10; }
+.ppt-col-11 { grid-column-start: 11; }
+.ppt-col-span-11 { grid-column-end: span 11; }
+.ppt-row-11 { grid-row-start: 11; }
+.ppt-row-span-11 { grid-row-end: span 11; }
+.ppt-col-12 { grid-column-start: 12; }
+.ppt-col-span-12 { grid-column-end: span 12; }
+.ppt-row-12 { grid-row-start: 12; }
+.ppt-row-span-12 { grid-row-end: span 12; }
+.ppt-col-13 { grid-column-start: 13; }
+.ppt-col-span-13 { grid-column-end: span 13; }
+.ppt-row-13 { grid-row-start: 13; }
+.ppt-row-span-13 { grid-row-end: span 13; }
+.ppt-col-14 { grid-column-start: 14; }
+.ppt-col-span-14 { grid-column-end: span 14; }
+.ppt-row-14 { grid-row-start: 14; }
+.ppt-row-span-14 { grid-row-end: span 14; }
+.ppt-col-15 { grid-column-start: 15; }
+.ppt-col-span-15 { grid-column-end: span 15; }
+.ppt-row-15 { grid-row-start: 15; }
+.ppt-row-span-15 { grid-row-end: span 15; }
+.ppt-col-16 { grid-column-start: 16; }
+.ppt-col-span-16 { grid-column-end: span 16; }
+.ppt-row-16 { grid-row-start: 16; }
+.ppt-row-span-16 { grid-row-end: span 16; }
+.ppt-col-17 { grid-column-start: 17; }
+.ppt-col-span-17 { grid-column-end: span 17; }
+.ppt-row-17 { grid-row-start: 17; }
+.ppt-row-span-17 { grid-row-end: span 17; }
+.ppt-col-18 { grid-column-start: 18; }
+.ppt-col-span-18 { grid-column-end: span 18; }
+.ppt-row-18 { grid-row-start: 18; }
+.ppt-row-span-18 { grid-row-end: span 18; }
+.ppt-col-19 { grid-column-start: 19; }
+.ppt-col-span-19 { grid-column-end: span 19; }
+.ppt-row-19 { grid-row-start: 19; }
+.ppt-row-span-19 { grid-row-end: span 19; }
+.ppt-col-20 { grid-column-start: 20; }
+.ppt-col-span-20 { grid-column-end: span 20; }
+.ppt-row-20 { grid-row-start: 20; }
+.ppt-row-span-20 { grid-row-end: span 20; }
+.ppt-col-21 { grid-column-start: 21; }
+.ppt-col-span-21 { grid-column-end: span 21; }
+.ppt-row-21 { grid-row-start: 21; }
+.ppt-row-span-21 { grid-row-end: span 21; }
+.ppt-col-22 { grid-column-start: 22; }
+.ppt-col-span-22 { grid-column-end: span 22; }
+.ppt-row-22 { grid-row-start: 22; }
+.ppt-row-span-22 { grid-row-end: span 22; }
+.ppt-col-23 { grid-column-start: 23; }
+.ppt-col-span-23 { grid-column-end: span 23; }
+.ppt-row-23 { grid-row-start: 23; }
+.ppt-row-span-23 { grid-row-end: span 23; }
+.ppt-col-24 { grid-column-start: 24; }
+.ppt-col-span-24 { grid-column-end: span 24; }
+.ppt-row-24 { grid-row-start: 24; }
+.ppt-row-span-24 { grid-row-end: span 24; }
+
+/* Precise imports use original coordinates; legacy grid imports remain readable. */
+.ppt-slide--precise {
+    container-type: inline-size;
+    position: relative;
+    border: 0;
+    border-radius: 0;
+    color: var(--gray-12);
+    font-family: Arial, sans-serif;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.ppt-slide--precise .ppt-slide-layout {
+    position: absolute;
+    inset: 0;
+    display: block;
+}
+
+.ppt-slide--precise .ppt-slide-group {
+    display: block;
+}
+
+.ppt-slide--precise .ppt-slide-element {
+    box-sizing: border-box;
+    padding: 0;
+    overflow: visible;
+    font-size: 1.5cqw;
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: pre-wrap;
+    overflow-wrap: normal;
+}
+
+.ppt-slide--precise .ppt-slide-text,
+.ppt-slide--precise .ppt-slide-title {
+    display: flex;
+    flex-direction: column;
+}
+
+.ppt-slide--precise p {
+    margin: 0;
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+}
+
+.ppt-slide--precise .ppt-slide-image img {
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    object-fit: fill;
+}
+
+.creative-row-start > div:has(> .creative-content > .ppt-slide--precise) {
+    flex: 1;
+    min-width: 0;
+}
+
+.creative-content:has(> .ppt-slide--precise) {
+    width: 100%;
+    min-width: 0;
+}
+
+.ppt-slide--precise .ppt-slide-chart,
+.ppt-chart-rendered > svg {
+    width: 100%;
+    height: 100%;
+}
+
+.ppt-chart-rendered > h3,
+.ppt-chart-rendered > table {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.ppt-slide--precise .ppt-slide-chart {
+    white-space: normal;
+}
+
+.ppt-chart-rendered > .table-download-wrapper {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.ppt-chart-rendered > svg {
+    display: block;
+}
+
+/* ============================================================================
+ * Creative tree — actionable empty state
+ * engines/collavre/app/views/collavre/creatives/_empty_state.html.erb
+ * Uses semantic tokens only, so dark mode (body.dark-mode) is automatic.
+ * ============================================================================ */
+.creative-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: var(--space-7) var(--space-3) var(--space-8);
+}
+
+/* The disc is painted by a gradient rather than by a border-radius background
+ * on purpose. Some Android devices (reproduced on a Galaxy S24 / Android 16,
+ * screenshot measured pixel by pixel) draw the *last* corner of a rounded-rect
+ * background fill — bottom-left — as the straight chord of its arc instead of
+ * the arc, which reads as a folded-over corner. It is the fill only; rounded
+ * borders on the same page come out correct. It is also independent of the
+ * radius value: `1e5px`, `9999px` and `50%` all resolve to the identical used
+ * radius (exactly 28 for this 56px box), so swapping the radius cannot help.
+ * A gradient never asks the rasteriser for a rounded rect in the first place.
+ *
+ * So: no border-radius on this rule. Putting one back reinstates the rounded
+ * background clip, and the artifact with it.
+ */
+.creative-empty-state-icon {
+    width: 56px;
+    height: 56px;
+    background: radial-gradient(circle closest-side,
+                                var(--surface-btn) calc(100% - 0.5px),
+                                transparent 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--space-3);
+    color: var(--text-muted);
+}
+
+.creative-empty-state-icon svg {
+    width: 28px;
+    height: 28px;
+}
+
+.creative-empty-state-heading {
+    font-size: var(--text-3);
+    font-weight: var(--weight-6);
+    color: var(--text-primary);
+    margin: 0 0 var(--space-4);
+}
+
+/* --- Concept card: "what's a creative?" --- */
+.creative-empty-state-concept {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--border-color);
+    background: var(--surface-bg);
+    border-radius: 8px;
+    max-width: 560px;
+    width: 100%;
+}
+
+.creative-empty-state-concept-title {
+    font-size: var(--text-1);
+    font-weight: var(--weight-6);
+    color: var(--text-primary);
+    margin-bottom: var(--space-3);
+}
+
+.creative-empty-state-concept-diagram {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.creative-empty-state-facet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    /* Wide enough that the longest label (empty_state_facet_task) wraps to two
+       lines at --text-0 instead of shredding into a four-line stack. */
+    width: 108px;
+}
+
+.creative-empty-state-facet-chip {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--surface-section);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+}
+
+.creative-empty-state-facet-chip svg {
+    width: 20px;
+    height: 20px;
+}
+
+.creative-empty-state-facet-label {
+    font-size: var(--text-0);
+    color: var(--text-muted);
+    line-height: 1.3;
+    text-align: center;
+    /* CJK text breaks mid-word by default; wrap at spaces instead. */
+    word-break: keep-all;
+}
+
+.creative-empty-state-op {
+    color: var(--text-muted);
+    font-weight: var(--weight-6);
+    font-size: var(--text-1);
+    padding: 0 2px;
+    align-self: flex-start;
+    margin-top: 12px;
+}
+
+/* Glues each operator to the term it introduces, so a diagram too narrow for one
+   row wraps before an operator instead of leaving one dangling at a row end. */
+.creative-empty-state-term {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+/* Center the "=" beside the shorter result block instead of using the facet
+   chip offset. */
+.creative-empty-state-result .creative-empty-state-op {
+    align-self: center;
+    margin-top: 0;
+}
+
+.creative-empty-state-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    border: 1.5px solid var(--color-active);
+    border-radius: 10px;
+    padding: 8px 12px;
+    background: var(--surface-section);
+}
+
+.creative-empty-state-block-icons {
+    display: flex;
+    gap: 6px;
+    color: var(--color-active);
+}
+
+.creative-empty-state-block-icons svg {
+    width: 15px;
+    height: 15px;
+}
+
+.creative-empty-state-block-label {
+    font-size: var(--text-0);
+    font-weight: var(--weight-6);
+    color: var(--text-primary);
+}
+
+.creative-empty-state-concept-caption {
+    font-size: var(--text-1);
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin: var(--space-3) 0 0;
+    text-align: center;
+}
+
+/* --- Writable CTAs --- */
+.creative-empty-state-actions-row {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.add-creative-btn--cta {
+    gap: 6px;
+}
+
+.add-creative-btn--cta svg {
+    width: 14px;
+    height: 14px;
+}
+
+.add-creative-btn-kbd {
+    font-family: inherit;
+    font-size: 10px;
+    background: rgba(255, 255, 255, 0.22);
+    border-radius: 3px;
+    padding: 1px 5px;
+    margin-left: 2px;
+}
+
+/* --- Read-only variant: write-access request --- */
+.creative-empty-state-readonly {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.creative-empty-state-readonly-message {
+    font-size: var(--text-0);
+    color: var(--text-muted);
+    margin: 0;
+    max-width: 340px;
+}
+
+/* Author-origin `display` beats the UA stylesheet's `[hidden] { display: none }`
+   regardless of selector specificity, so the [hidden] overrides below are
+   required or these elements would always render even while hidden — the
+   request button carries the global `.btn` class (display: inline-flex from
+   dark_mode.css), and the pending pill sets its own inline-flex below. */
+.creative-empty-state-readonly .btn[hidden],
+.creative-empty-state-request-pending[hidden] {
+    display: none;
+}
+
+.creative-empty-state-request-pending {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-0);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 6px 14px;
+    background: var(--surface-btn);
+}
+
+.creative-empty-state-request-pending-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-round);
+    background: var(--color-brand);
+    animation: creative-empty-state-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes creative-empty-state-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* --- Unauthenticated variant: sign up / log in --- */
+.creative-empty-state-loggedout {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.creative-empty-state-loggedout-message {
+    font-size: var(--text-0);
+    color: var(--text-muted);
+    margin: 0;
+    max-width: 340px;
+}
+
+/* Shared presentation for both creative trees. Inset edges never move rows.
+   Keep this in the individually linked creative asset for existing hosts.
+   Fallbacks preserve feedback when a host does not load design_tokens.css. */
+/* stylelint-disable color-no-hex -- Compatibility fallbacks for hosts without design_tokens.css. */
+:is(.creative-tree, .creative-workspace-tree-row).is-dragging {
+    opacity: var(--dnd-source-opacity, 0.55);
+}
+
+:is(.creative-tree, .creative-workspace-tree-row):is(.drag-over-top, .drag-over-bottom, .drag-over-child) {
+    background: var(--dnd-target-bg, color-mix(in srgb, var(--color-active, #007bff) 12%, transparent));
+    border-radius: var(--dnd-radius, 5px);
+}
+
+:is(.creative-tree, .creative-workspace-tree-row).drag-over-top {
+    box-shadow: inset 0 var(--dnd-edge-width, 2px) 0 var(--dnd-color, var(--color-active, #007bff));
+}
+
+:is(.creative-tree, .creative-workspace-tree-row).drag-over-bottom {
+    box-shadow: inset 0 calc(-1 * var(--dnd-edge-width, 2px)) 0 var(--dnd-color, var(--color-active, #007bff));
+}
+
+/* Let the child arrow occupy the leading controls without moving the row. */
+.creative-workspace-tree-row.drag-over-child > .creative-workspace-tree-branch-toggle,
+.creative-tree.drag-over-child > .creative-row > .creative-row-start > :is(.creative-action-btn, .select-creative-checkbox) {
+    visibility: hidden;
+}
+
+:is(.creative-tree, .creative-workspace-tree-row).drag-over-child::after {
+    content: '↳';
+    position: absolute;
+    top: 50%;
+    left: var(--dnd-child-icon-inset, 0.5rem);
+    color: var(--dnd-color, var(--color-active, #007bff));
+    font-size: var(--dnd-child-icon-size, 1.25rem);
+    line-height: var(--leading-0, 1);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.creative-link-drop-indicator {
+    position: fixed;
+    display: none;
+    pointer-events: none;
+    background: var(--dnd-badge-bg, var(--surface-section, #fff));
+    color: var(--dnd-badge-text, var(--color-active, #007bff));
+    border: var(--border-1, 1px) solid var(--dnd-color, var(--color-active, #007bff));
+    font-size: var(--dnd-badge-font-size, 0.75rem);
+    padding: var(--dnd-badge-padding, 2px 0.5rem);
+    border-radius: var(--dnd-radius, 5px);
+    transform: var(--dnd-badge-offset, translate(-50%, -170%));
+    z-index: var(--dnd-indicator-layer, 9999);
+    font-weight: var(--weight-6, 600);
+}
+/* stylelint-enable color-no-hex */
+
+.ppt-preset-rendered {
+    isolation: isolate;
+}
+
+.ppt-preset-rendered > svg {
+    z-index: 1;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.ppt-preset-rendered > p {
+    position: relative;
+    z-index: 2;
+}
+
+/* Imported backgrounds stay below content and never intercept interaction. */
+.ppt-slide--precise > .ppt-slide-background {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ppt-slide--precise .ppt-shape-fill {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.ppt-slide--precise .ppt-slide-text > p,
+.ppt-slide--precise .ppt-slide-title > p {
+    position: relative;
+}
+
+
+/* === Document view ===
+   Same rows and data as the tree; only the presentation changes. The body is
+   for reading, selecting and editing, so tree chrome steps back. */
+.creative-actions-row .creative-header-actions .creative-header-outline-btn[aria-pressed="true"] {
+    background: var(--surface-hover);
+    color: var(--color-active, var(--text-primary));
+    border-color: var(--color-active, var(--text-muted));
+}
+
+.creative-document-view .tree-line {
+    display: none;
+}
+
+.creative-document-view .creative-row,
+.creative-document-view .creative-row:hover {
+    background-color: transparent;
+}
+
+.creative-document-view .creative-row {
+    padding: 3px 0;
+}
+
+.creative-document-view .creative-row.level-1 {
+    margin-top: 1.4em;
+}
+
+.creative-document-view .creative-row.level-2 {
+    margin-top: 0.8em;
+}
+
+/* The text takes the whole row: the tree's cap leaves room for the row end,
+   which holds little here (and nothing for a reader who cannot comment). */
+.creative-document-view .creative-row-start,
+.creative-document-view .creative-row-start > :is(h1, h2, h3, .creative-childless, .creative-tree-li) {
+    min-width: 0;
+}
+
+.creative-document-view .creative-content,
+.creative-document-view .creative-title-content {
+    min-width: 0;
+    max-width: none;
+    user-select: text;
+}
+
+.creative-document-view .creative-row:hover .creative-content,
+.creative-document-view .creative-title-content {
+    cursor: text;
+}
+
+.creative-document-view .creative-row-end {
+    opacity: 0.55;
+    transition: opacity 0.15s var(--ease-out-2);
+}
+
+.creative-document-view .creative-row:hover .creative-row-end,
+.creative-document-view .creative-row:focus-within .creative-row-end {
+    opacity: 1;
+}
+
+/* Progress is tree chrome: the document gives that width to the text. Comments
+   and tags stay. */
+.creative-document-view .creative-row-end :is(.progress-toggle-wrap, .creative-progress-complete, .creative-progress-incomplete) {
+    display: none;
+}
+
+/* Bullet levels keep their nesting: the lines for the heading levels stay
+   hidden, deeper ones remain as blank indentation. */
+.creative-document-view .tree-line:nth-child(n + 6) {
+    display: flex;
+    width: 18px;
+    min-width: 18px;
+}
+
+.creative-document-view .tree-line::before {
+    content: none;
+}
+
+/* Clicking the body edits, so the menu's switch that reveals the edit buttons
+   on a small screen has nothing to show. */
+.creative-document-view #toggle-edit-btn,
+.creative-document-view .popup-menu .creative-overflow-divider.mobile-only {
+    display: none !important;
+}
+
+/* Clicking the body edits, so the edit button (hover, or swipe on touch) goes.
+   It stays focusable, as the body is no keyboard target, and shows on keyboard
+   focus only. It takes no room, on the title either: the title starts where the
+   rows below it start, whether or not they have a drag handle. */
+.creative-document-view .creative-tree .edit-inline-btn {
+    position: absolute;
+    visibility: visible;
+    max-width: none;
+    opacity: 0;
+    pointer-events: none;
+    transform: none;
+}
+
+.creative-document-view .creative-tree .edit-inline-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Keep the link in the keyboard focus order on every device. On touch it
+   takes no layout space until focused, preserving the text alignment. */
+.creative-drag-handle {
+    display: inline-flex;
+    position: absolute;
+    pointer-events: none;
+    width: 20px;
+    color: var(--text-muted);
+    cursor: grab;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    user-select: none;
+}
+
+.creative-document-view .creative-drag-handle:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.creative-drag-handle:active {
+    cursor: grabbing;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .creative-document-view .creative-drag-handle {
+        position: static;
+        pointer-events: auto;
+    }
+
+    /* The title has no handle; it leaves the same room so it lines up. */
+    .creative-document-view .creative-tree-title .creative-row-start {
+        padding-left: 20px;
+    }
+
+    .creative-document-view .creative-row:hover .creative-drag-handle {
+        opacity: 1;
+    }
+}
+
+/* A left swipe opens a document view row (see document_row_swipe.js). Left to
+   the browser, the horizontal drag becomes a pan: the gesture ends in a
+   pointercancel and gives the page no user activation, and Chrome's Back then
+   skips a history entry that was pushed without one, leaving the app instead
+   of returning to this list. Keeping the horizontal axis for the page ends the
+   swipe in a pointerup, which activates. Scrollers inside a row, such as a
+   wide table, still pan sideways. It sits on the block row container because
+   touch-action does not apply to the inline <creative-tree-row> host. */
+@media (max-width: 768px) {
+    .creative-document-view .creative-tree:not(.creative-tree-title) {
+        touch-action: pan-y pinch-zoom;
+    }
+}
+
+/* Follows a left swipe over a document view row on touch: it slides in from
+   the right as the finger travels and fills once releasing opens the row. */
+.document-swipe-indicator {
+    display: flex;
+    position: fixed;
+    z-index: var(--layer-popup);
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-right: 8px;
+    border: var(--border-1) solid var(--border-color);
+    border-radius: 50%;
+    background: var(--surface-section);
+    box-shadow: var(--shadow-2);
+    color: var(--text-muted);
+    opacity: calc(0.35 + 0.65 * var(--swipe-progress, 0));
+    pointer-events: none;
+    transform: translate(calc((1 - var(--swipe-progress, 0)) * 44px), -50%);
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.document-swipe-indicator.is-armed {
+    border-color: var(--color-active);
+    background: var(--color-active);
+    color: var(--text-on-badge);
+    transform: translate(0, -50%) scale(1.12);
+}
+
+.ppt-attachment-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+/* Lexical decorator wrappers must not constrain presentation previews. */
+.lexical-content-editable span:has(> .ppt-attachment-preview) {
+  display: block;
+  width: 100%;
+}
+
+/* Presentation attachments expand the row rather than using text's reading width. */
+.creative-row-start > :is(div, .page-title):has(.ppt-attachment-preview) {
+  flex: 1;
+  min-width: 0;
+}
+
+.creative-content:has(.ppt-attachment-preview),
+.creative-title-content:has(.ppt-attachment-preview) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.ppt-attachment-preview { position: relative; }
+.document-preview-frame { width: 100%; height: 100%; border: 0; display: block; }
+.ppt-attachment-preview[aria-busy="true"] > iframe { opacity: 0; }
+.media-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.media-loading[hidden] { display: none; }
+.media-loading::after {
+  content: "";
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border-color, #ccc);
+  border-top-color: var(--text-color, #555);
+  border-radius: 50%;
+  animation: media-loading-spin 800ms linear infinite;
+}
+@keyframes media-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .media-loading::after { animation: none; }
+}
+
+/* Registry type icon (e.g. a rule's ⚡) sits before the row title. */
+.creative-type-icon {
+    flex: none;
+    margin-right: 4px;
+    padding-top: 2px;
+}
+
+.creative-row-start :is(h1, h2, h3, h4, h5, h6, .creative-childless):has(> .creative-type-icon) {
+    display: flex;
+    align-items: flex-start;
+}
+
+/* Automation indicators (tree view only; document view renders none). */
+.creative-automation {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1, 4px);
+    margin-left: var(--space-1, 4px);
+    font-size: 0.8em;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.creative-automation-badge,
+.creative-loop-indicator {
+    padding: 0 6px;
+    border: 1px solid var(--color-border, currentcolor);
+    border-radius: var(--radius-round, 999px);
+}
+
+.creative-loop-indicator[data-state="running"],
+.creative-loop-indicator[data-state="pending_verification"] {
+    color: var(--color-active);
+}

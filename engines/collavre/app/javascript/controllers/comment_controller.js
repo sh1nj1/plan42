@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { renderCommentMarkdown, renderMermaidDiagrams } from '../lib/utils/markdown'
 import { addTableDownloadButtons } from '../lib/utils/table_download'
-import CommonPopup from '../lib/common_popup'
+import QuoteSelectionPopup, { quoteActionItems } from '../lib/quote_selection_popup'
 import csrfFetch from '../lib/api/csrf_fetch'
 import { alertDialog, confirmDialog } from '../lib/utils/dialog'
 
@@ -157,25 +157,19 @@ export default class extends Controller {
       })
     }
 
-    // Show approve button: user must be the designated approver or a system admin
+    this.showApprovalControls(isAdmin)
+  }
+
+  showApprovalControls(isAdmin) {
+    // Gate decisions belong exclusively to the designated approver.
     const hasPendingAction = this.element.dataset.hasPendingAction === 'true'
     const approverId = this.element.dataset.approverId
     const isApprover = this.currentUserId && approverId && this.currentUserId === approverId
-    const canApprove = hasPendingAction && (isApprover || isAdmin)
+    const canApprove = hasPendingAction && (isApprover || (isAdmin && this.element.dataset.approvalGate !== 'true'))
 
     if (canApprove) {
-      this.approveButtonTargets.forEach((button) => {
-        button.classList.remove('comment-approve-hidden')
-      })
-      // Deny button (Claude Channel permission prompts only) is gated the same
-      // way as approve.
-      this.denyButtonTargets.forEach((button) => {
-        button.classList.remove('comment-approve-hidden')
-      })
-      // Also show action block approve controls (edit action button, form)
-      this.actionApproveControlsTargets.forEach((el) => {
-        el.classList.remove('comment-approve-hidden')
-      })
+      const controls = [...this.approveButtonTargets, ...this.denyButtonTargets, ...this.actionApproveControlsTargets]
+      controls.forEach((control) => control.classList.remove('comment-approve-hidden'))
     }
   }
 
@@ -228,7 +222,6 @@ export default class extends Controller {
     const url = new URL(`/creatives/${creativeId}/comments/${commentId}/reactions`, window.location.origin)
     const method = reacted ? 'DELETE' : 'POST'
     const headers = {
-      'X-CSRF-Token': document.querySelector('meta[name=csrf-token]')?.content || '',
       'Accept': 'application/json'
     }
     const options = { method, headers }
@@ -241,7 +234,7 @@ export default class extends Controller {
     }
 
     try {
-      const response = await fetch(url.toString(), options)
+      const response = await csrfFetch(url.toString(), options)
       if (!response.ok) {
         throw new Error('Failed to update reaction')
       }
@@ -259,12 +252,8 @@ export default class extends Controller {
       this._streamingTimeout = null
     }
     document.removeEventListener('mouseup', this.handleMouseUp)
-    this.hideReviewPopup()
-    if (this._reviewPopupEl) {
-      this._reviewPopupEl.remove()
-      this._reviewPopupEl = null
-      this._reviewPopup = null
-    }
+    this._quotePopup?.destroy()
+    this._quotePopup = null
   }
 
   handleMouseUp() {
@@ -285,67 +274,37 @@ export default class extends Controller {
       const range = selection.getRangeAt(0)
       if (!contentEl.contains(range.commonAncestorContainer)) return
 
-      // Show review popup below the selection using CommonPopup
+      // Show the review / ask popup below the selection
       const rect = range.getBoundingClientRect()
       this.showReviewPopup(rect, selectedText)
     })
   }
 
   showReviewPopup(anchorRect, selectedText) {
-    // Create or reuse popup element
-    if (!this._reviewPopupEl) {
-      const el = document.createElement('div')
-      el.className = 'common-popup comment-review-popup'
-      el.style.display = 'none'
-      el.style.padding = '0.3em'
-
-      const list = document.createElement('ul')
-      list.style.listStyle = 'none'
-      list.style.margin = '0'
-      list.style.padding = '0'
-      el.appendChild(list)
-
-      const commentsPopup = this.element.closest('#comments-popup')
-      if (commentsPopup) {
-        commentsPopup.appendChild(el)
-      } else {
-        document.body.appendChild(el)
-      }
-      this._reviewPopupEl = el
+    const commentsPopup = this.element.closest('#comments-popup')
+    if (!this._quotePopup) {
+      this._quotePopup = new QuoteSelectionPopup({
+        container: commentsPopup || document.body,
+        onPick: (type) => this.pickQuoteAction(type),
+      })
     }
+    this._pendingQuoteText = selectedText
+    this._quotePopup.show(anchorRect, quoteActionItems(commentsPopup?.dataset))
+  }
 
-    const reviewLabel = this.element.closest('#comments-popup')?.dataset?.reviewButtonText || 'Review'
-
-    this._reviewPopup = new CommonPopup(this._reviewPopupEl, {
-      onSelect: () => {
-        const commentId = this.element.dataset.commentId
-        const formController = this.findFormController()
-        if (formController) {
-          formController.appendReviewQuote(commentId, selectedText)
-        }
-        window.getSelection().removeAllRanges()
-        this.hideReviewPopup()
-      },
-      renderItem: () => reviewLabel,
-    })
-
-    // Position below the selection end
-    const belowRect = {
-      left: anchorRect.left,
-      right: anchorRect.right,
-      top: anchorRect.bottom,
-      bottom: anchorRect.bottom + 4,
-      width: anchorRect.width,
+  pickQuoteAction(type) {
+    const commentId = this.element.dataset.commentId
+    const formController = this.findFormController()
+    // Clear the message selection before focus so WebKit keeps the typing caret.
+    window.getSelection().removeAllRanges()
+    if (formController) {
+      formController.appendReviewQuote(commentId, this._pendingQuoteText, { type })
     }
-
-    this._reviewPopup.setItems([{ label: reviewLabel }])
-    this._reviewPopup.showAt(belowRect)
+    this.hideReviewPopup()
   }
 
   hideReviewPopup() {
-    if (this._reviewPopup) {
-      this._reviewPopup.hide()
-    }
+    this._quotePopup?.hide()
   }
 
   findFormController() {
@@ -364,6 +323,8 @@ export default class extends Controller {
     }
     const commentId = this.element.dataset.commentId
     const formController = this.findFormController()
+    // Clearing ranges after focus removes the textarea's typing caret in WebKit.
+    window.getSelection().removeAllRanges()
     if (formController) {
       formController.appendReviewQuote(commentId, selectedText)
       const textarea = formController.textareaTarget
@@ -373,7 +334,6 @@ export default class extends Controller {
         textarea.selectionStart = textarea.selectionEnd = textarea.value.length
       }
     }
-    window.getSelection().removeAllRanges()
   }
 
   _showReviewHint(button) {
@@ -500,10 +460,9 @@ export default class extends Controller {
 
     button.disabled = true
     try {
-      const response = await fetch(`/creatives/${creativeId}/comments/snapshots/${snapshotId}/restore`, {
+      const response = await csrfFetch(`/creatives/${creativeId}/comments/snapshots/${snapshotId}/restore`, {
         method: 'POST',
         headers: {
-          'X-CSRF-Token': document.querySelector('meta[name=csrf-token]')?.content,
           'Content-Type': 'application/json',
         },
       })

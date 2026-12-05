@@ -1,0 +1,23 @@
+en:
+  collavre:
+    screening:
+      approval_request: |-
+        Prompt-injection screening could not check a message for %{agent} (%{error}).
+        Approve to deliver it to %{agent} without screening, or deny to drop it.
+
+        From: %{sender}
+
+        %{excerpt}
+      flagged_approval_request: |-
+        Prompt-injection screening flagged a message for %{agent}.
+        Approve to deliver it to %{agent}, or deny to drop it.
+
+        From: %{sender}
+
+        %{excerpt}
+      screened_message: "Screened message"
+      also_flagged: "Another screener also flagged this message."
+      blocked_notice: "This message was not delivered to %{agent}: prompt-injection screening flagged it."
+      unscreened_notice: "This message was not delivered to %{agent}: prompt-injection screening could not check it."
+      denied_notice: "This message was not delivered to %{agent}: the agent owner declined delivery."
+      unknown_sender: "an unverified sender"

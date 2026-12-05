@@ -3,19 +3,24 @@ import { initIndicator } from '../../creatives/drag_drop/indicator'
 import {
   addGlobalListeners,
   removeGlobalListeners,
-  handleDragStart,
-  handleDragOver,
-  handleDrop,
-  handleDragLeave,
+  createCreativeTreeDragDrop,
 } from '../../creatives/drag_drop/event_handlers'
 
+import { createCreativeFileDrop } from '../../creatives/drag_drop/file_drop'
+
+let fileRegistry = null
 let connectionCount = 0
+let registry = null
 
 export default class extends Controller {
+  static values = { partialFailureText: String, fileFailureText: String }
+
   connect() {
     if (connectionCount === 0) {
+      fileRegistry = createCreativeFileDrop({ failureMessage: this.fileFailureTextValue })
       initIndicator()
       addGlobalListeners()
+      registry = createCreativeTreeDragDrop({ partialFailureMessage: this.partialFailureTextValue })
     }
     connectionCount += 1
   }
@@ -23,23 +28,12 @@ export default class extends Controller {
   disconnect() {
     connectionCount = Math.max(0, connectionCount - 1)
     if (connectionCount === 0) {
+      fileRegistry?.destroy()
+      fileRegistry = null
+      registry?.destroy()
+      registry = null
       removeGlobalListeners()
     }
   }
 
-  start(event) {
-    handleDragStart(event)
-  }
-
-  over(event) {
-    handleDragOver(event)
-  }
-
-  drop(event) {
-    handleDrop(event)
-  }
-
-  leave(event) {
-    handleDragLeave(event)
-  }
 }

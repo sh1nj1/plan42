@@ -1,10 +1,17 @@
-import { LitElement, html, svg, nothing } from "lit";
+import { LitElement, html, nothing } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
+import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from "../utils/chevron_icons";
 import { parseEmojis } from "../utils/emoji_parser";
 import { highlightCodeBlocks } from "../lib/utils/markdown";
 import { addCreativeTableDownloadButtons } from "../lib/utils/table_download";
 import { sanitizeDescriptionHtml } from "../lib/utils/sanitize_description";
 import csrfFetch from "../lib/api/csrf_fetch";
+import { replaceProgressControl, syncProgressHtmlFromDom } from "../creatives/tree_renderer";
+import {
+  isDocumentView, renderDragHandle, rowDraggableAttr, renderDocumentTitle, visitRowLink, handleDocumentBodyClick
+} from "./creative_tree_row_document_view";
+import { renderTypeIcon } from "./creative_tree_row_type_icon";
+import { renderAutomation } from "./creative_tree_row_automation";
 
 const BULLET_STARTING_LEVEL = 3;
 
@@ -22,12 +29,15 @@ class CreativeTreeRow extends LitElement {
     linkUrl: { attribute: "link-url" },
     descriptionHtml: { state: true, noAccessor: true },
     progressHtml: { state: true },
+    progressValue: { type: Number, attribute: "data-progress-value" },
     editIconHtml: { state: true },
     editOffIconHtml: { state: true },
     originLinkHtml: { state: true },
     isTitle: { type: Boolean, attribute: "is-title", reflect: true },
     archived: { type: Boolean, attribute: "archived", reflect: true },
     githubSource: { type: Boolean, attribute: "github-source", reflect: true },
+    typeIcon: { attribute: "data-type-icon" },
+    typeIconLabel: { attribute: "data-type-icon-label" },
     loadingChildren: { type: Boolean, attribute: "loading-children", reflect: true },
     _loadingDotsState: { state: true },
     editingUsers: { state: true }
@@ -77,8 +87,24 @@ class CreativeTreeRow extends LitElement {
     this._extractTemplates();
   }
 
+  // `progressHtml` is committed through unsafeHTML, so every render that changes
+  // it discards the toggle — including the broadcast that lands after the PATCH
+  // this row already applied. A keyboard user would toggle once and then Space
+  // would scroll the page, so remember focus here and restore it in updated().
+  update(changedProperties) {
+    this._progressHadFocus = this._progressToggle != null &&
+      this._progressToggle.contains(document.activeElement);
+    super.update(changedProperties);
+  }
+
   updated(changedProperties) {
     this._attachHandlers();
+
+    if (this._progressHadFocus) {
+      this._progressHadFocus = false;
+      const checkbox = this.querySelector(".progress-toggle-checkbox");
+      if (checkbox && checkbox !== document.activeElement) checkbox.focus();
+    }
 
     // Re-tokenize the server-rendered description code blocks with hljs so they
     // match the editor's palette and follow light/dark theme. Idempotent: only
@@ -117,7 +143,7 @@ class CreativeTreeRow extends LitElement {
     // Always sanitize when setting new HTML. Uses the shared sanitizer so the
     // server-generated YouTube preview iframe survives (default DOMPurify config
     // strips all iframes, which is what broke the YouTube link preview).
-    const sanitized = sanitizeDescriptionHtml(value);
+    const sanitized = sanitizeDescriptionHtml(value, { lazyImages: true });
     this._descriptionHtml = sanitized;
     this.dataset.descriptionHtml = sanitized;
     this.requestUpdate("descriptionHtml", oldValue);
@@ -215,15 +241,7 @@ class CreativeTreeRow extends LitElement {
   // never have to disambiguate an *absent* attribute (unknown) from a real
   // root, which previously dropped the parent for newly-added siblings.
   render() {
-    if (this.isTitle) {
-      return this._renderTitle();
-    }
-
-    const dragEnabled = !this.selectMode || this.canWrite;
-    const draggableAttr = dragEnabled ? "true" : nothing;
-    const dragActions = dragEnabled
-      ? "dragstart->creatives--drag-drop#start dragover->creatives--drag-drop#over drop->creatives--drag-drop#drop dragleave->creatives--drag-drop#leave"
-      : nothing;
+    if (this.isTitle) return this._renderTitle();
 
     return html`
       <div
@@ -232,18 +250,18 @@ class CreativeTreeRow extends LitElement {
         data-id=${this.creativeId ?? nothing}
         data-parent-id=${this.parentId ?? ""}
         data-level=${this.level ?? nothing}
-        draggable=${draggableAttr}
-        data-action=${dragActions}
+        draggable=${rowDraggableAttr(this)}
       >
         <div class="creative-row level-${this.level}" data-creatives--select-mode-target="row">
           <div class="creative-row-start">
             ${this._renderCheckbox()}
             ${this._renderActionButton()}
+            ${renderDragHandle(this)}
             ${this._renderTreeLines()}
             ${this._renderToggle()}
             ${this._renderContent()}
           </div>
-            ${this._renderEditingAvatars()}
+            ${renderAutomation(this)}${this._renderEditingAvatars()}
             <span class="creative-progress-area">${unsafeHTML(this.progressHtml || "")}</span>
         </div>
       </div>
@@ -251,32 +269,7 @@ class CreativeTreeRow extends LitElement {
   }
 
   _renderTitle() {
-    return html`
-      <div
-        class="creative-tree creative-tree-title"
-        id=${this.domId ?? nothing}
-        data-id=${this.creativeId ?? nothing}
-        data-parent-id=${this.parentId ?? ""}
-      >
-        <div class="creative-row" style="background-color: transparent;" data-creatives--select-mode-target="row">
-          <div class="creative-row-start" style="align-items: center;">
-            ${this._renderActionButton()}
-            <div class="creative-toggle-btn" style="visibility: hidden; margin-top: 0;"></div>
-            <h1 class="page-title" style="margin-left: 0; margin-bottom: 0; display:flex; align-items:center; gap:1em;">
-              <div class="creative-title-content">
-                ${unsafeHTML(this.descriptionHtml || "")}
-              </div>
-              ${this.originLinkHtml ? unsafeHTML(this.originLinkHtml) : nothing}
-            </h1>
-          </div>
-          <div class="creative-row-end">
-             <h1 class="page-title" style="margin: 0; display:flex; align-items:center;">
-               <span class="creative-progress-area">${unsafeHTML(this.progressHtml || "")}</span>
-             </h1>
-          </div>
-        </div>
-      </div>
-    `;
+    return renderDocumentTitle(this);
   }
 
   _renderTreeLines() {
@@ -305,21 +298,16 @@ class CreativeTreeRow extends LitElement {
   }
 
   _renderActionButton() {
-    if (this.canWrite) {
-      return html`
-        <button type="button" class="creative-action-btn edit-inline-btn" data-creative-id=${this.creativeId}>
-          ${unsafeHTML(this.editIconHtml || "")}
-        </button>
-      `;
-    }
+    const label = this.canWrite ? this.closest("[data-edit-label]")?.dataset.editLabel : null;
     return html`
       <button
         type="button"
         class="creative-action-btn edit-inline-btn"
         data-creative-id=${this.creativeId}
-        style="visibility: hidden"
+        aria-label=${label || nothing}
+        style=${this.canWrite ? nothing : "visibility: hidden"}
       >
-        ${unsafeHTML(this.editOffIconHtml || "")}
+        ${unsafeHTML((this.canWrite ? this.editIconHtml : this.editOffIconHtml) || "")}
       </button>
     `;
   }
@@ -353,7 +341,8 @@ class CreativeTreeRow extends LitElement {
     const level = Number(this.level) || 1;
     // Toggle is now rendered outside
     const githubBadge = this._renderGithubBadge();
-    const content = html`
+    const typeIcon = renderTypeIcon(this);
+    const content = html`${typeIcon}
       <div class="creative-content" @click=${this._handleContentClick}>
         ${githubBadge}${unsafeHTML(this.descriptionHtml || "")}
       </div>
@@ -485,44 +474,31 @@ class CreativeTreeRow extends LitElement {
   }
 
   _toggleIcon() {
-    if (this.expanded) {
-      return svg`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M6 9L12 15L18 9"/>
-      </svg>`;
-    }
-    return svg`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 6L15 12L9 18"/>
-    </svg>`;
+    return unsafeHTML(this.expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED);
   }
 
   _handleToggleClick(event) {
-    if (!this.hasChildren) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     event.preventDefault();
     event.stopPropagation();
-    this.dispatchEvent(new CustomEvent("creative-toggle-click", {
-      detail: {
-        creativeId: this.creativeId ?? this.getAttribute("creative-id"),
-        component: this,
-        button: event.currentTarget,
-        treeElement: this.querySelector(".creative-tree")
-      },
-      bubbles: true,
-      composed: true
-    }));
+    if (this.hasChildren) this._dispatchRowClick("creative-toggle-click", event.currentTarget);
   }
 
   _handleEditClick(event) {
     event.preventDefault();
     event.stopPropagation();
-    this.dispatchEvent(new CustomEvent("creative-edit-click", {
+    this.dispatchEditClick(event.currentTarget);
+  }
+
+  dispatchEditClick(button) {
+    this._dispatchRowClick("creative-edit-click", button);
+  }
+
+  _dispatchRowClick(name, button) {
+    this.dispatchEvent(new CustomEvent(name, {
       detail: {
         creativeId: this.creativeId ?? this.getAttribute("creative-id"),
         component: this,
-        button: event.currentTarget,
+        button,
         treeElement: this.querySelector(".creative-tree")
       },
       bubbles: true,
@@ -533,33 +509,49 @@ class CreativeTreeRow extends LitElement {
   _handleCommentsClick(event) {
     event.preventDefault();
     event.stopPropagation();
-    this.dispatchEvent(new CustomEvent("creative-comments-click", {
-      detail: {
-        creativeId: this.creativeId ?? this.getAttribute("creative-id"),
-        component: this,
-        button: event.currentTarget,
-        treeElement: this.querySelector(".creative-tree")
-      },
-      bubbles: true,
-      composed: true
-    }));
+    this._dispatchRowClick("creative-comments-click", event.currentTarget);
   }
 
   async _handleProgressToggle(event) {
-    event.preventDefault();
-    event.stopPropagation();
     const wrap = event.currentTarget;
+    const checkbox = wrap.querySelector(".progress-toggle-checkbox");
+    // Activating the input itself (Space, or a click landing on the box) flips
+    // `checked` before the click reaches this handler, and preventDefault would
+    // flip it back once dispatch finishes. Leave that activation alone and set
+    // the state explicitly below; cancel the default for every other target.
+    const nativeActivation = checkbox != null && event.target === checkbox;
+    if (!nativeActivation) event.preventDefault();
+    event.stopPropagation();
+    // `pointer-events: none` on the saving row stops the mouse but not a
+    // checkbox that already holds focus, so Space can re-enter here while a
+    // PATCH is in flight. The dataset is already inverted at that point, so a
+    // second request would carry the opposite value and the two could settle
+    // out of order. Drop the activation and put the box back on the dataset.
+    if (wrap.classList.contains("progress-toggle-saving")) {
+      if (checkbox) checkbox.checked = wrap.dataset.currentProgress === "1";
+      return;
+    }
     const creativeId = wrap.dataset.creativeId;
     const newProgress = wrap.dataset.newProgress;
-    if (!creativeId || newProgress == null) return;
+    // The dataset is the source of truth: `checked` may already be flipped.
+    const wasComplete = wrap.dataset.currentProgress === "1";
+    if (!creativeId || newProgress == null) {
+      if (checkbox) checkbox.checked = wasComplete;
+      return;
+    }
 
-    // Optimistic UI: toggle checkbox and class immediately
-    const checkbox = wrap.querySelector(".progress-toggle-checkbox");
-    const progressSpan = wrap.querySelector("[class^='creative-progress-']");
-    const wasComplete = checkbox?.checked;
+    // Optimistic UI: toggle the always-visible checkbox immediately.
+    const previousCurrentProgress = wrap.dataset.currentProgress;
+    const previousNewProgress = wrap.dataset.newProgress;
+    const previousTitle = wrap.title;
     if (checkbox) checkbox.checked = !wasComplete;
-    if (progressSpan) {
-      progressSpan.className = newProgress === "1" ? "creative-progress-complete" : "creative-progress-incomplete";
+    const complete = newProgress === "1";
+    wrap.dataset.currentProgress = newProgress;
+    wrap.dataset.newProgress = complete ? "0" : "1";
+    const label = complete ? wrap.dataset.markIncomplete : wrap.dataset.markComplete;
+    if (label) {
+      wrap.title = label;
+      if (checkbox) checkbox.setAttribute("aria-label", label);
     }
     wrap.classList.add("progress-toggle-saving");
 
@@ -575,8 +567,7 @@ class CreativeTreeRow extends LitElement {
       const data = await response.json();
       // Update this row's progressHtml from server response
       if (data.progress_html) {
-        this.progressHtml = data.progress_html;
-        this.dataset.progressHtml = data.progress_html;
+        this._applyProgressHtml(this, data.progress_html);
       }
       // Update progressValue for inline editor
       if (data.progress != null) {
@@ -592,8 +583,7 @@ class CreativeTreeRow extends LitElement {
           const row = document.querySelector(`creative-tree-row[creative-id="${ancestor.id}"]`);
           if (row) {
             if (ancestor.progress_html) {
-              row.progressHtml = ancestor.progress_html;
-              row.dataset.progressHtml = ancestor.progress_html;
+              this._applyProgressHtml(row, ancestor.progress_html);
             }
             if (ancestor.progress != null) {
               row.dataset.progressValue = String(ancestor.progress);
@@ -604,13 +594,22 @@ class CreativeTreeRow extends LitElement {
     } catch (err) {
       // Revert optimistic UI
       if (checkbox) checkbox.checked = wasComplete;
-      if (progressSpan) {
-        progressSpan.className = wasComplete ? "creative-progress-complete" : "creative-progress-incomplete";
-      }
+      wrap.dataset.currentProgress = previousCurrentProgress;
+      wrap.dataset.newProgress = previousNewProgress;
+      wrap.title = previousTitle;
+      if (checkbox) checkbox.setAttribute("aria-label", previousTitle);
       console.error("Progress toggle failed:", err);
     } finally {
       wrap.classList.remove("progress-toggle-saving");
     }
+  }
+
+  _applyProgressHtml(row, serverHtml) {
+    syncProgressHtmlFromDom(row);
+    row.progressHtml = row.progressHtml
+      ? replaceProgressControl(row.progressHtml, serverHtml)
+      : serverHtml;
+    row.dataset.progressHtml = row.progressHtml;
   }
 
   _handleContentClick(event) {
@@ -632,14 +631,9 @@ class CreativeTreeRow extends LitElement {
       return;
     }
 
-    // If not interactive, navigate to the linkUrl
-    if (this.linkUrl && this.linkUrl !== "#") {
-      if (window.Turbo) {
-        window.Turbo.visit(this.linkUrl);
-      } else {
-        window.location.href = this.linkUrl;
-      }
-    }
+    // If not interactive: edit in document view, otherwise navigate to the linkUrl
+    if (isDocumentView(this)) handleDocumentBodyClick(this, event);
+    else visitRowLink(this);
   }
 }
 

@@ -20,6 +20,21 @@
   overflow-y: auto;
 }
 
+#share-creative-modal .share-public-link {
+  margin-top: 1em;
+}
+
+#share-creative-modal .share-public-link-row {
+  display: flex;
+  gap: 0.5em;
+  margin-top: 0.25em;
+}
+
+#share-creative-modal .share-public-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+
 @media (max-width: 768px) {
   #share-creative-modal .popup-box {
     max-width: calc(100vw - 1em) !important;
@@ -105,6 +120,20 @@ body.chat-fullscreen #topic-list-modal {
   display: flex;
   flex-direction: column;
   max-width: 90vw;
+  /* CommonPopup sets max-height inline from the space available beside the
+     anchor. Border-box keeps that number the rendered height (it is measured
+     back via offsetHeight), and hiding overflow stops content from spilling
+     past the cap instead of scrolling inside it. */
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* The scrollable list is what gives when the popup is capped: flex items do not
+   shrink past their content by default, so without this the list keeps its
+   max-height and the bottom of it is simply clipped away. */
+.common-popup-list {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .common-popup input[type="text"] {
@@ -269,12 +298,6 @@ body.chat-fullscreen #topic-list-modal {
   margin-top: 1.25em;
 }
 
-#github-integration-modal .github-modal-list {
-  padding-left: 1.2em;
-  margin-bottom: 0.75em;
-  color: var(--text-primary);
-}
-
 #github-integration-modal .github-modal-list-box {
   border: 1px solid var(--border-color);
   padding: 0.5em;
@@ -384,18 +407,6 @@ a.popup-menu-item:hover {
   .popup-menu {
     min-width: min(220px, calc(100vw - 8px));
     max-width: min(320px, calc(100vw - 8px));
-  }
-
-  #mobile-more-menu button,
-  #mobile-more-menu a {
-    display: block;
-    min-width: 100%;
-    text-align: left;
-  }
-
-  #mobile-more-menu .progress-filter-group {
-    display: block;
-    min-width: 100%;
   }
 }
 

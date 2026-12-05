@@ -19,35 +19,32 @@ module Collavre
       )
       CreativeShare.create!(creative: @parent, user: @ai_bot, permission: :write)
 
-      # Create child without parent, then move it to avoid DropTriggerJob
+      # Create child without parent, then move it under the parent
       @child = Creative.create!(
         description: "Child task",
         user: @human
       )
       Creative.where(id: @child.id).update_all(parent_id: @parent.id)
       @child.reload
+      @child.rebuild!
 
       @topic = @child.topics.create!(name: "Drop Trigger", user: @human)
 
-      @child.update!(data: {
-        "trigger" => {
-          "loop" => {
-            "state" => "pending_verification",
-            "current_iteration" => 1,
-            "max_iterations" => 10,
-            "trigger_topic_id" => @topic.id,
-            "last_task_id" => nil,
-            "cooldown_seconds" => 0,
-            "infra_retry_count" => 0
-          }
-        }
+      seed_loop!(@child, {
+        "state" => "pending_verification",
+        "current_iteration" => 1,
+        "max_iterations" => 10,
+        "generation" => 1, "trigger_topic_id" => @topic.id,
+        "last_task_id" => nil,
+        "cooldown_seconds" => 0,
+        "infra_retry_count" => 0
       })
 
       @task = Task.create!(
         name: "Response to comment_created",
         status: "running",
         trigger_event_name: "comment_created",
-        trigger_event_payload: { "comment" => { "id" => 999 } },
+        trigger_event_payload: { "comment" => { "id" => 999, "keep_loop_generation" => 1 } },
         agent_id: @ai_bot.id,
         creative_id: @child.id,
         topic_id: @topic.id
@@ -57,10 +54,305 @@ module Collavre
       @agent_comment = @child.comments.create!(
         content: "I have completed all tasks. PR created and creative moved. [STATUS: DONE]",
         topic_id: @topic.id,
-        user: @ai_bot,
+        user: @ai_bot, task: @task,
         skip_dispatch: true,
         created_at: @task.created_at + 1.second
       )
+    end
+
+    test "drop decisions prefer child-local native verifier and reject read-only inheritance" do
+      native = users(:two)
+      native.update_columns(llm_vendor: "typesafeai", llm_model: "test")
+      CreativeShare.create!(creative: @child, user: native, permission: :feedback)
+      CreativeShare.create!(creative: @child, user: @ai_bot, permission: :read)
+
+      assert_equal native, TriggerLoopVerifyJob.new.send(:pick_verifier_agent, @parent, @ai_bot.id, @child)
+      assert_equal native, TriggerLoopCheckJob.new.send(:pick_fallback_agent, @parent, @child, @ai_bot.id)
+    end
+
+    test "drop decisions exclude inherited agents downgraded to read on task" do
+      CreativeShare.create!(creative: @child, user: @ai_bot, permission: :read)
+
+      assert_nil TriggerLoopVerifyJob.new.send(:pick_verifier_agent, @parent, @ai_bot.id, @child)
+      assert_nil TriggerLoopCheckJob.new.send(:pick_fallback_agent, @parent, @child, @ai_bot.id)
+    end
+
+    test "keep verification falls back to an authorized child-only task agent" do
+      CreativeShare.where(creative: @parent, user: @ai_bot).destroy_all
+      CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => @ai_bot.id) }
+      job = TriggerLoopVerifyJob.new
+      selected = []
+      job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) { job.perform(@task.id) }
+      assert_equal [ @ai_bot.id ], selected
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "keep verification skips denied candidates and prefers an authorized alternative" do
+      denied = users(:two)
+      allowed = users(:three)
+      [ denied, allowed ].each do |agent|
+        agent.update_columns(llm_vendor: "google", llm_model: "test")
+        CreativeShare.create!(creative: @parent, user: agent, permission: :feedback)
+      end
+      share = CreativeShare.create!(creative: @child, user: denied, permission: :feedback)
+      PermissionCacheJob.perform_now(:propagate_share, creative_share_id: share.id)
+      share.update_columns(permission: :no_access)
+      assert @child.has_permission?(denied, :read)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
+      job = TriggerLoopVerifyJob.new
+      selected = []
+      job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) do
+        job.perform(@task.id)
+      end
+      assert_equal [ allowed.id ], selected
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "keep verification falls back to the task agent when alternatives are denied" do
+      denied = users(:two)
+      denied.update_columns(llm_vendor: "google", llm_model: "test")
+      CreativeShare.create!(creative: @parent, user: denied, permission: :feedback)
+      CreativeShare.create!(creative: @child, user: denied, permission: :no_access)
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
+      job = TriggerLoopVerifyJob.new
+      selected = []
+      job.stub(:verify_completion, ->(agent, *) { selected << agent.id; :awaiting_user }) do
+        job.perform(@task.id)
+      end
+      assert_equal [ @ai_bot.id ], selected
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "evaluator rechecks feedback after selection is downgraded to read" do
+      share = CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
+      job = TriggerLoopVerifyJob.new
+      lookup = job.method(:pick_verifier_agent)
+      selected = false
+      downgrade = lambda do |*args|
+        agent = lookup.call(*args)
+        assert_equal @ai_bot, agent
+        selected = true
+        share.update_columns(permission: :read)
+        agent
+      end
+      AiClient.stub(:new, ->(*) { flunk "Read-only verifier received loop content" }) do
+        job.stub(:pick_verifier_agent, downgrade) do
+          job.perform(@task.id)
+        end
+      end
+      assert selected
+    end
+
+    test "keep evaluator never sends loop content to a denied or revoked verifier" do
+      share = CreativeShare.create!(creative: @child, user: @ai_bot, permission: :feedback)
+      CreativeShare.create!(creative: @child, user: nil, permission: :read)
+      PermissionCacheJob.perform_now(:propagate_share, creative_share_id: share.id)
+      assert @child.has_permission?(@ai_bot, :read)
+      share.update_columns(permission: :no_access)
+      assert @child.has_permission?(@ai_bot, :read), "Cached grant must remain stale for this regression"
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Private keep goal") }
+      job = TriggerLoopVerifyJob.new
+      AiClient.stub(:new, ->(*) { flunk "Denied verifier received loop content" }) do
+        job.perform(@task.id)
+      end
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "keep evaluator filters context by the selected verifier current read permission" do
+      verifier = users(:two)
+      CreativeShare.create!(creative: @child, user: verifier, permission: :feedback)
+      visible = Creative.create!(description: "Visible context instructions", user: @human)
+      hidden = Creative.create!(description: "Private context secret", user: @human)
+      revoked = Creative.create!(description: "Revoked context secret", user: @human)
+      CreativeShare.create!(creative: visible, user: verifier, permission: :read)
+      share = CreativeShare.create!(creative: revoked, user: verifier, permission: :read)
+      CreativeShare.create!(creative: revoked, user: nil, permission: :read)
+      PermissionCacheJob.perform_now(:propagate_share, creative_share_id: share.id)
+      # Emulate revocation before the asynchronous cache invalidation runs.
+      share.update_columns(permission: :no_access)
+      assert revoked.has_permission?(verifier, :read), "The asynchronous cache still grants the revoked share"
+      @parent.update!(data: @parent.data.merge("context_ids" => [ visible.id, hidden.id ]))
+      @child.update!(data: @child.data.merge("context_ids" => [ visible.id, revoked.id ]))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Keep goal") }
+      client = Object.new
+      check_prompt = ->(messages) {
+        prompt = messages.first.fetch(:text)
+        assert_includes prompt, visible.description
+        assert_equal 1, prompt.scan(visible.description).size
+        assert_includes prompt, "Keep goal"
+        refute_includes prompt, hidden.description
+        refute_includes prompt, revoked.description
+      }
+      client.define_singleton_method(:judge) do |prompt, **|
+        check_prompt.call([ { text: prompt } ])
+        { "answers" => { "status" => { "choice" => "VERIFIED" } } }
+      end
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, verifier) do
+        AiClient.stub(:new, client) { job.perform(@task.id) }
+      end
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "failed verification continuation dispatch preserves the retryable verification turn" do
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
+      original = loop_config(@child, topic: @topic).deep_dup
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, @ai_bot) do
+        job.stub(:verify_completion, "INCOMPLETE") do
+          SystemEvents::Dispatcher.stub(:dispatch, ->(*) { raise "dispatch unavailable" }) do
+            assert_no_difference -> { @child.comments.count } do
+              assert_raises(RuntimeError) { job.perform(@task.id) }
+            end
+          end
+          assert_equal original.except("control_version"), loop_config(@child, topic: @topic).except("control_version")
+          SystemEvents::Dispatcher.stub(:dispatch, [ @ai_bot ]) { job.perform(@task.id) }
+        end
+      end
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+      assert_equal 2, loop_config(@child, topic: @topic)["current_iteration"]
+    end
+
+    test "verification uses the task reply instead of a newer same-agent comment" do
+      @child.comments.create!(content: "Unrelated [STATUS: DONE]", topic: @topic, user: @ai_bot, skip_dispatch: true)
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, @ai_bot) do
+        job.stub(:verify_completion, ->(_verifier, _instructions, response, task) {
+          assert_equal @task, task
+          assert_equal @agent_comment.content, response
+          :verified
+        }) { job.perform(@task.id) }
+      end
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "pause after failed verification transition prevents the next turn" do
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999) }
+      job = TriggerLoopVerifyJob.new
+      original = job.method(:continuation_agent)
+      job.stub(:pick_verifier_agent, @ai_bot) do
+        job.stub(:verify_completion, "INCOMPLETE") do
+          job.stub(:continuation_agent, ->(creative, topic) {
+            Creatives::TriggerActionCommand.new(creative: creative, user: @human, action: "pause").call
+            original.call(creative, topic)
+          }) do
+            SystemEvents::Dispatcher.stub(:dispatch, ->(*) { flunk "paused verification dispatched" }) do
+              assert_no_difference -> { @child.comments.count } do
+                job.perform(@task.id)
+              end
+            end
+          end
+        end
+      end
+      assert_equal "paused", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "verification ignores a task outside the current keep turn" do
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "start_comment_id" => 900, "current_comment_id" => 1000) }
+      TriggerLoopVerifyJob.perform_now(@task.id)
+      assert_equal "pending_verification", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "verification results cannot overwrite a user pause" do
+      [ :verified, :awaiting_user, "INCOMPLETE" ].each do |result|
+        update_loop { |config| config["state"] = "pending_verification" }
+        job = TriggerLoopVerifyJob.new
+        job.stub(:pick_verifier_agent, @ai_bot) do
+          job.stub(:verify_completion, ->(*) {
+            Creatives::TriggerActionCommand.new(creative: @child.reload, user: @human, action: "pause").call
+            result
+          }) do
+            assert_no_difference -> { @child.comments.count } do
+              job.perform(@task.id)
+            end
+          end
+        end
+        assert_equal "paused", loop_config(@child, topic: @topic)["state"]
+      end
+    end
+
+    test "failed verification does not reroute an unavailable selected agent" do
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "agent_id" => -1) }
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, @ai_bot) do
+        job.stub(:verify_completion, "INCOMPLETE") { job.perform(@task.id) }
+      end
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
+      assert_nil @child.comments.order(:id).last.user_id
+    end
+
+    test "verification abandons a superseded generation" do
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, @ai_bot) do
+        job.stub(:verify_completion, ->(*) {
+          update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "start_comment_id" => 1000, "state" => "running") }
+          :verified
+        }) { job.perform(@task.id) }
+      end
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "keep without a goal inherits the parent context instructions in both evaluators" do
+      instruction = Creative.create!(description: "Stage acceptance instructions", user: @human)
+      CreativeShare.create!(creative: instruction, user: @ai_bot, permission: :read)
+      @parent.update!(data: @parent.data.merge("context_ids" => [ instruction.id ]))
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "") }
+      assert_equal @child, @child.trigger_loop_context(topic: @topic)
+      verifier = TriggerLoopVerifyJob.new
+      verifier.stub(:verify_completion, ->(_agent, instructions, *_args) {
+        assert_includes instructions, instruction.description
+        :verified
+      }) do
+        verifier.perform(@task.id)
+      end
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+      instructions = TriggerLoopCheckJob.new.send(:collect_loop_instructions, @child, @child.trigger_loop_context(topic: @topic), @ai_bot)
+      assert_includes instructions, instruction.description
+    end
+
+    test "drop verification failure without an agent does not post a comment" do
+      assert_no_difference -> { @child.comments.count } do
+        job = TriggerLoopVerifyJob.new
+        job.instance_variable_set(:@loop_topic_id, @topic.id)
+        job.send(:post_verification_failed, @child, @topic, nil, 2, 10, "Incomplete")
+      end
+    end
+
+    test "keep verifier receives goal and retries without forcing the previous agent" do
+      update_loop { |config| config.merge!("source" => "keep", "generation" => 1, "current_comment_id" => 999, "goal" => "Deliver keep") }
+      job = TriggerLoopVerifyJob.new
+      job.instance_variable_set(:@loop_topic_id, @topic.id) # set by #perform from the task
+      assert_includes job.send(:collect_loop_instructions, @child, @child, @ai_bot), "Deliver keep"
+      job.send(:post_verification_failed, @child, @topic, @ai_bot, 2, 10, "Missing tests")
+      refute_match(/@/, @child.comments.order(:id).last.content)
+    end
+
+    test "evaluator usage inherits causal requesters and uses evaluator ownership" do
+      verifier = users(:two)
+      verifier.update!(llm_vendor: "google", llm_model: "test", created_by_id: users(:three).id)
+      CreativeShare.create!(creative: @parent, user: verifier, permission: :feedback)
+      @task.update!(usage_attribution: { "requester_ids" => [ @human.id ], "owner_id" => @human.id })
+      factory = ->(**options) {
+        LlmUsage::Recorder.new(context: options.fetch(:context), vendor: options[:vendor], model: options[:model]).finish
+        client = Object.new
+        client.define_singleton_method(:judge) { |*, **| { "answers" => { "status" => { "choice" => "VERIFIED" } } } }
+        client
+      }
+      job = TriggerLoopVerifyJob.new
+      job.stub(:pick_verifier_agent, verifier) do
+        AiClient.stub(:new, factory) { job.perform(@task.id) }
+      end
+      usage = LlmUsage.last
+      assert_equal verifier.id, usage.agent_id
+      assert_equal verifier.created_by_id, usage.owner_id
+      assert_equal @human.id, usage.requester_id
+      assert_equal @task.id, usage.task_id
+      assert_equal @child.id, usage.creative_id
+      assert_equal @topic.id, usage.topic_id
+      assert_equal @human.id, @task.reload.usage_attribution["owner_id"]
+      assert_includes LlmUsage.visible_to(@human), usage
+      assert_includes LlmUsage.visible_to(verifier.creator), usage
     end
 
     test "completes loop when verification returns VERIFIED" do
@@ -71,7 +363,49 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "completed", @child.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "native incomplete explanation filters contexts for the chat agent" do
+      verifier = users(:two)
+      verifier.update!(llm_vendor: "typesafe", llm_model: "test")
+      CreativeShare.create!(creative: @parent, user: verifier, permission: :feedback)
+      visible = Creative.create!(description: "Shared acceptance criteria", user: @human)
+      secret = Creative.create!(description: "Verifier-only confidential instructions", user: @human)
+      CreativeShare.create!(creative: visible, user: @ai_bot, permission: :read)
+      CreativeShare.create!(creative: visible, user: verifier, permission: :read)
+      CreativeShare.create!(creative: secret, user: verifier, permission: :read)
+      @parent.update!(data: @parent.data.merge("context_ids" => [ visible.id, secret.id ]))
+      native_prompts = []
+      explanation_prompts = []
+      native = Object.new
+      native.define_singleton_method(:judge) do |prompt, **|
+        native_prompts << prompt
+        { "source" => "judge", "answers" => { "status" => { "choice" => "INCOMPLETE" } } }
+      end
+      chat = Object.new
+      chat.define_singleton_method(:chat) do |messages|
+        explanation_prompts << messages.first.fetch(:text)
+        "Acceptance criteria remain"
+      end
+      factory = ->(**options) { options.fetch(:vendor) == "typesafe" ? native : chat }
+      AiClient.stub(:new, factory) { TriggerLoopVerifyJob.perform_now(@task.id) }
+
+      assert_equal 1, native_prompts.size
+      assert_includes native_prompts.first, secret.description
+      assert_equal 1, explanation_prompts.size
+      assert_includes explanation_prompts.first, visible.description
+      assert_includes explanation_prompts.first, @child.description
+      assert_includes explanation_prompts.first, @agent_comment.content
+      refute_includes explanation_prompts.first, secret.description
+      assert_includes @child.comments.order(:id).last.content, "Acceptance criteria remain"
+    end
+
+    test "native or chat AWAITING_USER verdict pauses the loop" do
+      AiClient.stub(:new, mock_ai_client("AWAITING_USER")) do
+        TriggerLoopVerifyJob.perform_now(@task.id)
+      end
+      assert_equal "awaiting_user", loop_config(@child, topic: @topic)["state"]
     end
 
     test "continues loop when verification returns INCOMPLETE" do
@@ -85,14 +419,14 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
-      assert_equal 2, @child.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+      assert_equal 2, loop_config(@child, topic: @topic)["current_iteration"]
     end
 
-    test "accepts DONE when LLM call fails (graceful degradation)" do
+    test "continues when LLM verification fails" do
       error_client = ->(**opts) {
         obj = Object.new
-        obj.define_singleton_method(:chat) { |messages, &block| raise StandardError, "LLM API error" }
+        obj.define_singleton_method(:judge) { |*, **| raise StandardError, "LLM API error" }
         obj
       }
 
@@ -101,17 +435,24 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "completed", @child.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
     end
 
     test "skips when loop state is not pending_verification" do
-      @child.data["trigger"]["loop"]["state"] = "running"
-      @child.save!
+      update_loop { |config| config["state"] = "running" }
 
       TriggerLoopVerifyJob.perform_now(@task.id)
 
       @child.reload
-      assert_equal "running", @child.data.dig("trigger", "loop", "state")
+      assert_equal "running", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "skips when the task's topic has no loop and the parent stopped triggering" do
+      Creative.where(id: @parent.id).update_all(data: {})
+      LoopState.clear!(@child, topic: @topic)
+
+      assert_nil TriggerLoopVerifyJob.perform_now(@task.id)
+      assert_nil loop_config(@child, topic: @topic)
     end
 
     test "accepts DONE when no verifier agent available" do
@@ -120,7 +461,7 @@ module Collavre
       TriggerLoopVerifyJob.perform_now(@task.id)
 
       @child.reload
-      assert_equal "completed", @child.data.dig("trigger", "loop", "state")
+      assert_equal "completed", loop_config(@child, topic: @topic)["state"]
     end
 
     test "prefers a different AI agent for verification" do
@@ -158,9 +499,7 @@ module Collavre
     end
 
     test "transitions to max_reached when verification fails at last iteration" do
-      @child.data["trigger"]["loop"]["current_iteration"] = 9
-      @child.data["trigger"]["loop"]["max_iterations"] = 10
-      @child.save!
+      update_loop { |config| config.merge!("current_iteration" => 9, "max_iterations" => 10) }
 
       mock_client = mock_ai_client("INCOMPLETE: PR not created")
 
@@ -169,16 +508,70 @@ module Collavre
       end
 
       @child.reload
-      assert_equal "max_reached", @child.data.dig("trigger", "loop", "state")
+      assert_equal "max_reached", loop_config(@child, topic: @topic)["state"]
+    end
+
+    test "verification adapter follows JSON contract for completed and awaiting work" do
+      job = TriggerLoopVerifyJob.new
+      %w[VERIFIED AWAITING_USER INCOMPLETE].each do |verdict|
+        client = AiClient.new(vendor: "external-adapter", model: "test",
+          system_prompt: TriggerLoopVerifyJob::VERIFY_SYSTEM_PROMPT)
+        adapter = lambda do |messages, &block|
+          prompt = JSON.parse(messages.first[:text])
+          refute_match(/Respond with exactly one of|INCOMPLETE: \[list/i, prompt.fetch("input"))
+          assert_includes prompt.fetch("instruction"), "Return only JSON"
+          block.call({ answers: { status: { choice: verdict } }, reason: "PR not created" }.to_json)
+          nil
+        end
+        client.stub(:chat, adapter) do
+          job.stub(:decision_client, client) do
+            expected = { "VERIFIED" => :verified, "AWAITING_USER" => :awaiting_user,
+                         "INCOMPLETE" => "PR not created" }.fetch(verdict)
+            assert_equal expected, job.send(:verify_completion, @ai_bot, "Create a PR", "Task evaluated", @task)
+          end
+        end
+      end
+    end
+
+    test "verification schema rejection preserves JSON contract" do
+      job = TriggerLoopVerifyJob.new
+      client = AiClient.new(vendor: "google", model: "test",
+        system_prompt: TriggerLoopVerifyJob::VERIFY_SYSTEM_PROMPT)
+      rejected = Object.new
+      rejected.define_singleton_method(:with_schema) { |*| }
+      rejected.define_singleton_method(:ask) { |*| raise RubyLLM::BadRequestError, "response_format unsupported" }
+      fallback = Object.new
+      fallback.define_singleton_method(:ask) do |prompt|
+        input = JSON.parse(prompt)
+        raise "Conflicting format" if input.fetch("input").match?(/Respond with exactly one of|INCOMPLETE: \[list/i)
+        raise "Missing JSON contract" unless input.fetch("instruction").include?("Return only JSON")
+
+        Struct.new(:content, :tokens).new({ answers: { status: { choice: "VERIFIED" } } }.to_json, nil)
+      end
+      [ rejected, fallback ].each do |chat|
+        chat.define_singleton_method(:messages) { [] }
+        chat.define_singleton_method(:tools) { [] }
+        chat.define_singleton_method(:after_message) { |*| }
+      end
+      chats = [ rejected, fallback ]
+      client.stub(:build_conversation, -> { chats.shift }) do
+        job.stub(:decision_client, client) do
+          assert_equal :verified, job.send(:verify_completion, @ai_bot, "Create a PR", "PR created", @task)
+        end
+      end
+      assert_empty chats
     end
 
     private
 
+    def update_loop(&block)
+      LoopState.update!(@child, topic: @topic) { |config| block.call(config) }
+    end
+
     def mock_ai_client(response_text)
       obj = Object.new
-      obj.define_singleton_method(:chat) do |messages, &block|
-        block&.call(response_text)
-        response_text
+      obj.define_singleton_method(:judge) do |*, **|
+        { "answers" => { "status" => { "choice" => response_text.split(":").first } }, "reason" => response_text }
       end
       obj
     end

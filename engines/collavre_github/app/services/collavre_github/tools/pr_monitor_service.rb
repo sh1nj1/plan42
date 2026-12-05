@@ -8,14 +8,17 @@ module CollavreGithub
     class PrMonitorService
       extend T::Sig
       extend ToolMeta
-
-      PR_URL_RE = %r{\Ahttps?://github\.com/([^/]+/[^/]+)/pull/(\d+)\z}.freeze
+      include Concerns::PrRemoteState
 
       tool_name "pr_monitor"
       tool_description <<~DESC.strip
-        Attach a GitHub PR monitor to a Collavre topic. After attachment,
-        PR comments, review comments, and review submissions are injected
-        into the topic as chat messages. Idempotent.
+        Attach a GitHub PR monitor to a Collavre topic. Only open PRs can be
+        attached: a PR that GitHub reports as merged or closed is rejected
+        without creating a channel. After attachment,
+        PR comments, reviews, merge conflicts, and failed CI checks are posted
+        as topic messages. Every five minutes, verified repository links are
+        checked for missed comments and reviews, merge conflicts, and failed
+        CI checks. Returns a typed channel reference. Idempotent.
       DESC
 
       tool_param :topic_id, description: "The Collavre topic id to attach the PR channel to."
@@ -23,16 +26,13 @@ module CollavreGithub
 
       sig { params(topic_id: Integer, pr_url: String).returns(T::Hash[Symbol, T.untyped]) }
       def call(topic_id:, pr_url:)
-        m = pr_url.match(PR_URL_RE)
-        raise ArgumentError, "Invalid PR URL: #{pr_url}" unless m
-        # GitHub owner/repo identifiers are case-insensitive but webhook payloads
-        # always carry the canonical case. Normalize on store so user input
-        # like "Owner/Repo" still matches incoming events.
-        repo = m[1].downcase
-        pr_number = m[2].to_i
+        repo, pr_number = parse_pr_url(pr_url)
 
         topic = Collavre::Topic.find(topic_id)
-        Collavre::Tools::TopicAuthorizer.authorize_write!(topic)
+        Collavre::Tools::TopicAuthorizer.authorize_feedback!(topic)
+        rejection = not_open_rejection(topic, repo, pr_number)
+        return rejection if rejection
+
         channel, attach_status = find_or_attach_channel(topic, repo, pr_number)
         # Re-seed announcement on fresh attach AND on detached->active so the
         # chip label/link cache is repopulated after the channel was previously
@@ -41,13 +41,39 @@ module CollavreGithub
           channel.inject_into_topic!(channel.attached_message)
         end
 
-        result = { ok: true, channel_id: channel.id, repo: repo, pr_number: pr_number }
+        result = {
+          ok: true,
+          channel_ref: "ch_#{channel.id}",
+          topic: { id: topic.id, name: topic.name },
+          creative: { id: topic.creative.id, title: topic.creative.creative_snippet },
+          repo: repo,
+          pr_number: pr_number
+        }
         warning = ensure_webhook_events(topic, repo)
         result[:webhook_warning] = warning if warning
         result
       end
 
       private
+
+      # Monitoring a merged or closed PR is noise: no further reviews or CI
+      # runs arrive, and the chip would claim the PR is open. Post-response
+      # hooks fire on any PR URL an agent mentions, so this gate is what keeps
+      # "PR #123 was merged" replies from re-attaching finished PRs. When no
+      # verified account can read the PR, the state is unknown and attachment
+      # proceeds as before.
+      def not_open_rejection(topic, repo, pr_number)
+        state = remote_pr_state(topic, repo, pr_number)
+        return nil if state.nil? || state == "open"
+
+        {
+          ok: false,
+          error: "#{repo}##{pr_number} is #{state.tr('_', ' ')}; only open PRs can be monitored.",
+          repo: repo,
+          pr_number: pr_number,
+          pr_state: state
+        }
+      end
 
       # Wraps Collavre::ChannelAttacher with PR-specific create attrs and a
       # PR-specific reactivation reset (pr_state back to "open"). The shared
@@ -70,13 +96,6 @@ module CollavreGithub
         )
       end
 
-      sig { params(topic: Collavre::Topic, repo: String, pr_number: Integer).returns(T.nilable(CollavreGithub::GithubPrChannel)) }
-      def lookup_channel(topic, repo, pr_number)
-        CollavreGithub::GithubPrChannel.where(topic_id: topic.id).find do |c|
-          c.repo_full_name.to_s.downcase == repo.downcase && c.pr_number == pr_number
-        end
-      end
-
       # Make sure the repo's webhook subscribes to the PR-channel events
       # (issue_comment / pull_request_review / pull_request_review_comment).
       # Without these, GitHub never delivers comment payloads and the channel
@@ -84,62 +103,87 @@ module CollavreGithub
       # Returns a warning string when provisioning cannot run or fails; nil on
       # success so the MCP response stays clean.
       def ensure_webhook_events(topic, repo)
-        scoped_link = scoped_repository_link_for(topic, repo)
-        return "no RepositoryLink found for #{repo} in topic creative scope; webhook events not auto-provisioned" unless scoped_link
+        scoped_repository_ids(topic, repo).each do |repository_id|
+          outcome = CollavreGithub::RepositoryProvisioningLock.with_lock(repository_id) do
+            scoped_links = verified_scoped_repository_links_for(
+              topic,
+              repo,
+              repository_id: repository_id
+            )
+            next :unverified if scoped_links.empty?
 
-        # Provision through the *global* primary link (lowest id across all
-        # creatives), not the scoped link. WebhookProvisioner only patches hook
-        # events when the link IS the primary; non-primary links short-circuit
-        # to secret alignment and skip the GitHub edit_hook call. So if we
-        # provisioned the scoped link and it was not the global primary, the
-        # existing hook would keep its old event list. The scoped link is only
-        # used as an authorization gate above.
-        provisioning_link = global_primary_repository_link_for(repo) || scoped_link
+            all_failed = scoped_links.all? do |scoped_link|
+              results = CollavreGithub::WebhookProvisioner.ensure_for_links(
+                account: scoped_link.github_account,
+                links: [ scoped_link ],
+                webhook_url: github_webhook_url,
+                force_hook_refresh: true
+              )
+              results.first&.last == :failed
+            end
+            if all_failed
+              "webhook provisioning failed: GitHub API rejected the hook request (see logs)"
+            end
+          end
+          next if outcome == :unverified
 
-        account = provisioning_link.github_account
-        return "RepositoryLink for #{repo} has no GitHub account; webhook events not auto-provisioned" unless account
+          # A nil outcome means a verified hook was refreshed successfully.
+          # :shared is also success: the registered hook was patched before
+          # WebhookProvisioner returned that status.
+          return outcome
+        end
 
-        results = CollavreGithub::WebhookProvisioner.ensure_for_links(
-          account: account,
-          links: [ provisioning_link ],
-          webhook_url: github_webhook_url
-        )
-        status = results.first&.last
-        # :failed means Client returned nil (Octokit/Faraday error rescued in
-        # CollavreGithub::Client). Surface that to the MCP caller so they know
-        # webhook events were not actually patched.
-        return "webhook provisioning failed: GitHub API rejected the hook request (see logs)" if status == :failed
-        nil
+        "no verified RepositoryLink found for #{repo} in topic creative scope; " \
+          "webhook events not auto-provisioned"
       rescue => e
         Rails.logger.warn("[pr_monitor] webhook provisioning failed for #{repo}: #{e.class}: #{e.message}")
         "webhook provisioning failed: #{e.message}"
       end
 
-      # Authorization gate: a RepositoryLink for `repo` must live in this
-      # topic's creative subtree (the topic creative itself or one of its
-      # ancestors). Without one, the dispatch path in WebhooksController would
-      # silently drop events for this topic anyway.
-      def scoped_repository_link_for(topic, repo)
-        creative = topic.creative
-        return nil unless creative
+      def scoped_repository_ids(topic, repo)
+        candidate_ids = scoped_creative_ids(topic)
+        return [] if candidate_ids.empty?
 
-        candidate_ids = [ creative.id ] + creative.ancestors.pluck(:id)
         CollavreGithub::RepositoryLink
           .where("LOWER(repository_full_name) = ?", repo.downcase)
           .where(creative_id: candidate_ids)
-          .order(:id)
-          .first
+          .where.not(repository_id: nil)
+          .distinct
+          .pluck(:repository_id)
       end
 
-      # Mirrors WebhookProvisioner#primary_link_for: the lowest-id link for the
-      # repo across ALL creatives. This is the link whose secret + events the
-      # hook is aligned to, so we must provision through it to trigger an
-      # actual edit_hook call.
-      def global_primary_repository_link_for(repo)
-        CollavreGithub::RepositoryLink
+      # Authorization and identity gate: a RepositoryLink for `repo` must live
+      # in this topic's creative subtree, carry a stable repository id, and
+      # resolve to that same id through its GitHub account. A stored name alone
+      # is not safe provisioning evidence because GitHub can reuse a renamed
+      # repository's old name.
+      def verified_scoped_repository_links_for(topic, repo, repository_id:)
+        candidate_ids = scoped_creative_ids(topic)
+        return [] if candidate_ids.empty?
+
+        candidates = CollavreGithub::RepositoryLink
           .where("LOWER(repository_full_name) = ?", repo.downcase)
+          .where(creative_id: candidate_ids)
+          .where(repository_id: repository_id)
           .order(:id)
-          .first
+          .to_a
+        identities = {}
+
+        candidates.uniq(&:github_account_id).select do |link|
+          account = link.github_account
+          next false if link.repository_id.blank? || account.nil?
+
+          identity = identities.fetch(account.id) do
+            identities[account.id] = CollavreGithub::Client.new(account).repository_identity(repo)
+          rescue Octokit::Error, Faraday::Error => e
+            Rails.logger.warn(
+              "[pr_monitor] repository identity lookup failed for #{repo} through " \
+              "account #{account.id}: #{e.class}: #{e.message}"
+            )
+            identities[account.id] = nil
+          end
+          identity&.id.to_s == link.repository_id.to_s
+        end
       end
 
       def github_webhook_url

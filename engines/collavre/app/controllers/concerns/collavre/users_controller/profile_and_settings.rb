@@ -5,6 +5,7 @@ module Collavre
     def show
       @user = Collavre::User.find(params[:id])
       @active_tab = params[:tab].presence || "profile"
+      return redirect_to(edit_ai_user_path(@user)) if @user.ai_user?
       @active_tab = "contacts" if @active_tab == "org_chart"
       @contacts_view = params[:contacts_view].presence || "list"
       if Current.user
@@ -30,6 +31,7 @@ module Collavre
     def update
       @user = Collavre::User.find(params[:id])
       return head :forbidden unless @user == Current.user || Current.user.system_admin?
+      return head :forbidden unless adoptable_avatar?
       if @user.update(profile_params)
         redirect_to user_path(@user), notice: I18n.t("collavre.users.profile_updated")
       else
@@ -51,14 +53,6 @@ module Collavre
     end
 
     def passkeys
-      @user = Collavre::User.find(params[:id])
-
-      unless @user == Current.user || Current.user.system_admin?
-        redirect_to user_path(Current.user), alert: I18n.t("collavre.users.destroy.not_authorized")
-      end
-    end
-
-    def typo_correction
       @user = Collavre::User.find(params[:id])
 
       unless @user == Current.user || Current.user.system_admin?
@@ -98,16 +92,22 @@ module Collavre
         :calendar_id,
         :timezone,
         :locale,
-        :typo_correction_enabled,
-        :typo_correction_threshold,
-        :typo_correction_on_soft_keyboard,
-        :typo_correction_on_voice,
-        :typo_correction_on_physical_keyboard,
-        :typo_correction_in_chat,
-        :typo_correction_in_editor
+        :justify_creative_descriptions,
+        :creative_workspace_enabled,
+        *Collavre::ProfilePreferences.attributes
       ).tap do |p|
         p[:locale] = normalize_supported_locale(p[:locale]) if p.key?(:locale)
       end
+    end
+
+    # An avatar is public, so a signed id may only name a blob the user can
+    # already read (their own upload); an uploaded file is always fresh.
+    def adoptable_avatar?
+      signed_id = params.dig(:user, :avatar)
+      return true unless signed_id.is_a?(String) && signed_id.present?
+
+      blob = ActiveStorage::Blob.find_signed(signed_id)
+      blob.nil? || BlobAccess.adoptable(Array(blob)).any?
     end
 
     def notification_settings_params

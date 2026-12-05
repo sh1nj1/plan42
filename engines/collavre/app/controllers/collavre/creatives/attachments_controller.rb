@@ -26,6 +26,15 @@ module Collavre
         file = params[:file]
         return render(json: { error: "No file provided" }, status: :unprocessable_entity) unless file.respond_to?(:read)
 
+        result = Collavre::Creatives::AiWritePolicy.capture(
+          creatives: [ creative, creative.effective_origin ], anchor: creative, external_request: true
+        ) { attach_file(creative, file) }
+        render json: result, status: result[:success] == false ? :unprocessable_entity : :ok
+      end
+
+      private
+
+      def attach_file(creative, file)
         io = file.to_io
         content_type = resolved_content_type(file, io)
         io.rewind
@@ -37,16 +46,15 @@ module Collavre
 
         creative.embed_attachment_blob!(blob)
 
-        render json: {
+        {
+          success: true,
           signed_id: blob.signed_id,
           filename: blob.filename.to_s,
           content_type: blob.content_type,
           byte_size: blob.byte_size,
-          url: public_asset_url(blob)
+          url: attachment_access_url(blob)
         }
       end
-
-      private
 
       # The bundled `collavre` CLI sends application/octet-stream for every part,
       # so treat octet-stream (and blank) as "unknown" and sniff via Marcel —
@@ -70,6 +78,10 @@ module Collavre
 
         if user
           Current.user = user
+          # Same delegated-agent context /mcp sets, so a document-mode quote
+          # task binds (or blocks) this upload like any other agent write.
+          Current.mcp_agent_workspace = Collavre::AgentWorkspace.for_callback_access_token(token)
+          Current.mcp_task_id = request.headers[Collavre::Creatives::CreativeQuoteTurn::TASK_HEADER].presence
         else
           render json: { error: "Unauthorized" }, status: :unauthorized
         end

@@ -1,12 +1,22 @@
+import * as previousMessageNavigation from './previous_message_navigation'
+import { installSelectionActions } from './resend_action'
+import { approvalRequestOptions } from './approval_request_options'
+import { replaceCommentsPreservingLogins } from "./inline_login_preservation"
+import { createDragDropRegistry } from '../../lib/dnd/registry'
+import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
 import { Controller } from '@hotwired/stimulus'
 import { copyTextToClipboard } from '../../utils/clipboard'
-import { attachBundleDragImage } from '../../utils/drag_bundle_image'
+import { attachBundleDragImage } from '../../lib/dnd/bundle_image'
 import { renderMarkdownInContainer } from '../../lib/utils/markdown'
 import creativesApi from '../../lib/api/creatives'
 import { renderCreativeTree, dispatchCreativeTreeUpdated } from '../../creatives/tree_renderer'
 import { updateCsrfTokenFromResponse } from '../../lib/api/csrf_fetch'
+import { throwCommentListError, syncCommentListProgress } from './comment_list_response'
 import { alertDialog, confirmDialog } from '../../lib/utils/dialog'
+import { hideCommentsOptimistically } from './optimistic_removal'
+import CommentReadTracker from './comment_read_tracker'
 import PrevMessageNavigator from './prev_message_navigator'
+import { beginCommentsReload, resetPaginationState } from './pagination_state'
 // CommonPopup is now used via TopicSearchController (Stimulus)
 
 // Gestures that mean the user moved the list themselves, invalidating the
@@ -19,13 +29,14 @@ export default class extends Controller {
 
   connect() {
     this.selection = new Set()
-    this.loadingOlder = false
-    this.loadingNewer = false
-    this.allOlderLoaded = false // Reached the beginning of time
-    this.allNewerLoaded = true  // Reached current time (initially true until we scroll up)
+    resetPaginationState(this)
     this.movingComments = false
     this.manualSearchQuery = null
     this.initialLoadComplete = false
+    this.highlightCreativeId = null
+    this._loadCommentsVersion = 0
+    this.markReadTimeout = null
+    this.commentReadTracker = new CommentReadTracker(this)
     this.prevMsgNavigator = new PrevMessageNavigator()
 
     this.handleScroll = this.handleScroll.bind(this)
@@ -54,7 +65,7 @@ export default class extends Controller {
     // If we have a creativeId from data attribute or parent (unlikely directly on list, 
     // usually set via onPopupOpened), try loading.
     // If not, onPopupOpened will trigger it.
-    if (this.element.dataset.creativeId) {
+    if (this.element.dataset.creativeId && this.element.dataset.docked !== 'true') {
       this.creativeId = this.element.dataset.creativeId
       this.loadInitialComments()
     }
@@ -63,28 +74,42 @@ export default class extends Controller {
     this.element.addEventListener('comments--topics:change', this.handleTopicChange)
 
     // Drag and drop handlers for moving comments to topics
-    this.handleDragStart = this.handleDragStart.bind(this)
-    this.handleDragEnd = this.handleDragEnd.bind(this)
     this.handleMoveToTopic = this.handleMoveToTopic.bind(this)
-    this.listTarget.addEventListener('dragstart', this.handleDragStart)
-    this.listTarget.addEventListener('dragend', this.handleDragEnd)
+    this.dnd = createDragDropRegistry({ root: this.listTarget, getKind: getDragKind, readData: readDragData })
+    this.dnd.registerDragSource({ selector: '.comment-item[draggable="true"]',
+      onDragStart: ({ event }) => this.handleDragStart(event),
+      onDragEnd: () => this.listTarget.classList.remove('dragging-comments') })
     this.element.addEventListener('comments--topics:move-to-topic', this.handleMoveToTopic)
 
   }
 
   handleTopicChange(event) {
+    const nextTopicId = event.detail.topicId
+    if (
+      this.currentTopicId !== undefined &&
+      String(this.currentTopicId || '') === String(nextTopicId || '')
+    ) return
+
     // During notifyChildControllers, topic loading fires change events before
     // onPopupOpened sets up highlightAfterLoad. Suppress these to avoid a
     // race where a non-highlight load overwrites the deep-link highlight load.
     if (this.suppressTopicChangeLoad) {
-      this.currentTopicId = event.detail.topicId
+      this.flushPendingRead()
+      this.currentTopicId = nextTopicId
       return
     }
-    this.currentTopicId = event.detail.topicId
+    this.flushPendingRead()
+    this.currentTopicId = nextTopicId
+    // A user-selected topic supersedes any outstanding deep-link window.
+    // The old request is discarded by the topic/version guards below, while
+    // this replacement load starts from the selected topic's latest messages.
+    this.highlightAfterLoad = null
+    this.highlightCreativeId = null
     this.resetToLatest()
   }
 
   disconnect() {
+    this.flushPendingRead({ keepalive: true })
     this.listTarget.removeEventListener('scroll', this.handleScroll)
     PREV_MSG_USER_INPUT_EVENTS.forEach((name) => {
       this.listTarget.removeEventListener(name, this.handlePrevMsgUserInput)
@@ -92,8 +117,7 @@ export default class extends Controller {
     this.listTarget.removeEventListener('change', this.handleChange)
     this.listTarget.removeEventListener('click', this.handleClick)
     this.listTarget.removeEventListener('submit', this.handleSubmit)
-    this.listTarget.removeEventListener('dragstart', this.handleDragStart)
-    this.listTarget.removeEventListener('dragend', this.handleDragEnd)
+    this.dnd?.destroy()
     document.removeEventListener('turbo:before-stream-render', this.handleStreamRender)
     if (this.listObserver) {
       this.listObserver.disconnect()
@@ -101,10 +125,6 @@ export default class extends Controller {
     }
     this.element.removeEventListener('comments--topics:change', this.handleTopicChange)
     this.element.removeEventListener('comments--topics:move-to-topic', this.handleMoveToTopic)
-  }
-
-  isColumnReverse() {
-    return false // Force false now
   }
 
   get popupController() {
@@ -120,9 +140,17 @@ export default class extends Controller {
   }
 
   onPopupOpened({ creativeId, highlightId, topicId } = {}) {
+    this.flushPendingRead()
+    const normalizedCreativeId = String(creativeId || '')
+    const pendingHighlight = String(this.highlightCreativeId || '') === normalizedCreativeId
+      ? this.highlightAfterLoad
+      : null
     this.creativeId = creativeId
+    this.getCommentReadTracker().resetRenderedSnapshot()
+    this.initialLoadComplete = false
     // highlightId from popup args takes precedence, else fallback to URL param if first load
-    this.highlightAfterLoad = highlightId || this.deepLinkCommentId
+    this.highlightAfterLoad = highlightId || pendingHighlight || this.deepLinkCommentId
+    this.highlightCreativeId = this.highlightAfterLoad ? normalizedCreativeId : null
 
     if (topicId !== undefined) {
       this.currentTopicId = topicId
@@ -132,12 +160,18 @@ export default class extends Controller {
     this.deepLinkCommentId = null
 
     this.resetState()
-    this.listTarget.innerHTML = this.element.dataset.loadingText || '<div class="loading-spinner">Loading...</div>'
-    this.presenceController?.clearManualTypingMessage()
+    this.listTarget.innerHTML = this.element.dataset.loadingHtml || '<div class="comments-loading" role="status" data-controller="comments--loading"><span class="creative-loading-indicator" aria-hidden="true"><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span></span></div>'
     this.loadInitialComments()
   }
 
   onPopupClosed() {
+    this.flushPendingRead()
+    this._loadCommentsVersion += 1
+    this.creativeId = null
+    this.getCommentReadTracker().resetRenderedSnapshot()
+    this.highlightAfterLoad = null
+    this.highlightCreativeId = null
+    this.suppressTopicChangeLoad = false
     this.resetState()
     this.listTarget.innerHTML = ''
     this.initialLoadComplete = false
@@ -146,17 +180,14 @@ export default class extends Controller {
   resetState() {
     this.selection.clear()
     this.notifySelectionChange()
-    this.loadingOlder = false
-    this.loadingNewer = false
-    this.allOlderLoaded = false
-    this.allNewerLoaded = true
+    resetPaginationState(this)
     this.movingComments = false
     this.manualSearchQuery = null
   }
 
   resetToLatest() {
     this.resetState()
-    this.listTarget.innerHTML = this.element.dataset.loadingText || '<div class="loading-spinner">Loading...</div>'
+    this.listTarget.innerHTML = this.element.dataset.loadingHtml || '<div class="comments-loading" role="status" data-controller="comments--loading"><span class="creative-loading-indicator" aria-hidden="true"><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span></span></div>'
     // Optimistically set if we know it
     this.listTarget.dataset.currentTopicId = this.currentTopicId || ""
     this.loadInitialComments()
@@ -166,34 +197,40 @@ export default class extends Controller {
     if (!this.creativeId) return
     if (this.selection.size > 0) return
 
-    // The list is about to be replaced wholesale; any anchor we hold is stale.
-    this.prevMsgNavigator.reset()
-
-    const params = {}
-    if (this.highlightAfterLoad) {
-      params.around_comment_id = this.highlightAfterLoad
-    }
+    const requestVersion = beginCommentsReload(this)
+    const requestedHighlightId = this.highlightAfterLoad
+    const params = requestedHighlightId ? { around_comment_id: requestedHighlightId } : {}
 
     const requestTopicId = this.currentTopicId || ""
     const requestCreativeId = this.creativeId
 
-    this.fetchComments(params).then((html) => {
+    // Resolves true when this load rendered, false when it rendered an error,
+    // and undefined when it was superseded. Callers may ignore it.
+    return this.fetchComments(params, { loadVersion: requestVersion }).then((html) => {
       // Discard stale responses if creative or topic changed while fetching.
       // This prevents a race condition where switching creatives causes
       // the old creative's comments to overwrite the new creative's list.
+      if (requestVersion !== this._loadCommentsVersion) return
       if (this.creativeId !== requestCreativeId) return
-      if (String(this.currentTopicId || "") !== String(requestTopicId)) return
+      // A server-resolved deep link moves currentTopicId off the topic this
+      // request asked for. That is this request's own answer, not a stale one,
+      // so the topic guard has to let it through — otherwise the list sits on
+      // "Loading..." forever for every comment link pointing outside the
+      // restored topic.
+      if (!this.isServerResolvedTopic(requestVersion) &&
+          String(this.currentTopicId || "") !== String(requestTopicId)) return
 
-      this.listTarget.innerHTML = html
-      this.listTarget.dataset.currentTopicId = this.currentTopicId || ""
+      replaceCommentsPreservingLogins(this.listTarget, html, this.currentTopicId)
+      resetPaginationState(this)
       renderMarkdownInContainer(this.listTarget)
       this.popupController?.updatePosition()
 
-      if (this.highlightAfterLoad) {
+      if (requestedHighlightId) {
         // We are deep linking
         this.allNewerLoaded = false // We are likely in middle
-        this.highlightComment(this.highlightAfterLoad)
+	this.highlightComment(requestedHighlightId)
         this.highlightAfterLoad = null
+        this.highlightCreativeId = null
       } else {
         // Standard load -> Scroll to bottom (latest)
         this.scrollToBottom()
@@ -205,42 +242,29 @@ export default class extends Controller {
         this.formController.focusTextarea()
       }
       this.element.dispatchEvent(new CustomEvent('comments--list:loaded', { bubbles: true }))
+      this.reportRenderedAllTopics()
       this.markCommentsRead()
-
+      return true
     }).catch((error) => {
+      if (requestVersion !== this._loadCommentsVersion) return
+      if (this.creativeId !== requestCreativeId) return
+      if (!this.isServerResolvedTopic(requestVersion) &&
+          String(this.currentTopicId || "") !== String(requestTopicId)) return
       this.listTarget.innerHTML = `<div class="comments-list-error">${error.message}</div>`
+      return false
     })
   }
 
+  // fetchComments stamps the version of the request whose own response carried
+  // an X-Topic-Id that moved the selection. Only that request may ignore the
+  // stale-topic guard; every other load compares unequal and stays guarded.
+  isServerResolvedTopic(requestVersion) {
+    return this._serverTopicRequestVersion !== undefined &&
+      this._serverTopicRequestVersion === requestVersion
+  }
+
   loadOlderComments() {
-    if (this.loadingOlder || this.allOlderLoaded || !this.creativeId) return
-    const minId = this.getMinId()
-    if (!minId) return
-
-    this.loadingOlder = true
-
-    // Standard Column: Older messages are at Top.
-    // We Prepend them.
-    const currentScrollHeight = this.listTarget.scrollHeight
-
-    this.fetchComments({ before_id: minId })
-      .then((html) => {
-        if (html.trim() === '') {
-          this.allOlderLoaded = true
-          return
-        }
-        // Prepend to start (Visual Top)
-        this.listTarget.insertAdjacentHTML('afterbegin', html)
-        renderMarkdownInContainer(this.listTarget)
-
-        // Restore scroll position
-        const newScrollHeight = this.listTarget.scrollHeight
-        this.listTarget.scrollTop = this.listTarget.scrollTop + (newScrollHeight - currentScrollHeight)
-
-      })
-      .finally(() => {
-        this.loadingOlder = false
-      })
+    return previousMessageNavigation.loadOlderComments.call(this)
   }
 
   loadNewerComments() {
@@ -251,10 +275,12 @@ export default class extends Controller {
       return
     }
 
+    const requestContext = this.paginationRequestContext()
     this.loadingNewer = true
 
-    this.fetchComments({ after_id: maxId })
+    this.fetchComments({ after_id: maxId }, { pagination: true })
       .then((html) => {
+        if (!this.isCurrentPaginationContext(requestContext)) return
         if (html.trim() === '') {
 
           this.allNewerLoaded = true
@@ -263,13 +289,34 @@ export default class extends Controller {
         // Append to end (Visual Bottom)
         this.listTarget.insertAdjacentHTML('beforeend', html)
         renderMarkdownInContainer(this.listTarget)
+        const addedTopic = this.recordRenderedAllTopicWatermarks(
+          this.listTarget.querySelectorAll('.comment-item'),
+          { includeNewTopics: true },
+        )
+        if (addedTopic) this.reportRenderedAllTopics()
+        this.markCommentsRead()
       })
       .finally(() => {
-        this.loadingNewer = false
+        if (this.isCurrentPaginationContext(requestContext)) this.loadingNewer = false
       })
   }
 
-  fetchComments(params = {}) {
+  paginationRequestContext() {
+    return {
+      creativeId: this.creativeId,
+      topicId: this.currentTopicId || null,
+      loadVersion: this._loadCommentsVersion,
+    }
+  }
+
+  isCurrentPaginationContext({ creativeId, topicId, loadVersion }) {
+    return this.element.isConnected &&
+      this.creativeId === creativeId &&
+      (this.currentTopicId || null) === topicId &&
+      this._loadCommentsVersion === loadVersion
+  }
+
+  fetchComments(params = {}, { loadVersion, pagination = false } = {}) {
     const urlParams = new URLSearchParams(params)
     if (this.manualSearchQuery) {
       urlParams.set('search', this.manualSearchQuery)
@@ -277,24 +324,31 @@ export default class extends Controller {
     if (this.currentTopicId) {
       urlParams.set('topic_id', this.currentTopicId)
     }
-    return fetch(`/creatives/${this.creativeId}/comments?${urlParams.toString()}`).then(async (response) => {
-      // Keep the CSRF meta tag in sync with the session cookie.
-      // This is critical after the browser returns from a background/frozen state.
+    const creativeId = this.creativeId
+    return fetch(`/creatives/${creativeId}/comments?${urlParams.toString()}`).then(async (response) => {
+      // Keep the token in sync when the browser resumes from a background or frozen state.
       updateCsrfTokenFromResponse(response)
-
-      if (!response.ok) {
-        let errorMessage = this.element.dataset.noPermissionText || 'No permission'
-        try {
-          const payload = await response.json()
-          errorMessage = payload.error || errorMessage
-        } catch (_error) {
-          // Ignore non-JSON error bodies and keep fallback text.
-        }
-        throw new Error(errorMessage)
-      }
+      if (!response.ok) await throwCommentListError(response, this.element)
 
       const serverTopicId = response.headers.get("X-Topic-Id")
-      if (serverTopicId !== null && serverTopicId !== undefined) {
+      const renderedTopicIds = response.headers.get("X-Rendered-Topic-Ids")
+      const renderedTopicWatermarks = response.headers.get("X-Rendered-Topic-Watermarks")
+      const superseded = loadVersion !== undefined && loadVersion !== this._loadCommentsVersion
+      syncCommentListProgress(this, response, { creativeId, superseded, pagination })
+      // Only replace this snapshot for a full list load. Pagination requests
+      // happen later and may observe a topic-strip archive change without
+      // rendering that topic's existing history.
+      if (loadVersion !== undefined && !pagination && !superseded && !this.currentTopicId && renderedTopicIds !== null) {
+        this.getCommentReadTracker().captureRenderedSnapshot(
+          renderedTopicIds,
+          renderedTopicWatermarks
+        )
+      }
+      // A load superseded while in flight must not retopic anything: its own HTML
+      // is dropped, so moving currentTopicId (and the strip, and the form) to its
+      // answer would leave the surviving load rendering into a selection it never
+      // asked for.
+      if (serverTopicId !== null && serverTopicId !== undefined && !pagination && !superseded) {
         // Server says we are in this topic. 
         // If it differs from current, update state.
 
@@ -304,6 +358,12 @@ export default class extends Controller {
 
         if (currentStr !== serverStr) {
           this.currentTopicId = serverTopicId
+          // Tell loadInitialComments' stale-topic guard that this switch is the
+          // answer to the load it is still awaiting. Stamp the version of the
+          // request that actually carried the header, not the controller's
+          // latest: reading the latest would hand the exemption to a newer load
+          // that never asked for a topic switch.
+          this._serverTopicRequestVersion = loadVersion
           // Notify topics controller to update UI
           const event = new CustomEvent("comments--topics:update-selection", { detail: { topicId: serverTopicId } })
           window.dispatchEvent(event)
@@ -313,8 +373,15 @@ export default class extends Controller {
             // Deep link / around_comment_id resolution from server must win over
             // saved topic state for the current popup session.
             this.popupController.topicsController.setOverrideTopicId(serverTopicId)
-            // Update UI and local state without dispatching change event (to avoid loop)
-            this.popupController.topicsController.updateSelectionUI(serverTopicId)
+            // Go through selectTopic, not updateSelectionUI: a deep link can resolve
+            // to an archived topic, whose chip exists only while the archived section
+            // is expanded, and form_controller learns the active topic solely from the
+            // change event — without it a reply posts into the previously selected
+            // conversation. The reload this event would normally trigger is already
+            // ruled out: this.currentTopicId was set to serverTopicId just above, so
+            // handleTopicChange's equality guard returns before resetToLatest() can
+            // discard the highlight window.
+            this.popupController.topicsController.selectTopic(serverTopicId)
 
             // Also update data attribute for CSS scoping
             this.listTarget.dataset.currentTopicId = serverTopicId || ""
@@ -329,26 +396,32 @@ export default class extends Controller {
   }
 
   applySearchQuery(query) {
+    this.flushPendingRead()
     this.resetState()
     this.manualSearchQuery = query
-    this.listTarget.innerHTML = this.element.dataset.loadingText || '<div class="loading-spinner">Loading...</div>'
+    this.listTarget.innerHTML = this.element.dataset.loadingHtml || '<div class="comments-loading" role="status" data-controller="comments--loading"><span class="creative-loading-indicator" aria-hidden="true"><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span><span class="creative-loading-dot">.</span></span></div>'
     this.loadInitialComments()
   }
 
   getMinId() {
     // Standard: First element is oldest
-    const items = this.listTarget.querySelectorAll('.comment-item')
+    const items = this.paginationItems()
     if (items.length === 0) return null
     const first = items[0]
-    return parseInt(first.dataset.commentId)
+    return parseInt(first.dataset.commentId || first.dataset.changeSetId)
   }
 
   getMaxId() {
     // Standard: Last element is newest
-    const items = this.listTarget.querySelectorAll('.comment-item')
+    const items = this.paginationItems()
     if (items.length === 0) return null
     const last = items[items.length - 1]
-    return parseInt(last.dataset.commentId)
+    return parseInt(last.dataset.commentId || last.dataset.changeSetId)
+  }
+
+  paginationItems() {
+    const comments = this.listTarget.querySelectorAll('.comment-item')
+    return comments.length > 0 ? comments : this.listTarget.querySelectorAll('.creative-history-item')
   }
 
   // Public seam for sibling controllers that scroll the list on their own
@@ -369,20 +442,25 @@ export default class extends Controller {
   }
 
   markCommentsRead() {
-    if (!this.creativeId) return
-    window.setTimeout(() => {
-      fetch('/comment_read_pointers/update', {
-        method: 'POST',
-        headers: {
-          'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ creative_id: this.creativeId }),
-      }).catch(() => { /* ignore — creative may have been deleted */ })
-    }, 2000);
+    this.getCommentReadTracker().markCommentsRead()
+  }
+
+  flushPendingRead({ keepalive = false } = {}) {
+    this.getCommentReadTracker().flushPendingRead({ keepalive })
+  }
+
+  updateReadPointer(creativeId, topicId, topicIds = null, topicWatermarks = null, { keepalive = false } = {}) {
+    this.getCommentReadTracker().updateReadPointer({
+      creativeId,
+      topicId,
+      topicIds,
+      topicWatermarks,
+      keepalive,
+    })
   }
 
   handlePrevMsgUserInput() {
+    this.pendingPreviousMessageNavigation = null
     this.prevMsgNavigator.notifyUserInput()
   }
 
@@ -421,7 +499,9 @@ export default class extends Controller {
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
 
-    if (target.closest('.comment-select-checkbox')) return
+    // Creative history buttons (change set approve/reject/revert, also under a
+    // document-mode review reply) reuse the approve/deny classes but are not ours.
+    if (target.closest('.comment-select-checkbox, [data-controller~="creative-history"]')) return
 
     const topicLink = target.closest('.comment-topic-switch')
     if (topicLink) {
@@ -459,12 +539,12 @@ export default class extends Controller {
     }
     if (target.classList.contains('approve-comment-btn')) {
       event.preventDefault()
-      this.approveComment(target)
+      this.decideComment(target, 'approve')
       return
     }
     if (target.classList.contains('deny-comment-btn')) {
       event.preventDefault()
-      this.denyComment(target)
+      this.decideComment(target, 'deny')
       return
     }
     if (target.classList.contains('edit-comment-btn')) {
@@ -488,23 +568,68 @@ export default class extends Controller {
     // Actually form_controller handleSubmit calls this list controller? No, distinct.
   }
 
+  // A comment with no topic is never archived, so the empty check also keeps
+  // this off the topics controller for the common case.
+  isArchivedTopicMessage(topicId) {
+    if (!topicId) return false
+    return Boolean(this.popupController?.topicsController?.isArchivedTopic?.(topicId))
+  }
+
+  // All Messages sends a bounded per-topic snapshot so a later archive change
+  // cannot mark comments the list did not render as read. A visible live append
+  // extends that bound for its already-rendered topic before the read debounce
+  // captures it. Only pagination may add a new topic: its comment is already
+  // visible in the DOM. Live streams still fence topics outside the initial
+  // snapshot because older history for those topics may be unseen.
+  recordRenderedAllTopicWatermarks(comments, { includeNewTopics = false } = {}) {
+    return this.getCommentReadTracker().recordRenderedAllTopicWatermarks(comments, { includeNewTopics })
+  }
+
+  reportRenderedAllTopics() {
+    this.getCommentReadTracker().reportRenderedAllTopics()
+  }
+
+  isOutsideRenderedAllTopics(topicId) {
+    return this.getCommentReadTracker().isOutsideRenderedAllTopics(topicId)
+  }
+
+  getCommentReadTracker() {
+    this.commentReadTracker ||= new CommentReadTracker(this)
+    return this.commentReadTracker
+  }
+
   handleStreamRender(event) {
     // Only care about streams targeting our list
     if (event.target.target !== 'comments-list') return
 
     // Deduplication: If manually appended by form_controller, block the stream echo.
+    let appendedComment = null
     if (event.target.action === 'append') {
       const templateContent = event.target.templateContent || event.target.querySelector('template')?.content
       const firstChild = templateContent?.firstElementChild
+      appendedComment = firstChild
 
-      // Check for topic context mismatch
+      // Check for topic context mismatch. Runs ahead of the search block below:
+      // both block the append, but only this one badges, and the badge is the
+      // sole notice that an out-of-view conversation moved. Search suppressing
+      // it would hide an archived topic's traffic completely, since the archived
+      // section carries no other signal.
       if (firstChild && firstChild.dataset.topicId !== undefined) {
         const messageTopicId = firstChild.dataset.topicId
         const currentTopicId = this.currentTopicId || ""
 
         // If we are in a specific topic (currentTopicId is set)
-        // AND the message is for a different topic
-        if (currentTopicId && String(currentTopicId) !== String(messageTopicId)) {
+        // AND the message is for a different topic.
+        //
+        // All Messages (currentTopicId === "") takes everything except archived
+        // topics: CommentsController#index filters those out of this view, so
+        // letting a live one in would show a message that vanishes on reload.
+        // Both cases badge the topic instead of appending.
+        const isForeignTopic = currentTopicId
+          ? String(currentTopicId) !== String(messageTopicId)
+          : this.isArchivedTopicMessage(messageTopicId) || this.isOutsideRenderedAllTopics(messageTopicId)
+
+        if (isForeignTopic) {
           event.preventDefault()
           // Dispatch event for topics controller to show badge
           const customEvent = new CustomEvent("comments--topics:new-message", {
@@ -513,6 +638,17 @@ export default class extends Controller {
           window.dispatchEvent(customEvent)
           return
         }
+      }
+
+      // A search-filtered list is the result set of a query, and the match runs
+      // server-side over the raw content. A live append carries no verdict on
+      // whether it matches, so letting it in drops an unrelated message into the
+      // results — and, when there were none, takes the "no results" notice with
+      // it (comments--placeholder clears on any .comment-item arriving). Blocked
+      // like history mode below; the next search or reset re-queries the server.
+      if (this.manualSearchQuery) {
+        event.preventDefault()
+        return
       }
 
       if (firstChild && firstChild.id && document.getElementById(firstChild.id)) {
@@ -530,7 +666,13 @@ export default class extends Controller {
       // Optional: Show a "New messages" indicator?
       // For now, strict requirement: "do not add to DOM".
     } else {
-
+      // The append is about to become visible. Mark it read after the existing
+      // debounce, so a reconnect or popup close cannot turn a viewed live
+      // message back into an unread one.
+      if (event.target.action === 'append') {
+        this.recordRenderedAllTopicWatermarks(appendedComment)
+        this.markCommentsRead()
+      }
     }
   }
 
@@ -592,6 +734,8 @@ export default class extends Controller {
       </div>
     `
 
+    installSelectionActions(this, bar)
+
     // Set indeterminate state if partially selected
     const selectAllCheckbox = bar.querySelector('.selection-action-bar-select-all-checkbox')
     if (count > 0 && !allSelected) {
@@ -607,12 +751,7 @@ export default class extends Controller {
       }
     })
 
-    bar.querySelector('.selection-action-delete').addEventListener('click', (e) => { e.stopPropagation(); this.deleteSelectedComments() })
-    bar.querySelector('.selection-action-merge').addEventListener('click', (e) => { e.stopPropagation(); this.mergeSelectedComments() })
-    bar.querySelector('.selection-action-move').addEventListener('click', (e) => this.openMoveModal(e))
-    bar.querySelector('.selection-action-topic').addEventListener('click', (e) => this.openTopicSearchPopup(e))
-    bar.querySelector('.selection-action-branch').addEventListener('click', (e) => { e.stopPropagation(); this.branchSelectedComments() })
-    bar.querySelector('.selection-action-bar-close').addEventListener('click', () => this.clearSelection())
+
 
     const typingRow = this.element.querySelector('#typing-indicator-row') || this.element.querySelector('#typing-indicator')
     if (typingRow) {
@@ -627,7 +766,7 @@ export default class extends Controller {
     const confirmText = this.element.dataset.batchDeleteConfirmText || 'Are you sure you want to delete the selected messages?'
     if (!(await confirmDialog(confirmText, { danger: true }))) return
 
-    const commentIds = Array.from(this.selection)
+    const removal = hideCommentsOptimistically(Array.from(this.selection))
     try {
       const response = await fetch(`/creatives/${this.creativeId}/comments/batch_destroy`, {
         method: 'DELETE',
@@ -635,19 +774,18 @@ export default class extends Controller {
           'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ comment_ids: commentIds }),
+        body: JSON.stringify({ comment_ids: removal.ids }),
       })
       if (response.ok) {
-        commentIds.forEach((id) => {
-          const el = document.getElementById(`comment_${id}`)
-          if (el) el.remove()
-        })
+        removal.commit()
         this.clearSelection()
       } else {
+        removal.restore()
         const data = await response.json().catch(() => ({}))
         alertDialog(data.error || 'Failed to delete comments')
       }
     } catch (error) {
+      removal.restore()
       console.error('Error deleting comments:', error)
       alertDialog('Failed to delete comments')
     }
@@ -725,9 +863,8 @@ export default class extends Controller {
         btnRect,
         (topic) => {
           if (topic.created) {
-            // Topic was just created with comments moved — refresh
             this.clearSelection()
-            this.loadInitialComments()
+            this.switchToTopic(topic.id)
           } else {
             this.handleMoveToTopic({ detail: { commentIds, targetTopicId: topic.id } })
           }
@@ -777,7 +914,6 @@ export default class extends Controller {
   }
 
   updateDraggableState() {
-    const hasSelection = this.selection.size > 0
     this.listTarget.querySelectorAll('.comment-item').forEach((item) => {
       const checkbox = item.querySelector('.comment-select-checkbox')
       if (checkbox?.checked) {
@@ -797,7 +933,7 @@ export default class extends Controller {
 
     // Include all selected comment IDs
     const commentIds = Array.from(this.selection)
-    event.dataTransfer.setData('application/x-comment-ids', JSON.stringify(commentIds))
+    writeDragData(event.dataTransfer, { kind: 'comments', ids: commentIds, payload: {} })
     event.dataTransfer.effectAllowed = 'move'
 
     // Add visual feedback
@@ -809,10 +945,6 @@ export default class extends Controller {
       const text = bodyEl ? bodyEl.textContent.trim() : ''
       attachBundleDragImage(event, commentIds.length, text)
     }
-  }
-
-  handleDragEnd(event) {
-    this.listTarget.classList.remove('dragging-comments')
   }
 
   async handleMoveToTopic(event) {
@@ -919,7 +1051,7 @@ export default class extends Controller {
     if (!topicId) return
     const topicsController = this.popupController?.topicsController
     if (topicsController?.selectTopic) {
-      topicsController.selectTopic(topicId)
+      topicsController.selectTopic(topicId, { userInitiated: true })
     } else {
       this.currentTopicId = topicId
       this.resetToLatest()
@@ -931,23 +1063,6 @@ export default class extends Controller {
   }
 
   // API Methods
-
-  async deleteComment(button) {
-    if (!(await confirmDialog(this.element.dataset.deleteConfirmText, { danger: true }))) return
-    const commentId = button.getAttribute('data-comment-id')
-    fetch(`/creatives/${this.creativeId}/comments/${commentId}`, {
-      method: 'DELETE',
-      headers: { 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content },
-    }).then((response) => {
-      if (response.ok) {
-        // If deleted, remove from DOM
-        const el = document.getElementById(`comment_${commentId}`)
-        if (el) el.remove()
-        this.selection.delete(commentId)
-        this.notifySelectionChange()
-      }
-    })
-  }
 
   async convertComment(button) {
     // ... (Existing logic) ...
@@ -990,23 +1105,12 @@ export default class extends Controller {
     controller?.load?.()
   }
 
-  approveComment(button) {
-    this.decideComment(button, 'approve')
-  }
-
-  // Deny a Claude Channel tool-permission prompt. Mirrors approveComment but
-  // hits the /deny endpoint, which relays a "deny" decision to the suspended
-  // session.
-  denyComment(button) {
-    this.decideComment(button, 'deny')
-  }
-
   decideComment(button, action) {
     if (button.disabled) return
     button.disabled = true
     const commentId = button.getAttribute('data-comment-id')
     const topicQuery = this.topicQueryString()
-    fetch(`/creatives/${this.creativeId}/comments/${commentId}/${action}${topicQuery}`, { method: 'POST', headers: { 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content } })
+    fetch(`/creatives/${this.creativeId}/comments/${commentId}/${action}${topicQuery}`, approvalRequestOptions(button))
       .then(r => r.ok ? r.text() : r.json().then(j => { throw new Error(j.error) }))
       .then(html => {
         if (!html) { button.disabled = false; return; }
@@ -1106,32 +1210,23 @@ export default class extends Controller {
   }
 
   scrollToPreviousMessage() {
-    const list = this.listTarget
-    const elements = Array.from(list.querySelectorAll('.comment-item'))
-    if (elements.length === 0) return
+    return previousMessageNavigation.scrollToPreviousMessage.call(this)
+  }
 
-    const viewportTop = list.getBoundingClientRect().top
-    const measured = elements.map((el) => ({
-      id: el.dataset.commentId,
-      top: el.getBoundingClientRect().top,
-    }))
+  loadAndNavigateToPreviousMessage(anchorId) {
+    return previousMessageNavigation.loadAndNavigateToPreviousMessage.call(this, anchorId)
+  }
 
-    const targetIdx = this.prevMsgNavigator.resolveTargetIndex(measured, viewportTop)
-    if (targetIdx < 0) {
-      if (!this.allOlderLoaded) {
-        this.loadOlderComments()
-      }
-      return
-    }
+  navigateToPreviousSibling(anchorId) {
+    return previousMessageNavigation.navigateToPreviousSibling.call(this, anchorId)
+  }
 
-    const target = elements[targetIdx]
-    const targetTop = target.offsetTop - list.offsetTop
-    this.prevMsgNavigator.commit(measured[targetIdx].id, measured[targetIdx].top)
-    list.scrollTo({ top: targetTop, behavior: 'smooth' })
-    this.stickToBottom = false
+  fulfillPendingPreviousMessageNavigation() {
+    return previousMessageNavigation.fulfillPendingPreviousMessageNavigation.call(this)
+  }
 
-    target.classList.add('highlight-flash')
-    setTimeout(() => target.classList.remove('highlight-flash'), 2000)
+  navigateToMessage(target) {
+    return previousMessageNavigation.navigateToMessage.call(this, target)
   }
 
   // UI Helpers
@@ -1190,6 +1285,8 @@ export default class extends Controller {
     this.listObserver = new MutationObserver((mutations) => {
       const hasAdded = mutations.some(m => m.addedNodes.length > 0)
       if (hasAdded) {
+	if (this.fulfillPendingPreviousMessageNavigation()) return
+
         // If we are sticking to bottom, force scroll to bottom on new content
         // BUT NOT if we are explicitly loading newer pagination (infinite scroll down)
         if (this.stickToBottom && !this.loadingNewer) {

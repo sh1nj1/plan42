@@ -1,0 +1,125 @@
+/* Rule settings under the inline editor's rich text (workflow_rule creatives). */
+.workflow-rule-panel:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-2) 0;
+  padding: var(--space-2);
+  border: var(--border-1) solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-section);
+  overflow-wrap: anywhere;
+}
+
+.workflow-rule-controls:not([hidden]),
+.workflow-rule-group:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workflow-rule-group legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.workflow-rule-row:not([hidden]) {
+  display: grid;
+  grid-template-columns: var(--space-11) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.workflow-rule-row > span {
+  font-weight: 600;
+}
+
+.workflow-rule-row > input,
+.workflow-rule-row > select,
+.workflow-rule-row > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  background: var(--surface-input);
+  color: var(--color-input-text);
+}
+
+.workflow-rule-agents,
+.workflow-rule-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.workflow-rule-choice:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.workflow-rule-advanced > summary {
+  cursor: pointer;
+}
+
+.workflow-rule-advanced[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.workflow-rule-advanced[open] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.workflow-rule-hint {
+  margin: 0;
+  color: var(--color-text);
+  opacity: 0.75;
+}
+
+.workflow-rule-template-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--space-12), 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.workflow-rule-template {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--border-1) solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-btn);
+  color: var(--color-btn-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.workflow-rule-template:hover {
+  background: var(--surface-hover);
+}
+
+.workflow-rule-errors:not(:empty) {
+  color: var(--color-danger);
+}
+
+.workflow-rule-warnings:not(:empty) {
+  color: var(--color-warning);
+}
+
+.workflow-rule-errors p,
+.workflow-rule-warnings p {
+  margin: 0;
+}
+
+.workflow-rule-status:empty {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .workflow-rule-row:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

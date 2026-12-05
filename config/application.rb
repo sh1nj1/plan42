@@ -21,6 +21,7 @@ require_relative "../lib/collavre_compat"
 # decryption error and Phase 3 `boot_safe:` rescues fall back to ENV — making
 # DB-backed S3 credentials silently downgrade to `:local` storage.
 require_relative "../lib/encryption_bootstrap"
+require_relative "../lib/engine_url_options"
 
 # Ensure .env values override existing ENV values when using dotenv's Rails integration
 if defined?(Dotenv::Rails)
@@ -58,7 +59,14 @@ module Collavre
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks middleware omniauth])
+    # complexity_ratchet.rb and its directory back bin/complexity_check, a
+    # CI-only lint tool. They have no business being eager loaded into a booted
+    # app, and bin/ runs them outside Rails anyway. js_complexity is the same
+    # tool's JavaScript half and holds no Ruby at all. perf/ is the load-test
+    # harness that script/perf/ requires explicitly.
+    config.autoload_lib(
+      ignore: %w[assets tasks middleware omniauth complexity_ratchet complexity_ratchet.rb js_complexity perf]
+    )
 
     config.app_version = Collavre::VERSION
 
@@ -94,6 +102,7 @@ module Collavre
       # Ensure standard URL helpers (url_for, etc.) also know the host in background jobs/broadcasts
       config.after_initialize do
         Rails.application.routes.default_url_options = url_options
+        EngineUrlOptions.share!
       end
     end
   end

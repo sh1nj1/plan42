@@ -1,17 +1,21 @@
 module Collavre
   module UsersController::Registration
     extend ActiveSupport::Concern
+    include Collavre::LoopbackRequest
 
     included do
       allow_unauthenticated_access only: %i[new create exists]
       before_action -> { enforce_auth_provider!(:email) }, only: [ :new, :create ]
+      rate_limit(**Rails.configuration.x.sessions_create_rate_limit,
+                 only: :create,
+                 with: :redirect_when_signup_limited)
     end
 
     def new
       @user = Collavre::User.new
       if params[:invite_token].present?
         @invitation = Collavre::Invitation.find_by_token_for(:invite, params[:invite_token])
-        @user.email = @invitation&.email
+        @user.email = @invitation.email if @invitation&.email.present?
       end
     end
 
@@ -22,7 +26,7 @@ module Collavre
           invitation = Collavre::Invitation.find_by_token_for(:invite, params[:invite_token])
           if invitation
             @invitation = invitation
-            @user.email = invitation.email
+            @user.email = invitation.email if invitation.email.present?
           end
         end
         if @user.save
@@ -83,17 +87,9 @@ module Collavre
 
     private
 
-    # Whether the request originates from the local machine. Uses remote_addr
-    # (the socket peer) rather than remote_ip: remote_ip trusts X-Forwarded-For
-    # from private-range proxies, so a LAN attacker at e.g. 192.168.x could spoof
-    # `XFF: 127.0.0.1` and forge a loopback origin. The socket peer cannot be
-    # spoofed by headers.
-    def request_from_loopback?
-      addr = IPAddr.new(request.remote_addr.to_s)
-      addr = addr.native if addr.respond_to?(:ipv4_mapped?) && addr.ipv4_mapped?
-      addr.loopback?
-    rescue IPAddr::InvalidAddressError
-      false
+    def redirect_when_signup_limited
+      invite_token = params.slice(:invite_token).permit(:invite_token)[:invite_token]
+      redirect_to new_user_url(invite_token: invite_token), alert: I18n.t("errors.rate_limit_exceeded")
     end
 
     def user_params

@@ -1,0 +1,91 @@
+<span class="cron-badge-wrapper"
+      data-controller="popup-menu cron-badge"
+      data-cron-badge-delete-confirm-value="<%= t('collavre.crons.delete_confirm') %>"
+      data-cron-badge-delete-error-value="<%= t('collavre.crons.delete_error') %>"
+      data-cron-badge-update-error-value="<%= t('collavre.crons.update_error') %>"
+      data-cron-badge-pause-label-value="<%= t('collavre.crons.pause') %>"
+      data-cron-badge-resume-label-value="<%= t('collavre.crons.resume') %>"
+      data-cron-badge-pause-error-value="<%= t('collavre.crons.pause_error') %>"
+      data-cron-badge-count-one-value="<%= t('collavre.crons.count_one') %>"
+      data-cron-badge-count-other-value="<%= t('collavre.crons.count_other') %>">
+  <button type="button"
+          class="creative-cron-badge popup-menu-toggle"
+          title="<%= count_label %>"
+          aria-label="<%= count_label %>"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          data-popup-menu-target="button"
+          data-cron-badge-target="badge"
+          data-action="click->popup-menu#toggle">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+         fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+    <span data-cron-badge-target="count"><%= tasks.size %></span>
+  </button>
+  <span id="<%= menu_id %>"
+        class="popup-menu cron-badge-popup"
+        role="dialog"
+        aria-label="<%= t('collavre.crons.title') %>"
+        data-popup-menu-target="menu"
+        data-action="click->popup-menu#menuClick click->cron-badge#stopPropagation">
+    <strong class="cron-badge-popup-title"><%= t('collavre.crons.title') %></strong>
+    <% tasks.each do |task| %>
+      <% task_next_run = next_run(task) %>
+      <span class="<%= task_classes(task) %>" data-cron-badge-target="task" data-cron-key="<%= task.key %>">
+        <span class="cron-task-field">
+          <span class="cron-task-label"><%= t('collavre.crons.schedule') %></span>
+          <code><%= task.schedule %></code>
+        </span>
+        <% if can_manage? %>
+          <label class="cron-task-field">
+            <span class="cron-task-label"><%= t('collavre.crons.message') %></span>
+            <textarea class="cron-task-message-input"
+                      rows="3"
+                      data-cron-badge-target="messageInput"
+                      data-cron-saved-message="<%= task_message_value(task) %>"><%= textarea_message(task) %></textarea>
+          </label>
+        <% else %>
+          <span class="cron-task-field">
+            <span class="cron-task-label"><%= t('collavre.crons.message') %></span>
+            <span class="cron-task-message"><%= task_message(task) %></span>
+          </span>
+        <% end %>
+        <span class="cron-task-field">
+          <span class="cron-task-label"><%= t('collavre.crons.next_run') %></span>
+          <span class="cron-task-paused-status"><%= t('collavre.crons.paused') %></span>
+          <% if task_next_run %>
+            <time class="cron-task-next-run" datetime="<%= task_next_run.iso8601 %>"><%= next_run_label(task_next_run) %></time>
+          <% else %>
+            <span class="cron-task-next-run"><%= next_run_label(task_next_run) %></span>
+          <% end %>
+        </span>
+        <% if can_manage? %>
+          <span class="cron-task-actions">
+            <button type="button"
+                    class="cron-task-save btn btn-primary btn-sm"
+                    data-action="click->cron-badge#saveMessage"
+                    data-cron-update-url="<%= update_path(task) %>">
+              <%= t('app.save') %>
+            </button>
+            <button type="button"
+                    class="cron-task-pause-toggle btn btn-secondary btn-sm"
+                    data-action="click->cron-badge#togglePause"
+                    data-cron-update-url="<%= update_path(task) %>"
+                    data-cron-paused="<%= paused?(task) %>">
+              <%= pause_toggle_label(task) %>
+            </button>
+            <button type="button"
+                    class="cron-task-delete btn btn-danger btn-sm"
+                    data-action="click->cron-badge#destroy"
+                    data-cron-delete-url="<%= destroy_path(task) %>">
+              <%= t('collavre.crons.delete') %>
+            </button>
+          </span>
+        <% end %>
+      </span>
+    <% end %>
+  </span>
+</span>

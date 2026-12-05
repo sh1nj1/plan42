@@ -1,0 +1,36 @@
+en:
+  collavre:
+    trigger_loop:
+      # Restart text for loops started by the former Drop Trigger.
+      child_entered: "🔔 Drop Trigger — Creative '%{child_description}' (ID: %{child_id}) was added to '%{parent_description}'. Please process this creative according to this stage's purpose."
+      unknown_action: "Unknown action"
+      status:
+        states:
+          running: "Running"
+          pending_verification: "Verifying"
+          completed: "Completed"
+          awaiting_user: "Awaiting user"
+          stuck: "Stuck"
+          max_reached: "Max reached"
+          paused: "Paused"
+        actions:
+          pause: "click to pause"
+          resume: "click to resume"
+          restart: "click to restart"
+      incomplete_reason: "Required actions remain incomplete."
+      verification_error: "Completion verification failed. Please check the remaining work."
+      instructions: |
+        ---
+        [LOOP INSTRUCTIONS]
+        This is a looped trigger. Report your status at the end of each response:
+        - [STATUS: DONE] — ALL actions fully executed and verified. Do NOT report DONE if any action remains unexecuted (e.g. moving creatives, creating PRs, updating records). If you describe remaining work in your response, you are NOT done — use CONTINUE instead.
+        - [STATUS: CONTINUE] — making progress, but some actions still need to be executed
+        - [STATUS: BLOCKED reason] — cannot proceed without help
+      continue: "🔄 Trigger Loop — iteration %{iteration}/%{max}. Previous work is incomplete. Please continue where you left off and report [STATUS: DONE/CONTINUE/BLOCKED]."
+      retry: "🔄 Trigger Loop — iteration %{iteration}/%{max}. The previous attempt failed due to an infrastructure error (timeout/connection). Please try again from the beginning and report [STATUS: DONE/CONTINUE/BLOCKED]."
+      awaiting_user: "⏸️ Trigger Loop paused — Awaiting user input at iteration %{iteration}. The agent has requested your approval or action. Reply in this topic to resume automatically."
+      user_resumed: "🔄 Trigger Loop — iteration %{iteration}/%{max}. User has responded. Please continue where you left off, incorporating the user's input, and report [STATUS: DONE/CONTINUE/BLOCKED]."
+      max_reached: "⚠️ Trigger Loop stopped — Reached maximum iterations (%{max}). Review progress and restart if needed."
+      infra_stuck: "⚠️ Trigger Loop paused — %{count} consecutive infrastructure errors (timeout/connection). The service may be unavailable. User intervention needed."
+      prompt_too_large: "⚠️ Trigger Loop paused — the AI provider rejected the prompt as too large, and retrying would send the same prompt. Reduce the context (e.g. lower context.creative_children_level or context.max_prompt_chars in the agent settings) and resume."
+      verification_failed: "🔍 Trigger Loop — iteration %{iteration}/%{max}. Your [STATUS: DONE] was not verified. The following actions were not completed:\n%{reason}\n\nPlease complete all remaining actions and report [STATUS: DONE/CONTINUE/BLOCKED]."

@@ -1,5 +1,7 @@
 <div id="inline-edit-form" class="inline-edit-form-shell" style="display:none;">
-  <form id="inline-edit-form-element" method="post">
+  <form id="inline-edit-form-element" method="post"
+        data-save-failed-message="<%= t('collavre.creatives.index.save_failed_alert') %>"
+        data-discard-failed-draft-message="<%= t('collavre.creatives.index.discard_failed_draft_confirm') %>">
     <input type="hidden" id="inline-method" name="_method" value="patch" />
     <input type="hidden" name="authenticity_token" value="<%= form_authenticity_token %>" />
     <input type="hidden" id="inline-creative-description" name="creative[description]" />
@@ -11,11 +13,17 @@
     <input type="hidden" id="inline-after-id" name="after_id" />
     <input type="hidden" id="inline-child-id" name="child_id" />
     <input type="hidden" id="inline-origin-id" name="creative[origin_id]" />
+    <input type="hidden" id="inline-history-anchor-id" name="history_anchor_id" value="<%= @parent_creative&.id %>" />
+    <input type="hidden" id="inline-change-group-token" name="change_group_token" value="<%= SecureRandom.uuid %>" />
     <div id="lexical-inline-editor"
          data-lexical-editor-root
          class="lexical-inline-editor"
          data-direct-upload-url="<%= main_app.rails_direct_uploads_path %>"
          data-blob-url-template="<%= main_app.rails_service_blob_path(':signed_id', ':filename') %>"
+         <% (1..3).each do |level| %>
+         data-heading<%= level %>-label="<%= t('collavre.creatives.inline_editor.heading', level: level) %>"
+         <% end %>
+         data-emoji-label="<%= t('collavre.creatives.inline_editor.insert_emoji') %>"
          data-placeholder="<%= t('collavre.creatives.inline_editor.placeholder') %>"></div>
     <div id="markdown-editor-wrapper" class="markdown-editor-wrapper" style="display:none;">
       <textarea id="markdown-editor-textarea"
@@ -25,8 +33,9 @@
       <div id="markdown-preview" class="markdown-preview"
            data-placeholder="<%= t('collavre.creatives.inline_editor.markdown_preview_placeholder') %>"></div>
     </div>
+    <%= render "collavre/creatives/workflow_rule_panel" %>
     <div id="actions-inline-editor" style="padding: 0px 8px;">
-      <div style="margin-top:0.5em;display:flex;align-items:center;gap:0.5em;">
+      <div style="margin-top:0.5em;display:flex;flex-wrap:wrap;align-items:center;gap:0.5em;">
         <input type="hidden" name="creative[progress]" value="0">
         <label for="inline-creative-progress" style="display:flex;align-items:center;gap:0.4em;">
           <input type="checkbox"
@@ -38,6 +47,7 @@
                  data-children-alert-message="<%= t('collavre.creatives.index.progress_complete_children_alert') %>">
           <span id="inline-progress-value"><%= t('collavre.creatives.index.progress_incomplete') %></span>
         </label>
+        <%= render "collavre/creatives/type_selector" %>
         <button type="button" id="inline-metadata-btn" class="creative-action-btn" title="<%= t('collavre.creatives.index.metadata_tooltip') %>" style="margin-left:0.5em;font-family:monospace;font-size:0.9em;">
           { }
         </button>
@@ -94,13 +104,19 @@
                   data-confirm="<%= t('collavre.creatives.index.archive_confirm') %>"
                   data-archive-label="<%= t('collavre.creatives.index.archive') %>"
                   data-restore-label="<%= t('collavre.creatives.index.unarchive') %>"
-                  data-restore-confirm="<%= t('collavre.creatives.index.unarchive_confirm', default: 'Restore this creative?') %>">
+                  data-restore-confirm="<%= t('collavre.creatives.index.unarchive_confirm', default: 'Restore this creative?') %>"
+                  data-failure-message="<%= t('collavre.creatives.index.archive_failed_alert') %>"
+                  data-restore-failure-message="<%= t('collavre.creatives.index.unarchive_failed_alert') %>">
             <%= t('collavre.creatives.index.archive') %>
           </button>
           <button type="button"
                   id="inline-delete"
                   class="popup-menu-item danger-link"
                   title="<%= t('collavre.creatives.index.delete_only_this') %>"
+                  data-delete-label="<%= t('collavre.creatives.index.delete_only_this') %>"
+                  data-delete-confirm="<%= t('collavre.creatives.index.are_you_sure_delete_only_this') %>"
+                  data-remove-link-label="<%= t('collavre.creatives.index.remove_link') %>"
+                  data-remove-link-confirm="<%= t('collavre.creatives.index.are_you_sure_remove_link') %>"
                   data-confirm="<%= t('collavre.creatives.index.are_you_sure_delete_only_this') %>">
             <%= t('collavre.creatives.index.delete_only_this') %>
           </button>
@@ -131,8 +147,6 @@
           &nbsp;<%= svg_tag 'close.svg',class: 'icon-svg', width: 24, height: 24 %>
         </button>
       </div>
-      <button type="button" id="inline-recommend-parent" class="creative-action-btn" style="margin-top:0.5em;" title="<%= t('collavre.creatives.index.recommend_parent') %>">✨<%= t('collavre.creatives.index.recommend_parent') %></button>
-      <select id="parent-suggestions" size="5" style="display:none;margin-top:0.5em;width:100%;"></select>
       <div id="metadata-popup" style="display:none;" class="metadata-popup">
         <div class="metadata-popup-header">
           <span><%= t('collavre.creatives.index.metadata_title') %></span>
@@ -146,4 +160,3 @@
     </div>
   </form>
 </div>
-

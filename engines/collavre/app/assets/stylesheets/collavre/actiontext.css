@@ -454,7 +454,7 @@
 
 /* Content links only — the clickable creative-row anchor is an ancestor of
    .creative-content, not a descendant, so this never restyles the row wrapper.
-   a[download] is excluded: attachment chips carry their own .lexical-attachment style. */
+   a[download] is excluded: attachment chips carry their own .attachment-link style. */
 .lexical-link,
 .creative-content a:not([download]),
 .creative-title-content a:not([download]) {
@@ -624,170 +624,6 @@
 .lexical-token-inserted {
   color: var(--syntax-addition-text);
   background: var(--syntax-addition-bg);
-}
-
-.lexical-attachment {
-  position: relative;
-  margin: 0.75rem 0;
-  padding: 0.75rem;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: var(--surface-section);
-  box-shadow: var(--shadow-1);
-}
-
-.lexical-attachment figure {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.lexical-attachment figure img {
-  border-radius: 8px;
-  max-width: 100%;
-  height: auto;
-}
-
-.lexical-attachment.is-selected {
-  border-color: var(--color-active);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-active) 20%, transparent);
-}
-
-.lexical-attachment__remove {
-  position: absolute;
-  top: 0.45rem;
-  right: 0.45rem;
-  border: 0;
-  background: rgba(15, 23, 42, 0.75);
-  color: #fff; /* stylelint-disable-line color-no-hex -- white on dark overlay */
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: var(--radius-round);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-  font-size: 0.95rem;
-  line-height: 1;
-}
-
-.lexical-attachment:hover .lexical-attachment__remove,
-.lexical-attachment.is-selected .lexical-attachment__remove {
-  opacity: 1;
-}
-
-.lexical-attachment__overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 0.75rem;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.6);
-  color: #fff; /* stylelint-disable-line color-no-hex -- white on dark overlay */
-  font-size: 0.9rem;
-  font-weight: var(--weight-5);
-}
-
-.lexical-attachment__overlay--error {
-  background: rgba(220, 38, 38, 0.75);
-}
-
-.lexical-attachment__resize-handle {
-  display: none;
-  position: absolute;
-  right: 0.55rem;
-  bottom: 0.55rem;
-  width: var(--space-3);
-  height: var(--space-3);
-  border-right: 2px solid var(--color-active);
-  border-bottom: 2px solid var(--color-active);
-  cursor: nwse-resize;
-  opacity: 0.6;
-}
-
-.lexical-attachment__resize-handle:hover {
-  opacity: 1;
-}
-
-.lexical-attachment--image .lexical-attachment__resize-handle {
-  display: block;
-}
-
-.lexical-attachment__image-placeholder {
-  width: 100%;
-  padding-bottom: 56%;
-  border-radius: 8px;
-  background: repeating-linear-gradient(45deg,
-      rgba(148, 163, 184, 0.25) 0,
-      rgba(148, 163, 184, 0.25) 10px,
-      rgba(148, 163, 184, 0.35) 10px,
-      rgba(148, 163, 184, 0.35) 20px);
-  position: relative;
-}
-
-.lexical-attachment__image-placeholder::after {
-  content: "";
-  position: absolute;
-  inset: 20%;
-  border-radius: var(--radius-round);
-  border: 2px dashed rgba(100, 116, 139, 0.45);
-}
-
-.lexical-attachment__caption-input {
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  padding: var(--space-2) 0.6rem;
-  font-size: 0.9rem;
-  background: var(--surface-section);
-  color: inherit;
-}
-
-.lexical-attachment__caption-input:focus {
-  outline: none;
-  border-color: var(--color-active);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-active) 15%, transparent);
-}
-
-.lexical-attachment__caption-size {
-  margin-left: var(--space-2);
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.lexical-attachment__file {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-}
-
-.lexical-attachment__file-icon {
-  font-size: 1.6rem;
-}
-
-.lexical-attachment__file-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.lexical-attachment__file-name {
-  font-weight: var(--weight-6);
-  color: inherit;
-  text-decoration: none;
-}
-
-.lexical-attachment__file-name:hover,
-.lexical-attachment__file-name:focus-visible {
-  text-decoration: underline;
-}
-
-.lexical-attachment__file-size {
-  font-size: 0.85rem;
-  color: var(--text-muted);
 }
 
 /*
@@ -970,4 +806,27 @@
   bottom: -5px;
   right: -5px;
   cursor: nwse-resize;
+}
+
+.lexical-emoji-picker {
+  position: relative;
+}
+
+.lexical-emoji-picker__popup {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface-section);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  box-shadow: var(--shadow-3);
 }

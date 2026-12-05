@@ -89,7 +89,7 @@ To point an agent at it over MCP, see [docs/mcp-configuration.md](docs/mcp-confi
 
 - **Rails 8**, 8 isolated engines — `collavre` is the core, and every `collavre_*` engine depends on it, never the reverse
 - An **MCP server** and an **OpenAI-compatible completion API**
-- **Two-way sync** with GitHub, Linear, Slack, and Notion
+- **Two-way sync** with GitHub and Slack
 - **Real-time chat** on every block (ActionCable), organized into topics
 - **Hierarchical permissions** backed by a materialized permission cache
 - **WebAuthn** and **OAuth** authentication
@@ -107,9 +107,20 @@ Stated up front, because you would find them anyway:
 
 ```bash
 bin/dev                                   # dev server on :3000
-./script/install-hooks.sh                 # pre-push: rubocop, tests, i18n + dead-code checks
-bin/rake test && bin/rails test:system    # host app + every engine
+./script/install-hooks.sh                 # pre-push: changed-file RuboCop, i18n + dead-code checks
+./bin/rubocop -a                         # full lint required before PR
+bin/rake test && bin/rails test:system   # tests required before PR; pre-push tests are temporarily disabled
 ```
+
+`bin/dev` also starts the Solid Queue worker and recurring scheduler. Development
+jobs use the development database, including the minute-by-minute keep recovery
+sweep; run `bin/jobs` separately when starting Rails without `bin/dev`.
+
+System tests require a locally installed, trusted ChromeDriver on `PATH` or at
+`CHROMEDRIVER_PATH`. Install a driver compatible with your Chrome version through
+your trusted package manager or a verified Chrome for Testing distribution.
+Selenium Manager automatic downloads are disabled; a missing or invalid driver
+stops the test with a setup error. This applies to headless and visible Chrome.
 
 System tests run headless by default; `SYSTEM_TEST_DRIVER=chrome bin/rails test:system`
 to watch them in a real browser.
@@ -121,6 +132,7 @@ JavaScript is bundled with `jsbundling-rails`, so `npm ci` must run before
 ## More
 
 - [Engine development guide](docs/engine_development.md) — Collavre is extended with local Rails engines
+- [Deploy to AWS Lightsail](docs/deploy_to_lightsail.md) — app + PostgreSQL on one instance
 - [Deploy to AWS EC2](docs/deploy_to_ec2.md)
 - [MCP configuration](docs/mcp-configuration.md)
 

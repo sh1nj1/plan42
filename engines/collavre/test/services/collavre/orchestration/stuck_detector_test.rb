@@ -15,6 +15,7 @@ module Collavre
           email: "dev-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           llm_model: "gpt-4",
           system_prompt: "You are a developer agent."
         )
@@ -40,15 +41,13 @@ module Collavre
         )
       end
 
-      def create_policy_with_stuck_detection(enabled: true, task_threshold: 30, creative_threshold: 120,
-                                             queued_orphan_threshold: 5)
+      def create_policy_with_stuck_detection(enabled: true, task_threshold: 30, queued_orphan_threshold: 5)
         Collavre::OrchestratorPolicy.create!(
           policy_type: "stuck_detection",
           scope_type: nil,
           config: {
             "enabled" => enabled,
             "task_stuck_threshold_minutes" => task_threshold,
-            "creative_stall_threshold_minutes" => creative_threshold,
             "queued_orphan_threshold_minutes" => queued_orphan_threshold,
             "create_system_comment" => true
           }
@@ -125,42 +124,52 @@ module Collavre
         policy&.destroy
       end
 
-      test "detects stalled creative" do
-        policy = create_policy_with_stuck_detection(enabled: true, creative_threshold: 60)
-
-        # Give AI agent access to creative
+      test "does not alert for inactive creatives" do
+        policy = create_policy_with_stuck_detection(enabled: true)
         Collavre::CreativeShare.create!(
           creative: @creative,
           user: @ai_agent,
           permission: :write
         )
-
-        # Make creative stale
         @creative.update_columns(updated_at: 3.hours.ago)
 
-        detector = StuckDetector.new
-        stuck_items = detector.detect
+        inbox = Collavre::Creative.inbox_for(@human_user)
 
-        creative_stuck = stuck_items.find { |item| item.type == :creative }
-        assert_not_nil creative_stuck
-        assert_equal :stalled, creative_stuck.reason
-        assert_equal @creative.id, creative_stuck.item.id
+        assert_no_difference -> { inbox.comments.count } do
+          result = StuckDetector.new.detect_and_escalate
+
+          assert_empty result.stuck_items
+          assert_equal 0, result.escalated_count
+        end
       ensure
         policy&.destroy
       end
 
-      test "does not detect completed creative as stalled" do
-        policy = create_policy_with_stuck_detection(enabled: true, creative_threshold: 60)
+      test "escalates stuck task on a creative that has a public admin share" do
+        policy = create_policy_with_stuck_detection(enabled: true, task_threshold: 30)
 
-        # Complete the creative
-        @creative.update!(progress: 1.0)
-        @creative.update_columns(updated_at: 3.hours.ago)
+        # A public share may hold admin permission and still carry no user
+        Collavre::CreativeShare.create!(
+          creative: @creative,
+          user: nil,
+          permission: :admin
+        )
+
+        task = Collavre::Task.create!(
+          name: "Stuck task",
+          agent: @ai_agent,
+          status: "running",
+          trigger_event_payload: { "creative" => { "id" => @creative.id } },
+          topic_id: @topic.id
+        )
+        task.update_columns(created_at: 1.hour.ago, updated_at: 1.hour.ago)
 
         detector = StuckDetector.new
-        stuck_items = detector.detect
+        result = detector.detect_and_escalate
 
-        creative_stuck = stuck_items.find { |item| item.type == :creative && item.item.id == @creative.id }
-        assert_nil creative_stuck
+        assert_equal 1, result.escalated_count
+        task_stuck = result.stuck_items.find { |item| item.type == :task }
+        assert_equal [ @human_user.id ], task_stuck.escalation_targets.map(&:id)
       ensure
         policy&.destroy
       end
@@ -370,10 +379,11 @@ module Collavre
 
       # --- Orphaned queued waiter detection & self-heal ---
 
-      def create_queued_task(comment_id:, creative_id: @creative.id, topic_id: @topic.id, age: 30.minutes)
+      def create_queued_task(comment_id:, creative_id: @creative.id, topic_id: @topic.id,
+                            age: 30.minutes, agent: @ai_agent)
         task = Collavre::Task.create!(
           name: "Queued waiter",
-          agent: @ai_agent,
+          agent: agent,
           status: "queued",
           trigger_event_name: "comment_created",
           trigger_event_payload: {
@@ -532,8 +542,12 @@ module Collavre
           user: @human_user, skip_dispatch: true
         )
 
+        # Two DIFFERENT agents: two waiters for the same agent in the same topic
+        # are one conversation turn and Orchestration::TaskCoalescer folds them
+        # together on promotion. Distinct agents are what topic_max=2 actually
+        # buys, and they are what must both survive the notice cleanup.
         w1 = create_queued_task(comment_id: 2030)
-        w2 = create_queued_task(comment_id: 2031)
+        w2 = create_queued_task(comment_id: 2031, agent: second_agent)
         2.times do
           @creative.comments.create!(
             content: "⏳ waiting on the topic", topic_id: @topic.id,
@@ -551,6 +565,48 @@ module Collavre
       ensure
         sched&.destroy
         policy&.destroy
+      end
+
+      test "self-heal folds same-agent orphans into the promoted turn" do
+        # Same agent + same topic = one conversation turn. Promoting both would
+        # answer the same latest comment twice (refresh_deferred_context! points
+        # every waiter at it), so the straggler is absorbed instead.
+        policy = create_policy_with_stuck_detection(enabled: true, queued_orphan_threshold: 5)
+        sched = create_scheduling_policy(topic_max: 2)
+
+        @creative.comments.create!(
+          content: "please respond", topic_id: @topic.id,
+          user: @human_user, skip_dispatch: true
+        )
+
+        w1 = create_queued_task(comment_id: 2040)
+        w2 = create_queued_task(comment_id: 2041)
+
+        Collavre::AiAgentJob.stub(:perform_later, ->(*) { nil }) do
+          StuckDetector.new.detect_and_escalate
+        end
+
+        assert_equal "pending", w1.reload.status
+        assert_equal "cancelled", w2.reload.status,
+                     "a same-agent straggler must be absorbed, not answered separately"
+        assert_includes w1.trigger_event_payload[TaskCoalescer::PAYLOAD_KEY], 2041,
+                        "the absorbed waiter's comment must still reach the agent"
+      ensure
+        sched&.destroy
+        policy&.destroy
+      end
+
+      # A second, independent agent — the shape topic_max > 1 actually serves.
+      def second_agent
+        @second_agent ||= Collavre::User.create!(
+          name: "dev-agent-2",
+          email: "dev2-#{SecureRandom.hex(4)}@agent.test",
+          password: "password123",
+          llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
+          llm_model: "gpt-4",
+          system_prompt: "You are a second developer agent."
+        )
       end
 
       def create_scheduling_policy(topic_max:)
@@ -707,45 +763,6 @@ module Collavre
         assert_nil stuck_items.find { |i| i.type == :queued_orphan }
       ensure
         sched&.destroy
-        policy&.destroy
-      end
-
-      test "fails parent workflow when auto-recovering delegated subtask" do
-        policy = create_policy_with_stuck_detection(enabled: true, task_threshold: 30)
-
-        parent = Collavre::Task.create!(
-          name: "Parent workflow",
-          agent: @ai_agent,
-          status: "running",
-          topic_id: @topic.id,
-          creative_id: @creative.id
-        )
-
-        sub = Collavre::Task.create!(
-          name: "Delegated subtask",
-          agent: @ai_agent,
-          status: "delegated",
-          trigger_event_payload: { "creative" => { "id" => @creative.id } },
-          topic_id: @topic.id,
-          creative_id: @creative.id,
-          parent_task_id: parent.id
-        )
-        sub.update_columns(created_at: 1.hour.ago, updated_at: 1.hour.ago)
-
-        executor = Minitest::Mock.new
-        executor.expect(:fail_subtask!, nil) do |passed_sub, error_message:|
-          passed_sub.id == sub.id && error_message.is_a?(String)
-        end
-
-        Collavre::Comments::WorkflowExecutor.stub(:new, ->(_pt) { executor }) do
-          Collavre::Orchestration::AgentOrchestrator.stub(:dequeue_next_for_topic, ->(_t, _c) { nil }) do
-            StuckDetector.new.detect_and_escalate
-          end
-        end
-
-        assert_equal "failed", sub.reload.status
-        executor.verify
-      ensure
         policy&.destroy
       end
     end

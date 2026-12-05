@@ -1,26 +1,27 @@
 # frozen_string_literal: true
 
+require "json"
+
 module Collavre
   module Topics
-    # When a Topic is deleted, find every non-static recurring cron task that
-    # targets that topic (topic_id stored inside the task's arguments JSON) and
-    # post a system message into the affected creative's Main topic so the user
-    # knows the cron is now orphaned.
-    #
-    # Decision: notify only. The recurring task is intentionally left in place
-    # so the user can decide whether to re-point or cancel it.
+    # When a Topic is deleted, remove every non-static recurring cron task that
+    # targets it and post a system message with a command that recreates the
+    # original cron configuration.
     class OrphanedCronNotifier
       include Collavre::Crons::RecurringTaskArguments
 
-      def initialize(topic_id:, topic_name:)
+      def initialize(topic_id:, topic_name:, creative_id: nil)
         @topic_id = topic_id
         @topic_name = topic_name
+        @creative_id = creative_id
       end
 
       def call
         return if @topic_id.blank?
 
-        matching_tasks.each do |task, args|
+        tasks = matching_tasks
+        tasks.each { |task, _args| task.destroy! }
+        tasks.each do |task, args|
           notify_for(task, args)
         end
       end
@@ -31,16 +32,21 @@ module Collavre
         SolidQueue::RecurringTask.where(static: false).filter_map do |task|
           args = parse_arguments(task)
           target = args["topic_id"]
-          next if target.blank?
-          next unless target.to_i == @topic_id.to_i
+          next unless target.present? ? target.to_i == @topic_id.to_i : implicit_main_task?(task, args)
 
           [ task, args ]
         end
       end
 
+      def implicit_main_task?(task, args)
+        return false unless task.class_name == "Collavre::CronActionJob"
+        return false unless @topic_name == Creative::MAIN_TOPIC_NAME && @creative_id.present?
+
+        recurring_task_creative(task, args)&.effective_origin&.id == @creative_id.to_i
+      end
+
       def notify_for(task, args)
-        creative_id = args["creative_id"] || parse_creative_id_from_key(task.key)
-        creative = Creative.find_by(id: creative_id)
+        creative = recurring_task_creative(task, args)
         return unless creative
 
         # The recurring task stores the original (possibly linked/child) creative
@@ -59,9 +65,22 @@ module Collavre
             "collavre.topics.orphaned_cron_notice",
             topic_name: @topic_name,
             cron_key: task.key,
-            message: args["message"]
+            cron_create_command: cron_create_command(task, creative, args)
           )
         )
+      end
+
+      def cron_create_command(task, creative, args)
+        payload = {
+          creative_id: creative.id,
+          topic_name: @topic_name,
+          schedule: task.schedule,
+          message: args["message"],
+          description: task.description
+        }
+        payload[:once] = true if args["once"] == true
+
+        "/cron_create #{JSON.generate(payload)}"
       end
     end
   end

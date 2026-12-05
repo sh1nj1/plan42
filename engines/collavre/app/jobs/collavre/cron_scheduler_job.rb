@@ -14,6 +14,9 @@ module Collavre
   # `wait: 1.minute`. Boot-time scheduling is handled by the engine
   # initializer (see collavre/engine.rb).
   #
+  # Paused tasks (`paused: true` in their arguments) are skipped entirely;
+  # resuming does not backfill occurrences missed while paused.
+  #
   # Duplicate-execution guard: uses Rails.cache with a per-task, per-minute
   # key so that even if this job runs twice in the same minute window,
   # each task fires at most once. (This cache is process-local and acceptable
@@ -23,6 +26,8 @@ module Collavre
   # duplicate scheduler chains — works across all environments without
   # shared cache infrastructure.
   class CronSchedulerJob < ApplicationJob
+    include Crons::RecurringTaskArguments
+
     queue_as :default
 
     def perform
@@ -30,10 +35,12 @@ module Collavre
       dynamic_tasks = SolidQueue::RecurringTask.where(static: false)
 
       dynamic_tasks.find_each do |task|
+        next if recurring_task_paused?(task)
         next unless schedule_matches?(task, now)
         next if already_dispatched?(task, now)
 
-        enqueue_task(task)
+        next unless dispatch_task(task)
+
         mark_dispatched(task, now)
       end
     ensure
@@ -69,12 +76,14 @@ module Collavre
       job_class = task.class_name.safe_constantize
       unless job_class
         Rails.logger.warn("[CronScheduler] Unknown job class: #{task.class_name} for task #{task.key}")
-        return
+        return false
       end
 
       args = task.arguments || []
       if args.is_a?(Array) && args.first.is_a?(Hash)
-        job_class.perform_later(**args.first.symbolize_keys)
+        keyword_args = args.first.symbolize_keys
+        keyword_args = cron_arguments(task, keyword_args) if task.class_name == CronActionJob.name
+        job_class.perform_later(**keyword_args)
       elsif args.is_a?(Array)
         job_class.perform_later(*args)
       else
@@ -82,8 +91,51 @@ module Collavre
       end
 
       Rails.logger.info("[CronScheduler] Enqueued #{task.class_name} for task #{task.key}")
+      true
     rescue StandardError => e
       Rails.logger.error("[CronScheduler] Failed to enqueue #{task.key}: #{e.message}")
+      false
+    end
+
+    def cron_arguments(task, arguments)
+      arguments.except(:once, :paused).merge(
+        recurring_task_id: run_once?(task) ? nil : task.id
+      )
+    end
+
+    # Pause state is re-checked under the row lock (with_lock reloads the
+    # task), so a pause committed after the unlocked check in #perform still
+    # prevents the run — and keeps a paused run-once task from being deleted.
+    def dispatch_task(task)
+      creative = nil
+      enqueued = task.with_lock do
+        next false if recurring_task_paused?(task)
+        next false unless enqueue_task(task)
+
+        if run_once?(task)
+          creative = once_task_creative(task)
+          task.destroy!
+        end
+        true
+      end
+      Crons::ChangeBroadcaster.call(creative) if creative
+      enqueued
+    rescue ActiveRecord::RecordNotFound
+      false
+    end
+
+    def run_once?(task)
+      return false unless task.class_name == CronActionJob.name
+
+      args = task.arguments
+      return false unless args.is_a?(Array) && args.first.is_a?(Hash)
+
+      args.first.with_indifferent_access[:once] == true
+    end
+
+    def once_task_creative(task)
+      args = task.arguments.first.with_indifferent_access
+      Creative.find_by(id: args[:creative_id])
     end
 
     def reschedule

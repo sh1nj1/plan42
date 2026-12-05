@@ -14,7 +14,7 @@ Gem::Specification.new do |spec|
   spec.metadata["source_code_uri"] = "https://github.com/sh1nj1/plan42"
 
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
-    Dir["{app,config,db,lib}/**/*", "Rakefile", "README.md"]
+    Dir["{app,config,db,lib,skills}/**/*", "Rakefile", "README.md"].select { |path| File.file?(path) }
   end
 
   # Core dependencies - required for the engine to function
@@ -28,15 +28,18 @@ Gem::Specification.new do |spec|
   spec.add_dependency "bcrypt"                 # Password hashing for users
 
   # AI/LLM features
-  spec.add_dependency "ruby_llm"               # LLM integration for AI agents
+  spec.add_dependency "ruby_llm", "~> 2.2.3"               # LLM integration for AI agents
   spec.add_dependency "liquid"                 # Liquid templates for AI system prompts
 
   # Markdown rendering
   spec.add_dependency "commonmarker"           # GitHub-flavored Markdown to HTML
+  spec.add_dependency "rubyzip", "< 4.0"        # PPTX archive parsing
+  spec.add_dependency "diff-lcs"               # Word and line diffs for Creative history
 
   # Integrations
   spec.add_dependency "httparty"               # HTTP client for link previews and APIs
   spec.add_dependency "nokogiri"               # HTML/XML parsing
+  spec.add_dependency "addressable"            # Punycode for the help-link origin check
 
   # Optional dependencies - add to your Gemfile if using these features:
   #
@@ -51,6 +54,4 @@ Gem::Specification.new do |spec|
   # GitHub integration:
   #   gem "octokit"
   #
-  # PPT/PPTX import:
-  #   gem "rubyzip"
 end

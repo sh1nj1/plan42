@@ -2,6 +2,19 @@ module Collavre
   class Comment < ApplicationRecord
     module Approvable
       extend ActiveSupport::Concern
+      include ApprovalGate
+
+      included do
+        # SQL inverse of Comment#approval_action? (action.present?). Approval-surface
+        # messages must never reach an AI agent — not only at the dispatch seams but
+        # also as chat-history/trigger context, including Inbox copies quoting them.
+        scope :without_approval_action, -> {
+          where(action: [ nil, "" ]).where(
+            "quoted_comment_id IS NULL OR quoted_comment_id NOT IN (?)",
+            Comment.unscoped.where.not(action: [ nil, "" ]).select(:id)
+          )
+        }
+      end
 
       # A message that renders an approval button (pending) or an
       # approved/denied status label (decided) in the chat list — i.e. it
@@ -47,7 +60,7 @@ module Collavre
           action_type == "approve_tool"
         end
 
-        if requires_admin && SystemSetting.mcp_tool_approval_required?
+        if requires_admin
           return user.system_admin? ? :ok : :admin_required
         end
 
