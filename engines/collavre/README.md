@@ -199,9 +199,9 @@ user.update(
 
 System prompts support Liquid templates with access to context variables.
 
-Collavre uses RubyLLM `~> 2.1.0` with in-memory conversations, without RubyLLM's
+Collavre uses RubyLLM `~> 2.2.3` with in-memory conversations, without RubyLLM's
 `acts_as` persistence. Collavre owns approval snapshots and token-usage records;
-approval snapshots use the RubyLLM 2.1 message and attachment format. Snapshots
+approval snapshots use the RubyLLM 2.x message and attachment format. Snapshots
 from RubyLLM 1.x are no longer supported. OpenAI chat requests and
 OpenAI-compatible CLI gateways explicitly use the Chat Completions protocol.
 Native OpenAI judgments use the Decisions operation; see the
@@ -227,4 +227,4 @@ $ bin/rails test engines/collavre/test
 
 ## License
 
-The gem is available as open source under the terms of the [MIT License](https://opensource.org/licenses/MIT).
+Collavre is distributed under the [GNU Affero General Public License v3.0](../../LICENSE).

@@ -11,7 +11,7 @@ The host application is designed to be a "shell" that loads core features and op
   - Override host views (Prepend view paths).
   - Add migrations to the main schema.
   - Load I18n locales.
-  - overriding static assets (favicons, logos).
+  - Serve static assets from each engine’s `public/` directory when static serving is enabled.
 
 ## 2. Shared Considerations
 
@@ -26,7 +26,7 @@ The host application is designed to be a "shell" that loads core features and op
 
 ### Testing
 - **Unified Testing**:
-  - `rake test`: Runs tests for both the host application and all engines.
+  - `rake test` and `rake test:system` run the host and engine unit/integration and system suites, respectively.
   - `rails test`: Runs host application tests only.
   - `rails test engines/`: Runs tests for all engines.
   - `npm test`: Runs Jest tests for both host and engines (configured in `jest.config.cjs`).
@@ -49,7 +49,8 @@ collavre/
 │   ├── collavre_github/          # GitHub integration (OAuth, webhooks, PR tools)
 │   ├── collavre_slack/           # Slack integration (channel sync, message dispatch)
 │   ├── collavre_completion_api/  # OpenAI-compatible chat completion API
-│   └── collavre_plan/            # Plans timeline and tagging
+│   ├── collavre_plan/            # Plans timeline and tagging
+│   └── collavre_translation/     # Reader-side creative and comment translation
 ```
 
 ### Engine Responsibilities
@@ -69,6 +70,8 @@ collavre/
   `/v1/chat/completions` and `/v1/models` endpoint, mounted at the root path.
 - **Plan (`engines/collavre_plan/`)** — plan tagging on creatives, the plans
   timeline view, and navigation/toolbar view extensions.
+- **Translation (`engines/collavre_translation/`)** — translates creatives and
+  comments for eligible readers through a dedicated background queue.
 
 > For a per-engine breakdown of models, controllers, services, and routes, see
 > [engines.md](engines.md). To build a new engine, see
