@@ -52,6 +52,8 @@ module Collavre
 
     after_update_commit :check_trigger_loop_completion, if: :trigger_loop_candidate?
     after_update_commit :broadcast_stop_button_removal, if: :became_terminal?
+    # Routing profiles list the agent's recent finished work.
+    after_update_commit -> { Orchestration::AgentProfile.invalidate!(agent_id) }, if: :became_terminal?
     after_update_commit :refresh_suspension_notices, if: :left_suspension?
     after_update_commit :restore_undelivered_dispatches, if: :ended_without_delivering?
 
@@ -148,7 +150,10 @@ module Collavre
       settle_workflow
       recheck_abandoned_replays
       check_trigger_loop_completion if trigger_loop_completion_eligible?
-      broadcast_stop_button_removal if terminal_status?
+      return unless terminal_status?
+
+      broadcast_stop_button_removal
+      Orchestration::AgentProfile.invalidate!(agent_id)
     end
 
     # What a persisted row says about whether this turn ever handed anything
