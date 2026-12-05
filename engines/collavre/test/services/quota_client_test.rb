@@ -52,4 +52,41 @@ class QuotaClientTest < ActiveSupport::TestCase
     end
     assert_empty deltas
   end
+
+  test "an interrupted agent gateway raises a resumable error instead of an AI error reply" do
+    client = Collavre::AiClient.new(vendor: "cli_proxy", model: "test", system_prompt: "", log_interactions: false)
+    conversation = Object.new
+    conversation.define_singleton_method(:with_provider_options) { |**_params| conversation }
+    conversation.define_singleton_method(:after_message) { |&_callback| conversation }
+    conversation.define_singleton_method(:complete) do |&block|
+      block.call(RubyLLM::Chunk.new(role: :assistant, content: "Partial"))
+      begin
+        raise Collavre::GatewayTunnel::Interrupted, "Gateway error: gateway shutting down"
+      rescue Faraday::ConnectionFailed => e
+        raise RubyLLM::ConnectionError, e.message
+      end
+    end
+    conversation.define_singleton_method(:messages) { [] }
+    conversation.define_singleton_method(:tools) { [] }
+    deltas = []
+    client.stub(:build_conversation, conversation) do
+      error = assert_raises(Collavre::GatewayInterruptedError) { client.chat([]) { |delta| deltas << delta } }
+      assert_equal "Gateway error: gateway shutting down", error.message
+    end
+    assert_equal [ "Partial" ], deltas
+    assert_not client.last_handoff_failed?
+  end
+
+  test "an ordinary connection failure keeps the AI error reply" do
+    client = Collavre::AiClient.new(vendor: "cli_proxy", model: "test", system_prompt: "", log_interactions: false)
+    conversation = Object.new
+    conversation.define_singleton_method(:with_provider_options) { |**_params| conversation }
+    conversation.define_singleton_method(:after_message) { |&_callback| conversation }
+    conversation.define_singleton_method(:complete) { raise RubyLLM::ConnectionError, "Connection refused" }
+    conversation.define_singleton_method(:messages) { [] }
+    conversation.define_singleton_method(:tools) { [] }
+    deltas = []
+    client.stub(:build_conversation, conversation) { assert_nil client.chat([]) { |delta| deltas << delta } }
+    assert_match "AI Error", deltas.join
+  end
 end

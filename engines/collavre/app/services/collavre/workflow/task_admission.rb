@@ -35,7 +35,10 @@ module Collavre
       def self.start!(task, execution_job_id: nil)
         if Task.approval_gate_kind?(task.pending_tool_call)
           return task.with_lock do
-            next false unless task.pending_approval? && task.pending_tool_call["decision"]
+            # A decided gate starts from pending_approval, or from pending when
+            # an interrupted continuation was resumed (TaskResumer) or handed
+            # back for a retry; running or finished rows never start again.
+            next false unless task.status.in?(STARTABLE_STATUSES) && task.pending_tool_call["decision"]
 
             start_task!(task, execution_job_id)
           end

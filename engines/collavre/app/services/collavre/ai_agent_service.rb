@@ -9,7 +9,9 @@ module Collavre
     include AiAgent::WorkspaceAuthentication
     include AiAgent::TurnScreening
     include AiAgent::PreDispatch
+    include AiAgent::LostSuspensionRelease
     prepend Quota::AgentExecution
+    prepend AiAgent::GatewayInterruption
     # Compatibility alias for constants moved to AgentLifecycleManager
     CANCEL_CHECK_INTERVAL = AiAgent::AgentLifecycleManager::CANCEL_CHECK_INTERVAL
 

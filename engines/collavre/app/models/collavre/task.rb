@@ -48,7 +48,7 @@ module Collavre
 
     # Why a turn was set aside to be resumed later rather than ended. See
     # Orchestration::TaskResumer, the only writer of the suspension columns.
-    SUSPEND_REASONS = %w[agent_offline server_restart quota].freeze
+    SUSPEND_REASONS = %w[agent_offline server_restart gateway_restart quota].freeze
 
     after_update_commit :check_trigger_loop_completion, if: :trigger_loop_candidate?
     after_update_commit :broadcast_stop_button_removal, if: :became_terminal?
