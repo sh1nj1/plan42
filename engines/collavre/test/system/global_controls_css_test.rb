@@ -14,6 +14,11 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
       <input type="submit" class="primary-action-button" value="Save 저장">
       <button type="button" class="secondary-action-button">Cancel 취소</button>
     </form>
+    <div class="profile-form">
+      <input type="submit" id="bare-submit" value="Update">
+      <input type="submit" id="btn-submit" class="btn btn-primary" value="Save">
+      <input type="submit" id="inline-primary" class="primary-action-button" value="Submit">
+    </div>
     <span class="text-muted">Help</span>
     <small class="form-text">Help</small>
     <div class="comments-popup-actions"><button class="popup-close-btn">×</button></div>
@@ -110,7 +115,11 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
           bg: color('.primary-action-button', 'backgroundColor'),
           muted: color('.text-muted', 'color'),
           helper: color('.form-text', 'color'),
-          outline: getComputedStyle(primary).outlineStyle
+          outline: getComputedStyle(primary).outlineStyle,
+          inputButtons: ['#bare-submit', '#btn-submit', '#inline-primary'].map((selector) => {
+            const style = getComputedStyle(document.querySelector(selector))
+            return [selector, style.paddingLeft !== '4px' && parseFloat(style.paddingLeft) >= 10, style.borderLeftWidth]
+          })
         }
       })()
     JS
@@ -123,5 +132,10 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
     assert_equal muted, geometry["muted"], ".text-muted in #{theme.inspect}"
     assert_equal geometry["muted"], geometry["helper"], ".form-text in #{theme.inspect}"
     assert_equal "solid", geometry["outline"], "primary action focus ring in #{theme.inspect}"
+    # The global button reset must not squeeze input buttons that carry a component class or none at all.
+    geometry["inputButtons"].each do |selector, padded, border|
+      assert padded, "#{selector} keeps button padding in #{theme.inspect}"
+      assert_equal "1px", border, "#{selector} keeps its border in #{theme.inspect}"
+    end
   end
 end

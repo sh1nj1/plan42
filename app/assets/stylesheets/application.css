@@ -71,6 +71,20 @@ textarea {
     border: 1px solid var(--color-border);
 }
 
+/* Unclassed input buttons (e.g. a bare f.submit) no longer share the input
+ * surface, so give them a neutral button box instead of the compact reset. */
+input:where([type="submit"], [type="button"], [type="reset"]):not([class]) {
+    box-sizing: border-box;
+    min-height: 36px;
+    padding: 7px 0.9em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-2);
+    background: var(--color-btn-bg);
+    color: var(--color-btn-text);
+    line-height: 1.25;
+    cursor: pointer;
+}
+
 input[type="submit"]:disabled {
     opacity: 0.5;
     cursor: not-allowed;
