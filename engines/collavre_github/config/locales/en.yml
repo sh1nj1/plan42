@@ -46,7 +46,7 @@ en:
       resync_started: "Re-sync started. The tree will update shortly."
     agent_access:
       label: "Allow AI agents to use my GitHub account for git and gh"
-      hint: "Only for tasks you requested, and only on repositories linked to the task's creative. Every use is recorded in tool usage."
+      hint: "Lent only for tasks you requested, and only when the task's creative is linked to the repository. The lent token itself is your full GitHub token: while lent it works on every repository your account can access. Every lend is recorded in tool usage."
       save_error: "Failed to save the AI agent access setting."
     credentials:
       errors:

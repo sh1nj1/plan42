@@ -143,7 +143,7 @@ check again later if dispatch is pending. `needs_attention` takes priority over
 successfully; read the returned reply summaries to verify the requested outcome.
 
 ### GitHub: git and gh without a local GitHub token
-Collavre lends the GitHub account of the person who requested your task to local `git` and `gh`. Nothing is stored locally; git talks to GitHub directly.
+Collavre lends the GitHub account of the person who requested your task to local `git` and `gh`. The collavre helper keeps nothing on disk; git talks to GitHub directly.
 
 ```bash
 # Once per machine (or --local for one repository)
@@ -154,7 +154,7 @@ COLLAVRE_TASK_ID=<task_id> git push origin my-branch
 COLLAVRE_TASK_ID=<task_id> collavre gh pr create --title "..." --body "..."
 ```
 
-- Works only when the requester turned on "Allow AI agents to use my GitHub account" in the GitHub integration settings, and only for repositories linked to the task's creative (or its ancestors).
+- Works only when the requester turned on "Allow AI agents to use my GitHub account" in the GitHub integration settings, and only for repositories linked to the task's creative (or its ancestors). The linked repository is a condition for lending, not a limit on the token: use it only for the repository you asked for.
 - Never print or capture the token: do not call `/github/api/token` yourself, do not run `collavre git-credential get` by hand, and do not echo `GH_TOKEN`.
 - A refusal is printed by git as `collavre: <reason>`; report it to the requester instead of working around it.
 

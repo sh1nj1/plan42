@@ -258,7 +258,9 @@ function postMultipartFile(baseUrl, token, creativeId, filePath) {
 
 // --- GitHub credentials (git credential helper / gh wrapper) ---
 // The token is handed only to git (helper stdout) or to the gh child process
-// (GH_TOKEN). It is never printed, stored or passed on a command line.
+// (GH_TOKEN). collavre itself never prints it to a terminal, writes it to disk
+// or passes it on a command line; what git or gh does with it afterwards is
+// up to their own configuration.
 function postJson(baseUrl, token, pathname, payload) {
   return new Promise((resolve, reject) => {
     const url = new URL(`${baseUrl.replace(/\/+$/, "")}${pathname}`);
@@ -656,9 +658,10 @@ const commands = {
     process.exit(code);
   },
 
-  // Makes git ask Collavre for github.com credentials, and only Collavre:
-  // the empty helper drops helpers configured earlier (e.g. osxkeychain),
-  // so the borrowed token is never stored on disk.
+  // Makes git ask Collavre for github.com credentials: the empty helper drops
+  // helpers configured earlier (e.g. a system-wide osxkeychain), so they are
+  // not asked to store the borrowed token. A helper added later or in a
+  // higher-priority config (e.g. --local after --global) is still consulted.
   "git-setup"(argv) {
     const { args } = parseArgs(argv);
     const scope = args.local ? "--local" : "--global";
