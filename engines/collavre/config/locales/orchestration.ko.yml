@@ -64,6 +64,7 @@ ko:
       strategy_round_robin: "메시지마다 에이전트를 순환"
       strategy_bid: "관련성 점수에 따라 에이전트 선택"
       strategy_jev_bid: "Jev 판정 모델이 응답할 에이전트를 고르거나 응답하지 않기로 결정; 확신이 낮거나 사용할 수 없으면 bid로 대체"
+      strategy_jev_bid_scope_hint: "Creative 하나에만 적용하려면 arbitration overrides에 scope_type: Creative, 해당 Creative의 scope_id, config의 strategy: jev_bid를 추가하세요."
       scheduling_options: "스케줄링 옵션"
       opt_max_concurrent: "에이전트당 최대 동시 작업 수"
       opt_daily_token: "일일 토큰 사용량 한도"

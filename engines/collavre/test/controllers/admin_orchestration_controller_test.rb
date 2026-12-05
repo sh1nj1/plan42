@@ -89,6 +89,7 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
 
     assert_select "code", "jev_bid"
     assert_includes response.body, I18n.t("admin.orchestration.strategy_jev_bid")
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("admin.orchestration.strategy_jev_bid_scope_hint"))
   end
 
   test "accepts jev_bid as a creative-scoped arbitration override" do
