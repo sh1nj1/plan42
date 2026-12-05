@@ -220,6 +220,30 @@ class ApprovalGateTest < ActiveSupport::TestCase
     assert_match "Not executed", @chat.messages.last.content
   end
 
+  test "a snapshot restored after a later suspension tells the turn what it already did" do
+    comment = pause
+    Collavre::Comments::ApprovalGateDecision.new(comment, @user).call("approved")
+    @task.reload
+    resume_context = { "reason" => "gateway_restart", "attempt" => 1, "partial_reply" => "Deployed half" }
+    @task.update_columns(suspended_at: 1.second.from_now,
+                         trigger_event_payload: @task.trigger_event_payload.merge("resume_context" => resume_context))
+
+    assert @client.send(:restore_approval_gate)
+    assert_equal :user, @chat.messages.last.role
+    assert_includes @chat.messages.last.content, "Deployed half"
+  end
+
+  test "a suspension from before the approval pause adds no stale resume note" do
+    @task.update_columns(suspended_at: 1.minute.ago,
+                         trigger_event_payload: @task.trigger_event_payload.merge("resume_context" => { "reason" => "server_restart" }))
+    comment = pause
+    Collavre::Comments::ApprovalGateDecision.new(comment, @user).call("approved")
+    @task.reload
+
+    assert @client.send(:restore_approval_gate)
+    assert_equal :tool, @chat.messages.last.role
+  end
+
   test "pending decision and cancellation cannot silently resume" do
     pause
     assert_raises(Collavre::CancelledError) { @client.send(:restore_approval_gate) }

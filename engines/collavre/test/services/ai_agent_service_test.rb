@@ -89,6 +89,57 @@ class AiAgentServiceTest < ActiveSupport::TestCase
     end
     assert_equal "cancelled", @task.reload.status
     assert_nil @task.suspend_reason
+    assert_nil @task.reply_comment, "the cancelled turn's placeholder must not outlive it"
+    assert @task.task_actions.exists?(action_type: "cancelled")
+  end
+
+  test "gateway interruption losing to an external failure records it as failed" do
+    @task.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(@task.trigger_event_payload))
+    task = @task
+    client = Object.new
+    client.define_singleton_method(:handed_off?) { false }
+    client.define_singleton_method(:chat) do |*args, **kwargs, &block|
+      Collavre::Task.where(id: task.id).update_all(status: "failed")
+      raise Collavre::GatewayInterruptedError, "Gateway error: gateway shutting down"
+    end
+    AiClient.stub(:new, client) do
+      assert_raises(Collavre::CancelledError) { AiAgentService.new(@task).call }
+    end
+    assert @task.task_actions.exists?(action_type: "failed")
+  end
+
+  test "gateway interruption losing to a newer execution only takes back its own placeholder" do
+    @task.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(@task.trigger_event_payload))
+    task = @task
+    client = Object.new
+    client.define_singleton_method(:handed_off?) { false }
+    client.define_singleton_method(:chat) do |*args, **kwargs, &block|
+      fresh = Collavre::Task.find(task.id)
+      fresh.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(fresh.trigger_event_payload))
+      raise Collavre::GatewayInterruptedError, "Gateway error: gateway shutting down"
+    end
+    AiClient.stub(:new, client) do
+      assert_raises(Collavre::CancelledError) { AiAgentService.new(@task).call }
+    end
+    assert_equal "running", @task.reload.status
+    assert_nil @task.reply_comment
+    assert_not @task.task_actions.exists?(action_type: "cancelled")
+  end
+
+  test "quota suspension losing to a stop runs cancellation cleanup" do
+    @task.update!(trigger_event_payload: Collavre::Orchestration::ExecutionFence.stamp(@task.trigger_event_payload))
+    task = @task
+    client = Object.new
+    client.define_singleton_method(:handed_off?) { false }
+    client.define_singleton_method(:chat) do |*args, **kwargs, &block|
+      Collavre::Task.where(id: task.id).update_all(status: "cancelled")
+      raise Collavre::Quota::ExceededError.new(reset_at: 1.hour.from_now)
+    end
+    AiClient.stub(:new, client) do
+      assert_raises(Collavre::CancelledError) { AiAgentService.new(@task).call }
+    end
+    assert_nil @task.reload.reply_comment
+    assert @task.task_actions.exists?(action_type: "cancelled")
   end
 
   [

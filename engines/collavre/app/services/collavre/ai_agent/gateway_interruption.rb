@@ -24,7 +24,10 @@ module Collavre
                  execution_generation: @gateway_execution_generation
         )
         # Lost the race to a Stop, a reply or a newer execution.
-        raise CancelledError unless suspended
+        unless suspended
+          release_lost_suspension(@gateway_execution_generation)
+          raise CancelledError
+        end
 
         @lifecycle_manager&.broadcast_status("idle")
         raise TaskSuspendedError

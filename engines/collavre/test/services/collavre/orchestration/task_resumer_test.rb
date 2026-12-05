@@ -434,6 +434,28 @@ module Collavre
         assert_equal "suspended", task.reload.status
       end
 
+      test "a turn interrupted after its approval gate was decided starts again once resumed" do
+        gate = { "kind" => "approval_gate", "tool_name" => "approval_request", "tool_call_id" => "gate-1",
+                 "decision" => { "decision" => "approved" }, "requested_at" => 1.minute.ago.iso8601 }
+        task = task_for(status: "running", pending_tool_call: gate)
+        TaskResumer.suspend!(task, reason: :gateway_restart)
+        assert_equal gate, task.reload.pending_tool_call
+        assert_includes task.trigger_event_payload.dig(ResumeContext::KEY, "actions"), "tool approval_request (approved)"
+
+        assert_equal :resumed, TaskResumer.resume!(task)
+        assert_equal "pending", task.reload.status
+        assert Workflow::TaskAdmission.start!(task, execution_job_id: "resumed")
+        assert_equal "running", task.reload.status
+        assert_not Workflow::TaskAdmission.start!(task, execution_job_id: "duplicate")
+      end
+
+      test "an undecided approval gate never starts from pending" do
+        task = task_for(status: "pending", pending_tool_call: { "kind" => "approval_gate", "tool_call_id" => "gate-1" })
+
+        assert_not Workflow::TaskAdmission.start!(task)
+        assert_equal "pending", task.reload.status
+      end
+
       test "a second job for a resumed turn that already started does nothing" do
         task = task_for(status: "pending")
         assert Workflow::TaskAdmission.start!(task, execution_job_id: "first")
