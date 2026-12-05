@@ -17,6 +17,12 @@ module CollavreGithub
 
     scope :rotation_due, ->(now = Time.current) { where(token_leased_until: ..(now - ROTATION_GRACE)) }
 
+    # A token just issued by GitHub (OAuth callback): not lent anywhere yet and
+    # not revoked.
+    def assign_fresh_token(new_token)
+      assign_attributes(token: new_token, token_leased_until: nil, token_revoked_at: nil)
+    end
+
     def reconnect_required?
       token_revoked_at.present?
     end

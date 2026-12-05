@@ -15,10 +15,7 @@ module CollavreGithub
         account.user_id = Current.user.id
       end
 
-      account.token = auth.credentials.token
-      # A fresh token from GitHub: not lent anywhere and not revoked.
-      account.token_leased_until = nil
-      account.token_revoked_at = nil
+      account.assign_fresh_token(auth.credentials.token)
       account.login = auth.info.nickname
       account.name = auth.info.name
       account.avatar_url = auth.info.image
