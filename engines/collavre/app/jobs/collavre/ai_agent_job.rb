@@ -6,6 +6,7 @@ module Collavre
     # Allow resuming a task that was pending approval
     def perform(agent_id_or_task, event_name = nil, context = nil, replay_identity = nil)
       return if Orchestration::ExecutionFence.retired?(job_id)
+      return if Orchestration::RedeliveredExecution.recover!(job_id)
 
       agent_id_or_task = Orchestration::TaskResumer.reclaimed_task(job_id) || agent_id_or_task
       if agent_id_or_task.is_a?(Task)

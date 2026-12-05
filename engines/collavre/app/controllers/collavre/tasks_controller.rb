@@ -39,7 +39,11 @@ module Collavre
       previous_status = task.cancel_if_active!
       return head :unprocessable_entity unless previous_status
 
-      held_slot_without_worker = Task::HELD_SLOT_WITHOUT_WORKER.include?(previous_status)
+      # A running task normally drains through its live worker. One whose worker
+      # is gone (shut down mid-turn by a deploy) never will, and the waiters
+      # behind it would sit queued until stuck detection — drain here instead.
+      held_slot_without_worker = Task::HELD_SLOT_WITHOUT_WORKER.include?(previous_status) ||
+        (previous_status == "running" && !Collavre::Orchestration::ExecutionOwner.alive?(task))
 
       # The third door a waiter leaves the queue through without ever being
       # promoted — "queued" is in the whitelist above, so the user's own stop

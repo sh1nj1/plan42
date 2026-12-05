@@ -69,6 +69,24 @@ The implementation targets the installed Solid Queue 1.7.0 behavior:
   retryable. Escalation
   at the resume limit also retires the old job.
 
+- A forced shutdown can also *release* a claim instead of failing it: when the
+  supervisor's shutdown timeout is exceeded during a deploy it terminates the
+  workers and returns their claimed jobs to the ready queue, so the same
+  `AiAgentJob` runs again on the new worker with no failed execution left
+  behind. `AiAgentJob` therefore checks at entry
+  (`Orchestration::RedeliveredExecution`) whether a non-pending task already
+  carries its job ID. A `running` task (or a `delegated` one whose handoff is
+  still `pending`) is an attempt whose owner is gone: it is suspended with
+  `server_restart`, the job ID is tombstoned and the task resumed, exactly as
+  above. A task that already settled, or a delegated turn whose handoff
+  started, is left alone and the re-run dispatches nothing. Pending (reclaimed
+  by queue retry) and failed tasks keep the queue-retry rules.
+- Stopping a `running` task from the UI drains its topic queue and releases
+  the agent slot when `Orchestration::ExecutionOwner` finds no live owner for
+  the recorded job (no claim, or a claim whose process heartbeat expired).
+  With a live owner the worker's own `ensure` drains, as before; a task
+  without recorded ownership is treated as owned.
+
 Worker startup schedules recovery. The real `on_worker_stop` hook schedules
 another sweep after the drain timeout. It does not install a signal handler:
 Solid Queue retains control of TERM and forced termination. For AI workers,
