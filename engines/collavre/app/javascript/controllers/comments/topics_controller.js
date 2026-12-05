@@ -1622,8 +1622,10 @@ export default class extends Controller {
 	}
 
 	clearReloadTopicPick(creativeId, topicId) {
-		const pick = this.readReloadTopicPick()
-		if (pick?.creativeId !== String(creativeId) || pick?.topicId !== topicId) return
+		const matches = pick => pick?.creativeId === String(creativeId) &&
+			(topicId === undefined || pick.topicId === topicId)
+		if (matches(this.reloadTopicPick)) this.reloadTopicPick = undefined
+		if (!matches(this.readReloadTopicPick())) return
 
 		try {
 			sessionStorage.removeItem(this.reloadTopicPickKey)
@@ -2348,6 +2350,7 @@ export default class extends Controller {
                 // the debounce with the broadcast's own value, so only the path
                 // that does not follow has anything to cancel.
                 if (!this.hasDeepLinkSelection) {
+					this.clearReloadTopicPick(this.creativeId)
                     // The save belonged to the controller Turbo replaced, not to a
                     // new pick in this one. Reflect its committed preference without
                     // creating another pending pick or writing it back to the server.

@@ -102,6 +102,18 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     }
   })
 
+  test('a newer selection from another tab supersedes the pending reload selection', () => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    expect(controller.readReloadTopicPick()).toEqual({ creativeId: '42', topicId: '3' })
+
+    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2 })
+
+    expect(controller.currentTopicId).toBe('2')
+    expect(controller.readReloadTopicPick()).toBeNull()
+    expect(saveLastTopic).not.toHaveBeenCalled()
+  })
+
   // The user picked a topic while the strip was still fetching. The server's
   // last_topic_id still names the topic they left, because the save for the new
   // pick is debounced and has not landed. Honouring it throws the click away.
