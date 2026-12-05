@@ -343,5 +343,20 @@ module Collavre
         CronSchedulerJob.perform_now
       end
     end
+
+    test "rechecks the paused state under the lock before running a run-once task" do
+      task = SolidQueue::RecurringTask.create!(
+        key: "cron_test_paused_race", class_name: "Collavre::CronActionJob", schedule: "*/5 * * * *",
+        queue_name: "default", static: false,
+        arguments: [ { creative_id: 1, topic_id: nil, agent_id: 1, message: "test", once: true } ]
+      )
+      stale = SolidQueue::RecurringTask.find(task.id)
+      task.update!(arguments: [ task.arguments.first.merge("paused" => true) ])
+
+      assert_no_enqueued_jobs(only: Collavre::CronActionJob) do
+        assert_equal false, CronSchedulerJob.new.send(:dispatch_task, stale)
+      end
+      assert SolidQueue::RecurringTask.exists?(task.id)
+    end
   end
 end

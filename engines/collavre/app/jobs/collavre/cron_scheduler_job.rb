@@ -103,17 +103,22 @@ module Collavre
       )
     end
 
+    # Pause state is re-checked under the row lock (with_lock reloads the
+    # task), so a pause committed after the unlocked check in #perform still
+    # prevents the run — and keeps a paused run-once task from being deleted.
     def dispatch_task(task)
-      return task.with_lock { enqueue_task(task) } unless run_once?(task)
-
-      creative = once_task_creative(task)
+      creative = nil
       enqueued = task.with_lock do
+        next false if recurring_task_paused?(task)
         next false unless enqueue_task(task)
 
-        task.destroy!
+        if run_once?(task)
+          creative = once_task_creative(task)
+          task.destroy!
+        end
         true
       end
-      Crons::ChangeBroadcaster.call(creative) if enqueued && creative
+      Crons::ChangeBroadcaster.call(creative) if creative
       enqueued
     rescue ActiveRecord::RecordNotFound
       false

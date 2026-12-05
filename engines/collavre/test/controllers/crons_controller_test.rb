@@ -63,6 +63,16 @@ class CronsControllerTest < ActionDispatch::IntegrationTest
     assert_equal I18n.t("collavre.crons.message_required"), response.parsed_body.fetch("error")
   end
 
+  test "rejects a paused value that is not a boolean" do
+    [ "typo", nil ].each do |value|
+      patch collavre.creative_cron_url(@creative, @task.key), params: { paused: value }, as: :json
+
+      assert_response :unprocessable_entity
+      assert_equal I18n.t("collavre.crons.paused_invalid"), response.parsed_body.fetch("error")
+      assert_not @task.reload.arguments.first.stringify_keys.key?("paused")
+    end
+  end
+
   test "rejects an empty cron message" do
     patch collavre.creative_cron_url(@creative, @task.key), params: { message: "" }, as: :json
 

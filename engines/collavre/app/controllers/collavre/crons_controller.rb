@@ -7,11 +7,16 @@ module Collavre
     before_action :set_creative
     before_action :require_creative_write!
 
+    PAUSED_VALUES = { true => true, false => false, "true" => true, "false" => false }.freeze
+
     def update
       task = find_recurring_task
       return head :not_found unless task
 
       changes = update_params
+      if changes[:paused] == :invalid
+        return render json: { error: t("collavre.crons.paused_invalid") }, status: :unprocessable_entity
+      end
       if changes.empty? || changes.key?(:message) && changes[:message].blank?
         return render json: { error: t("collavre.crons.message_required") }, status: :unprocessable_entity
       end
@@ -40,7 +45,7 @@ module Collavre
     def update_params
       changes = {}
       changes[:message] = params[:message].to_s if params.key?(:message)
-      changes[:paused] = ActiveModel::Type::Boolean.new.cast(params[:paused]) if params.key?(:paused)
+      changes[:paused] = PAUSED_VALUES.fetch(params[:paused], :invalid) if params.key?(:paused)
       changes
     end
 

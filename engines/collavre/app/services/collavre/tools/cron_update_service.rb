@@ -38,20 +38,14 @@ module Tools
         return { error: "No write permission to update this cron job", key: key }
       end
 
-      if schedule.present?
-        parsed = Fugit.parse(schedule)
-        unless parsed.is_a?(Fugit::Cron)
-          return { error: "Invalid cron schedule: #{schedule}. Use cron syntax like '0 9 * * *'." }
-        end
-        task.schedule = schedule
+      if schedule.present? && !Fugit.parse(schedule).is_a?(Fugit::Cron)
+        return { error: "Invalid cron schedule: #{schedule}. Use cron syntax like '0 9 * * *'." }
       end
 
-      new_args = updated_arguments(args, message: message, paused: paused)
-      task.arguments = [ new_args.symbolize_keys ] unless new_args == args
-
-      task.description = description if description.present?
-
-      return { error: "Failed to update cron job", details: task.errors.full_messages } unless task.save
+      saved = task.with_lock do
+        apply_changes(task, schedule: schedule, message: message, description: description, paused: paused)
+      end
+      return { error: "Failed to update cron job", details: task.errors.full_messages } unless saved
 
       Crons::ChangeBroadcaster.call(creative)
 
@@ -60,12 +54,24 @@ module Tools
         key: task.key,
         schedule: task.schedule,
         description: task.description,
-        paused: recurring_task_paused?(task, new_args),
+        paused: recurring_task_paused?(task),
         next_run: task.next_time&.iso8601
       }
     end
 
     private
+
+    # Runs under the task's row lock (with_lock reloads the record first), so
+    # the arguments merged here are the latest committed ones. This keeps a
+    # concurrent message edit from overwriting a pause, and vice versa.
+    def apply_changes(task, schedule:, message:, description:, paused:)
+      args = parse_arguments(task)
+      new_args = updated_arguments(args, message: message, paused: paused)
+      task.arguments = [ new_args.symbolize_keys ] unless new_args == args
+      task.schedule = schedule if schedule.present?
+      task.description = description if description.present?
+      task.save
+    end
 
     def updated_arguments(args, message:, paused:)
       args = args.merge("message" => message) if message.present?
