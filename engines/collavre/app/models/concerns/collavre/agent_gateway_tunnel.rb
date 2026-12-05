@@ -129,7 +129,8 @@ module Collavre
         completion_key: completion_key.presence,
         identity_secret: identity_secret.presence,
         workspace_mode: workspace_mode,
-        provisioning: true
+        provisioning: true,
+        tunnel: GatewayTunnel.proxy_timing
       }
     end
 
