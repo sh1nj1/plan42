@@ -19,11 +19,7 @@ module CollavreGithub
 
         render json: {
           connected: account.present?,
-          account: account && {
-            login: account.login,
-            name: account.name,
-            avatar_url: account.avatar_url
-          },
+          account: account&.slice(:login, :name, :avatar_url, :agent_access_enabled),
           selected_repositories: links.map(&:repository_full_name),
           all_repositories: all_repositories,
           webhooks: serialize_webhooks(links),

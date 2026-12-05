@@ -6,7 +6,8 @@ module Collavre
     # internal: RubyLLM tool loop of an in-process agent
     # mcp: external client calling Collavre tools through /mcp
     # cli_proxy: tool events reported by cli-openai-proxy (x_cli_events)
-    SOURCES = %w[internal mcp cli_proxy].freeze
+    # credential: a GitHub credential lent to local git / gh (CollavreGithub::CredentialGrant)
+    SOURCES = %w[internal mcp cli_proxy credential].freeze
 
     validates :event_key, :execution_id, :tool_name, :occurred_at, presence: true
     validates :source, inclusion: { in: SOURCES }

@@ -17,6 +17,29 @@ module CollavreGithub
       data = JSON.parse(response.body)
       assert_equal @account.login, data["login"]
       assert_equal @account.name, data["name"]
+      assert_equal false, data["agent_access_enabled"]
+    end
+
+    test "update turns AI agent access on and off" do
+      sign_in_as(@user)
+
+      patch "/github/account", params: { agent_access_enabled: true }, as: :json
+      assert_response :success
+      assert_equal true, response.parsed_body["agent_access_enabled"]
+      assert @account.reload.agent_access_enabled?
+
+      patch "/github/account", params: {}, as: :json
+      assert_equal false, response.parsed_body["agent_access_enabled"]
+      assert_not @account.reload.agent_access_enabled?
+    end
+
+    test "update requires a connected account" do
+      @account.destroy!
+      sign_in_as(@user)
+
+      patch "/github/account", params: { agent_access_enabled: true }, as: :json
+
+      assert_response :unprocessable_entity
     end
 
     test "show returns error when not connected" do
