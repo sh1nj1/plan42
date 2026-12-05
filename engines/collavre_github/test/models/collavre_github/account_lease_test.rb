@@ -8,13 +8,37 @@ module CollavreGithub
       @account = create_github_account(create_user(email: "lease@example.com"))
     end
 
-    test "a lease lasts LEASE_DURATION and only ever extends" do
+    test "a lease lasts LEASE_DURATION, only ever extends, and stops at MAX_LEASE_SPAN" do
       now = Time.current.change(usec: 0)
 
-      assert_equal now + Account::LEASE_DURATION, @account.lease_token!(now)
-      assert_equal now + Account::LEASE_DURATION, @account.reload.token_leased_until
-      assert_equal now + 5.minutes + Account::LEASE_DURATION, @account.lease_token!(now + 5.minutes)
-      assert_equal now + 5.minutes + Account::LEASE_DURATION, @account.lease_token!(now - 1.hour)
+      @account.extend_lease!(now)
+      assert_equal [ now, now + Account::LEASE_DURATION ], [ @account.reload.token_lent_at, @account.token_leased_until ]
+      @account.extend_lease!(now + 5.minutes)
+      assert_equal now + 5.minutes + Account::LEASE_DURATION, @account.reload.token_leased_until
+      @account.extend_lease!(now - 1.hour)
+      assert_equal now + 5.minutes + Account::LEASE_DURATION, @account.reload.token_leased_until
+      @account.extend_lease!(now + Account::MAX_LEASE_SPAN - 1.minute)
+      assert_equal [ now, now + Account::MAX_LEASE_SPAN ], [ @account.reload.token_lent_at, @account.token_leased_until ]
+    end
+
+    test "a lease is exhausted at MAX_LEASE_SPAN or once rotation is due" do
+      now = Time.current.change(usec: 0)
+      assert_not @account.lease_exhausted?(now)
+
+      @account.update!(token_lent_at: now - Account::MAX_LEASE_SPAN + 1.second, token_leased_until: now + 1.minute)
+      assert_not @account.lease_exhausted?(now)
+      assert @account.lease_exhausted?(now + 1.second)
+
+      @account.update!(token_lent_at: now - 1.hour, token_leased_until: now - Account::ROTATION_GRACE)
+      assert @account.lease_exhausted?(now)
+    end
+
+    test "a fresh token from GitHub starts with no lease" do
+      @account.update!(token_lent_at: 1.hour.ago, token_leased_until: 1.minute.from_now, token_revoked_at: 1.minute.ago)
+      @account.assign_fresh_token("gho_fresh")
+
+      assert_equal [ "gho_fresh", nil, nil, nil ],
+                   [ @account.token, @account.token_lent_at, @account.token_leased_until, @account.token_revoked_at ]
     end
 
     test "rotation is due ROTATION_GRACE after the lease ends" do

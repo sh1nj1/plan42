@@ -3,11 +3,14 @@ module CollavreGithub
     self.table_name = "github_accounts"
 
     # A token lent to local git / gh is usable for LEASE_DURATION after the
-    # last grant. ROTATION_GRACE later the token is reset (TokenRotation), so a
-    # lent token outlives its last grant by at most LEASE_DURATION + ROTATION_GRACE
-    # (+ the rotation job interval).
+    # last grant, but leases of one token value never extend past
+    # MAX_LEASE_SPAN after it was first lent. ROTATION_GRACE after the lease
+    # ends the token is reset (TokenRotation). A grant that finds the lease
+    # exhausted, or the rotation overdue, resets the token itself before
+    # lending, so no grant hands out a token older than MAX_LEASE_SPAN.
     LEASE_DURATION = 30.minutes
     ROTATION_GRACE = 10.minutes
+    MAX_LEASE_SPAN = 2.hours
 
     belongs_to :user, class_name: "::User"
     has_many :repository_links, class_name: "CollavreGithub::RepositoryLink",
@@ -20,7 +23,7 @@ module CollavreGithub
     # A token just issued by GitHub (OAuth callback): not lent anywhere yet and
     # not revoked.
     def assign_fresh_token(new_token)
-      assign_attributes(token: new_token, token_leased_until: nil, token_revoked_at: nil)
+      assign_attributes(token: new_token, token_leased_until: nil, token_lent_at: nil, token_revoked_at: nil)
     end
 
     def reconnect_required?
@@ -31,14 +34,22 @@ module CollavreGithub
       token_leased_until.present? && token_leased_until <= now - ROTATION_GRACE
     end
 
-    # Marks the token as lent until now + LEASE_DURATION (never shortening an
-    # earlier lease). The row lock serializes this with TokenRotation, so the
-    # token read here is the one that stays valid for the whole lease.
-    def lease_token!(now = Time.current)
-      with_lock do
-        update!(token_leased_until: [ token_leased_until, now + LEASE_DURATION ].compact.max)
-      end
-      token_leased_until
+    # The current token value may not be lent again: its rotation is overdue
+    # or it has been lent for MAX_LEASE_SPAN already.
+    def lease_exhausted?(now = Time.current)
+      return false unless token_lent_at
+
+      rotation_due?(now) || now >= token_lent_at + MAX_LEASE_SPAN
+    end
+
+    # Marks the token as lent until now + LEASE_DURATION, never shortening an
+    # earlier lease and never past MAX_LEASE_SPAN after the first lend. The
+    # caller holds the row lock (CredentialGrant#lend), which serializes this
+    # with TokenRotation.
+    def extend_lease!(now = Time.current)
+      lent_at = token_lent_at || now
+      leased_until = [ [ token_leased_until, now + LEASE_DURATION ].compact.max, lent_at + MAX_LEASE_SPAN ].min
+      update!(token_lent_at: lent_at, token_leased_until: leased_until)
     end
   end
 end

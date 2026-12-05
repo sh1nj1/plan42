@@ -62,6 +62,7 @@ ko:
         not_connected: "연결된 GitHub 계정이 없습니다. Collavre에서 크리에이티브의 GitHub 연동 설정으로 연결하세요."
         reconnect_required: "GitHub가 이 계정의 토큰을 더 이상 받지 않습니다. 계정 소유자가 크리에이티브의 GitHub 연동 설정에서 GitHub를 다시 연결해야 합니다."
         rate_limited: "GitHub 자격 증명 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+        rotation_failed: "GitHub 토큰을 갱신하지 못했습니다. 잠시 후 다시 시도하세요."
     errors:
       not_connected: "GitHub 계정이 연결되지 않았습니다"
       forbidden: "이 작업을 수행할 권한이 없습니다"

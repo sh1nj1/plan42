@@ -62,6 +62,7 @@ en:
         not_connected: "No GitHub account is connected. Connect one from the creative's GitHub integration settings in Collavre."
         reconnect_required: "GitHub no longer accepts this account's token. The account owner must reconnect GitHub from the creative's GitHub integration settings."
         rate_limited: "Too many GitHub credential requests. Try again later."
+        rotation_failed: "Could not renew the GitHub token. Try again shortly."
     errors:
       not_connected: "GitHub account not connected"
       forbidden: "You don't have permission to perform this action"

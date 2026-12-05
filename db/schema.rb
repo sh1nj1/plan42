@@ -510,6 +510,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
     t.string "token", null: false
     t.datetime "token_expires_at"
     t.datetime "token_leased_until"
+    t.datetime "token_lent_at"
     t.datetime "token_revoked_at"
     t.datetime "token_rotated_at"
     t.datetime "updated_at", null: false

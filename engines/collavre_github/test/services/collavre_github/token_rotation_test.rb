@@ -9,7 +9,7 @@ module CollavreGithub
     setup do
       @account = create_github_account(create_user(email: "rotate@example.com"), token: "gho_old")
       @now = Time.current.change(usec: 0)
-      @account.update!(token_leased_until: @now - Account::ROTATION_GRACE - 1.minute)
+      @account.update!(token_lent_at: @now - 1.hour, token_leased_until: @now - Account::ROTATION_GRACE - 1.minute)
       @settings = { github_client_id: "client-123", github_client_secret: "secret-456" }
     end
 
@@ -22,7 +22,8 @@ module CollavreGithub
 
       assert_requested stub
       @account.reload
-      assert_equal [ "gho_new", nil, @now ], [ @account.token, @account.token_leased_until, @account.token_rotated_at ]
+      assert_equal [ "gho_new", nil, nil, @now ],
+                   [ @account.token, @account.token_lent_at, @account.token_leased_until, @account.token_rotated_at ]
     end
 
     test "uses the configured API endpoint" do
@@ -51,7 +52,8 @@ module CollavreGithub
       assert_equal :revoked, rotate
 
       @account.reload
-      assert_equal [ "gho_old", nil, @now ], [ @account.token, @account.token_leased_until, @account.token_revoked_at ]
+      assert_equal [ "gho_old", nil, nil, @now ],
+                   [ @account.token, @account.token_lent_at, @account.token_leased_until, @account.token_revoked_at ]
       assert @account.reconnect_required?
     end
 

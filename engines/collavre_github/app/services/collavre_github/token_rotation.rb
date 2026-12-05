@@ -26,20 +26,22 @@ module CollavreGithub
       @account.with_lock do
         next :skipped unless @account.rotation_due?(@now)
 
-        rotate
+        rotate!
       end
     end
 
-    private
-
-    def rotate
+    # Resets the token now. The caller must hold the account's row lock.
+    # Returns :rotated or :revoked; other GitHub failures raise.
+    def rotate!
       new_token = app_client.reset_token(@account.token)[:token]
-      @account.update!(token: new_token, token_leased_until: nil, token_rotated_at: @now)
+      @account.update!(token: new_token, token_leased_until: nil, token_lent_at: nil, token_rotated_at: @now)
       :rotated
     rescue Octokit::NotFound
-      @account.update!(token_leased_until: nil, token_revoked_at: @now)
+      @account.update!(token_leased_until: nil, token_lent_at: nil, token_revoked_at: @now)
       :revoked
     end
+
+    private
 
     def app_client
       options = { client_id: setting(:github_client_id), client_secret: setting(:github_client_secret),
