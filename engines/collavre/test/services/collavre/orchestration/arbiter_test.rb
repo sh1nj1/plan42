@@ -302,6 +302,24 @@ module Collavre
         assert_equal agent_ruby, selected.first
       end
 
+      test "bid strategy ranks candidates with the default relevance scorer" do
+        scorer_class = Class.new(RelevanceScorer) do
+          def score_all(candidates)
+            candidates.index_with { |agent| agent.name == "Agent 3" ? 0.9 : 0.1 }
+          end
+        end
+        OrchestratorPolicy.create!(
+          policy_type: "arbitration",
+          config: { "strategy" => "bid", "confidence_threshold" => 0.5, "bid_fallback_enabled" => false }
+        )
+
+        selected = RelevanceScorer.stub(:default, scorer_class) do
+          Arbiter.new(@context).select(@candidates)
+        end
+
+        assert_equal [ @agent3 ], selected
+      end
+
       test "bid strategy returns empty when no agent meets threshold" do
         OrchestratorPolicy.create!(
           policy_type: "arbitration",

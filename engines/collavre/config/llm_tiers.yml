@@ -1,0 +1,23 @@
+# Maps an agent's users.llm_model onto a coarse capability tier used by AI
+# routing (Orchestration::LlmTier). The model id is lowercased and split into
+# tokens on anything that is not a letter, digit or dot ("claude-opus-4" ->
+# claude, opus, 4); a tier matches when any of its tokens appears. Tiers are
+# checked in the order listed and the first match wins, so a light marker
+# beats a deep one ("o3-mini" is light). Anything unmatched is the default.
+#
+# Edit this file rather than adding a column: tiers are a routing heuristic
+# about model families, not per-agent configuration.
+default: standard
+tiers:
+  light:
+    - haiku
+    - mini
+    - flash
+    - nano
+    - lite
+  deep:
+    - opus
+    - o1
+    - o3
+    - pro
+    - deep

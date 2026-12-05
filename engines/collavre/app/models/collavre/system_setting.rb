@@ -67,6 +67,14 @@ module Collavre
     SCREENING_ERROR_POLICIES = %w[approval pass block].freeze
     DEFAULT_SCREENING_ERROR_POLICY = "approval"
 
+    # AI routing (the jev_bid arbitration strategy). The Jev judge's responder
+    # confidence above the high threshold decides; between the two the
+    # heuristic bid decides; below the low threshold nobody answers.
+    DEFAULT_JEV_ROUTING_HIGH_CONFIDENCE = 0.9
+    DEFAULT_JEV_ROUTING_LOW_CONFIDENCE = 0.5
+    DEFAULT_JEV_ROUTING_TIMEOUT_MS = 500
+    MAX_JEV_ROUTING_TIMEOUT_MS = 10_000
+
     validates :key, presence: true, uniqueness: true
 
     # Clear cache after save
@@ -90,7 +98,7 @@ module Collavre
         display_level completion_mark llm_request_timeout_seconds ai_agent_turn_deadline_seconds
         creative_history_retention_count creative_history_retention_days
         screening_enabled screening_model screening_threshold screening_block_threshold screening_owner_turns
-        screening_error_policy
+        screening_error_policy jev_routing_high_confidence jev_routing_low_confidence jev_routing_timeout_ms
       ].each { |k| Rails.cache.delete("system_setting:#{k}") }
     end
 
@@ -247,6 +255,21 @@ module Collavre
 
     def self.screening_error_policy
       cached_value("screening_error_policy").presence_in(SCREENING_ERROR_POLICIES) || DEFAULT_SCREENING_ERROR_POLICY
+    end
+
+    def self.jev_routing_high_confidence
+      probability_setting("jev_routing_high_confidence", DEFAULT_JEV_ROUTING_HIGH_CONFIDENCE)
+    end
+
+    def self.jev_routing_low_confidence
+      [ probability_setting("jev_routing_low_confidence", DEFAULT_JEV_ROUTING_LOW_CONFIDENCE), jev_routing_high_confidence ].min
+    end
+
+    # Routing runs synchronously in Comment's after_create_commit, so the judge
+    # request is capped hard.
+    def self.jev_routing_timeout_ms
+      value = Integer(cached_value("jev_routing_timeout_ms"), exception: false)
+      value&.positive? ? [ value, MAX_JEV_ROUTING_TIMEOUT_MS ].min : DEFAULT_JEV_ROUTING_TIMEOUT_MS
     end
 
     def self.probability_setting(key, default)

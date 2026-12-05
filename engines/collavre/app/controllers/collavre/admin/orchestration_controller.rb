@@ -112,6 +112,20 @@ module Collavre
 
           validate_global_config!(type, data["global"])
           validate_overrides!(type, data["overrides"]) unless data["overrides"].nil?
+          validate_strategies!(type, data)
+        end
+      end
+
+      def validate_strategies!(type, data)
+        return unless type == "arbitration"
+
+        configs = [ data["global"] ] + Array(data["overrides"]).map { |override| override["config"] }
+        configs.each do |config|
+          strategy = config.is_a?(Hash) ? config["strategy"] : nil
+          next if strategy.nil? || OrchestratorPolicy::ARBITRATION_STRATEGIES.include?(strategy)
+
+          raise PolicyValidationError, t("admin.orchestration.unknown_strategy",
+                                         strategy: strategy, strategies: OrchestratorPolicy::ARBITRATION_STRATEGIES.join(", "))
         end
       end
 
