@@ -5,7 +5,7 @@ module Collavre
 
     # Allow resuming a task that was pending approval
     def perform(agent_id_or_task, event_name = nil, context = nil, replay_identity = nil)
-      return if Orchestration::ExecutionFence.retired?(job_id)
+      return if earlier_run_owns_job?
 
       agent_id_or_task = Orchestration::TaskResumer.reclaimed_task(job_id) || agent_id_or_task
       if agent_id_or_task.is_a?(Task)
@@ -124,7 +124,7 @@ module Collavre
         # Reloaded because the status was written to the row by somebody else.
         restore_cancelled_delivery!(task, attempt_generation)
       rescue StandardError => e
-        fail_turn!(task, e)
+        fail_turn!(task, attempt_generation, e)
       ensure
         # Guarantee resource release for all paths except pending_approval
         settle_attempt!(task, attempt_generation, (tracker if should_release))
@@ -132,6 +132,12 @@ module Collavre
     end
 
     private
+
+    # A retired job id, or a redelivered one whose earlier run already owns a
+    # task (RedeliveredExecution recovers that task itself).
+    def earlier_run_owns_job?
+      Orchestration::ExecutionFence.retired?(job_id) || Orchestration::RedeliveredExecution.recover!(job_id)
+    end
 
     def restore_cancelled_delivery!(task, attempt_generation)
       task.with_lock do
@@ -171,10 +177,9 @@ module Collavre
     # task-keyed reservation, the row's settling and the drain when it ends.
     def settle_attempt!(task, attempt_generation, tracker)
       settled_task = Task.find_by(id: task.id)
-      return if settled_task && Orchestration::ExecutionFence.superseded?(settled_task, attempt_generation)
+      return tracker&.release!(task.id, tokens_used: 0) unless settled_task
+      return unless release_attempt_slot!(settled_task, attempt_generation, tracker)
 
-      tracker&.release!(task.id, tokens_used: 0)
-      return unless settled_task
 
       if Orchestration::DeliveryRecord.worker_settling?(settled_task.trigger_event_payload)
         # StuckDetector failed this row while this worker was still in the
@@ -189,7 +194,24 @@ module Collavre
       Orchestration::AgentOrchestrator.dequeue_next_for_topic(settled_task.topic_id, settled_task.creative_id)
     end
 
-    def fail_turn!(task, error)
+    # The slot is keyed by task.id, so a resumed attempt reserves the very key
+    # this one holds. Check the fence and release under the task lock that
+    # recovery (RedeliveredExecution, TaskResumer) uses to set an attempt
+    # aside: either this release lands before the turn is retired — and so
+    # before the resumed attempt reserves — or this attempt sees itself
+    # superseded and leaves the slot alone. Checking on an unlocked read and
+    # releasing afterwards could erase the resumed attempt's reservation.
+    # @return [Boolean] whether this attempt still owned the turn.
+    def release_attempt_slot!(task, attempt_generation, tracker)
+      task.with_lock do
+        next false if Orchestration::ExecutionFence.superseded?(task, attempt_generation)
+
+        tracker&.release!(task.id, tokens_used: 0)
+        true
+      end
+    end
+
+    def fail_turn!(task, attempt_generation, error)
       # Orchestration::TaskResumer already suspended the task and handed back
       # its slot; it will be resumed as the same row. Writing `failed` here
       # would end a turn that is only paused.
@@ -197,9 +219,28 @@ module Collavre
         return Rails.logger.info("AiAgentJob suspended for task #{task.id} (reason=#{task.reload.suspend_reason})")
       end
 
-      task.update!(status: "failed")
+      # Locked and fenced like every other write this worker makes: the error
+      # may surface after recovery (a redelivered job, a crash sweep) has set
+      # this attempt aside and suspended or resumed the turn. The row belongs
+      # to that recovery now, and a failed execution recorded for this job
+      # would be picked up as a crash a second time — so step aside quietly.
+      unless mark_turn_failed!(task, attempt_generation)
+        return Rails.logger.info(
+          "AiAgentJob error on superseded attempt of task #{task.id} ignored: #{error.class}: #{error.message}"
+        )
+      end
+
       Rails.logger.error("AiAgentJob failed for task #{task.id}: #{error.message}")
       raise error
+    end
+
+    def mark_turn_failed!(task, attempt_generation)
+      task.with_lock do
+        next false if Orchestration::ExecutionFence.superseded?(task, attempt_generation) || task.suspended?
+
+        task.update!(status: "failed")
+        true
+      end
     end
 
     # An offline Claude Channel session is expected back (reconnect grace, a restarted

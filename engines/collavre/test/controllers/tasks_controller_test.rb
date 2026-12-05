@@ -249,4 +249,42 @@ class TasksControllerTest < ActionDispatch::IntegrationTest
     assert Collavre::Comment.exists?(id: shared.id),
       "Expected the shared notice to stay up for the waiter it still speaks for"
   end
+  def cancel_with_drain_spy(task)
+    released = []
+    tracker = Object.new
+    tracker.define_singleton_method(:release!) { |id| released << id }
+    dequeued = []
+    Collavre::Orchestration::ResourceTracker.stub(:for, ->(_agent) { tracker }) do
+      Collavre::Orchestration::AgentOrchestrator.stub(:dequeue_next_for_topic, ->(t, c) { dequeued << [ t, c ] }) do
+        post cancel_task_path(task)
+      end
+    end
+    [ released, dequeued ]
+  end
+
+  test "cancel drains the queue for a running task whose worker is gone" do
+    sign_in_as(@user, password: "password")
+    # A deploy shut the worker down mid-turn: its job no longer holds a claim, so
+    # no ensure block will ever drain the topic. The stop button must.
+    @task.update!(topic_id: 12_345, creative_id: @creative.id)
+
+    released, dequeued = Collavre::Orchestration::ExecutionOwner.stub(:alive?, false) { cancel_with_drain_spy(@task) }
+
+    assert_response :ok
+    assert_equal "cancelled", @task.reload.status
+    assert_equal [ @task.id ], released
+    assert_equal [ [ 12_345, @creative.id ] ], dequeued
+  end
+
+  test "cancel leaves draining to the live worker of a running task" do
+    sign_in_as(@user, password: "password")
+    @task.update!(topic_id: 12_345, creative_id: @creative.id)
+
+    released, dequeued = Collavre::Orchestration::ExecutionOwner.stub(:alive?, true) { cancel_with_drain_spy(@task) }
+
+    assert_response :ok
+    assert_equal "cancelled", @task.reload.status
+    assert_empty released
+    assert_empty dequeued
+  end
 end
