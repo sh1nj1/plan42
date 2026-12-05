@@ -158,7 +158,17 @@ class CliProxyToolUsageTest < ActiveSupport::TestCase
     end
   end
 
-  test "service_tier is omitted without an agent or a Fast-capable model" do
+  test "a Fast agent on a codex_local model without Fast support sends service_tier default" do
+    agent = users(:ai_bot)
+    agent.codex_fast_mode = true
+    client, conversation = client_with([])
+    client.send(:context)[:user] = agent
+    client.instance_variable_set(:@model, "paperclip/codex_local/gpt-5.3")
+    client.chat([])
+    assert_equal "default", conversation.params[:service_tier]
+  end
+
+  test "service_tier is omitted without an agent or outside codex_local" do
     client, conversation = client_with([])
     client.instance_variable_set(:@model, "paperclip/codex_local")
     client.chat([])
@@ -166,7 +176,7 @@ class CliProxyToolUsageTest < ActiveSupport::TestCase
 
     agent = users(:ai_bot)
     agent.codex_fast_mode = true
-    %w[paperclip/claude_local paperclip/codex_custom paperclip/codex_local/gpt-5.3].each do |model|
+    %w[paperclip/claude_local paperclip/codex_custom].each do |model|
       client, conversation = client_with([])
       client.send(:context)[:user] = agent
       client.instance_variable_set(:@model, model)

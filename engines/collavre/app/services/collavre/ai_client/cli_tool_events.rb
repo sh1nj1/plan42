@@ -56,15 +56,16 @@ module Collavre
         candidates.map { |value| value.to_s.strip }.find { |value| allowed.include?(value) }
       end
 
-      # Codex Fast mode rides on each request as the OpenAI service_tier, so
-      # agents sharing one gateway never inherit each other's setting through
-      # the workspace manifest. nil (not a Fast-capable model, or no agent)
-      # omits the field and leaves the proxy on its manifest fallback.
+      # Codex Fast mode rides on each codex_local request as the OpenAI
+      # service_tier, so agents sharing one gateway never inherit each other's
+      # setting through the workspace manifest. A codex_local model without
+      # Fast support sends false ("default") for the same reason. nil (no agent,
+      # or another adapter) omits the field.
       def cli_codex_fast_mode
         agent = context&.dig(:user)
-        return nil unless agent && CliProxy::RunOptions.fast_mode_supported?(model)
+        return nil unless agent && CliProxy::RunOptions::FAST_MODE_ADAPTERS.include?(CliProxy::RunOptions.adapter_for(model))
 
-        agent.codex_fast_mode?
+        agent.codex_fast_mode? && CliProxy::RunOptions.fast_mode_supported?(model)
       end
 
       def observe_chunk(chunk)
