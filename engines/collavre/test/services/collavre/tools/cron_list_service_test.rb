@@ -83,6 +83,16 @@ module Collavre
         assert_equal "Test cron", job[:description]
         assert_equal "Hello", job[:message]
         assert_equal false, job[:once]
+        assert_equal false, job[:paused]
+      end
+
+      test "identifies a paused job" do
+        @task.update!(arguments: [ @task.arguments.first.merge(paused: true) ])
+
+        result = CronListService.new.call(creative_id: @creative.id)
+        job = result[:cron_jobs].find { |candidate| candidate[:key] == @task.key }
+
+        assert_equal true, job[:paused]
       end
 
       test "identifies a run-once job" do

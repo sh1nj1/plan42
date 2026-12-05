@@ -82,4 +82,35 @@ class CronBadgeComponentTest < ViewComponent::TestCase
       assert_selector "time[datetime='#{time.iso8601}']", text: "5 Sep 18:00"
     end
   end
+
+  test "renders a pause toggle for a running job" do
+    task = Task.new("cron_42_daily", "0 9 * * *", nil, [ { message: "Daily summary" } ])
+
+    render_inline(Collavre::CronBadgeComponent.new(tasks: [ task ], creative_id: 42, can_delete: true))
+
+    assert_selector ".cron-task:not(.cron-task--paused)"
+    assert_selector "[data-cron-badge-pause-label-value='Pause'][data-cron-badge-resume-label-value='Resume']"
+    assert_selector "button.cron-task-pause-toggle[data-cron-paused='false'][data-cron-update-url='/creatives/42/crons/cron_42_daily']", text: "Pause"
+  end
+
+  test "renders a paused job with a resume toggle and paused status" do
+    time = Time.zone.parse("2026-09-05 09:00")
+    task = Task.new("cron_42_daily", "0 9 * * *", time, [ { message: "Daily summary", paused: true } ])
+
+    render_inline(Collavre::CronBadgeComponent.new(tasks: [ task ], creative_id: 42, can_delete: true))
+
+    assert_selector ".cron-task.cron-task--paused"
+    assert_selector ".cron-task-paused-status", text: "Paused"
+    assert_selector "time.cron-task-next-run"
+    assert_selector "button.cron-task-pause-toggle[data-cron-paused='true']", text: "Resume"
+  end
+
+  test "omits the pause toggle without write access" do
+    task = Task.new("cron_42_daily", "0 9 * * *", nil, [ { paused: true } ])
+
+    render_inline(Collavre::CronBadgeComponent.new(tasks: [ task ], creative_id: 42))
+
+    assert_selector ".cron-task.cron-task--paused"
+    assert_no_selector ".cron-task-pause-toggle"
+  end
 end

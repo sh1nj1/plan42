@@ -30,12 +30,47 @@ class CronsControllerTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :success
-    assert_equal({ "message" => "Updated summary" }, response.parsed_body)
+    assert_equal({ "message" => "Updated summary", "paused" => false }, response.parsed_body)
 
     arguments = @task.reload.arguments.first.stringify_keys
     assert_equal "Updated summary", arguments.fetch("message")
     assert_equal @creative.id, arguments.fetch("creative_id")
     assert_equal @topic.id, arguments.fetch("topic_id")
+  end
+
+  test "pauses and resumes a cron without a message" do
+    assert_broadcast_on(Collavre::TopicsChannel.broadcasting_for(@creative), action: "cron_changed") do
+      patch collavre.creative_cron_url(@creative, @task.key), params: { paused: true }, as: :json
+    end
+
+    assert_response :success
+    assert_equal({ "paused" => true }, response.parsed_body)
+    arguments = @task.reload.arguments.first.stringify_keys
+    assert_equal true, arguments.fetch("paused")
+    assert_equal "Daily summary", arguments.fetch("message")
+
+    patch collavre.creative_cron_url(@creative, @task.key), params: { paused: "false" }, as: :json
+
+    assert_response :success
+    assert_equal({ "paused" => false }, response.parsed_body)
+    assert_not @task.reload.arguments.first.stringify_keys.key?("paused")
+  end
+
+  test "rejects an update without any change" do
+    patch collavre.creative_cron_url(@creative, @task.key), params: {}, as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal I18n.t("collavre.crons.message_required"), response.parsed_body.fetch("error")
+  end
+
+  test "rejects a paused value that is not a boolean" do
+    [ "typo", nil ].each do |value|
+      patch collavre.creative_cron_url(@creative, @task.key), params: { paused: value }, as: :json
+
+      assert_response :unprocessable_entity
+      assert_equal I18n.t("collavre.crons.paused_invalid"), response.parsed_body.fetch("error")
+      assert_not @task.reload.arguments.first.stringify_keys.key?("paused")
+    end
   end
 
   test "rejects an empty cron message" do
