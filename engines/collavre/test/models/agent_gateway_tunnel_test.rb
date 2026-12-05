@@ -52,7 +52,8 @@ class AgentGatewayTunnelTest < ActiveSupport::TestCase
     gateway = create_reverse_gateway(connected: false, identity_secret: "i" * 32, workspace_mode: :per_user)
 
     assert_equal(
-      { admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32, workspace_mode: "per_user", provisioning: true },
+      { admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32, workspace_mode: "per_user",
+        provisioning: true, tunnel: { heartbeat_ms: 10_000, liveness_ms: 60_000 } },
       gateway.tunnel_proxy_config
     )
   end
