@@ -93,6 +93,33 @@ module Collavre
       end
     end
 
+    test "native answers carry the judge's confidence and probabilities" do
+      choice = RubyLLM::Choice.new(choice: "DONE", probabilities: { "DONE" => 0.8, "CONTINUE" => 0.2 }, confidence: 0.8)
+      noul = RubyLLM::Probability.new(probability: 0.7)
+      answers = { status: choice, urgent: noul }
+      judgment = OpenStruct.new(answers: answers, tokens: RubyLLM::Tokens.new(input: 8, output: 1))
+      context = Object.new
+      context.define_singleton_method(:judge) { |*, **| judgment }
+      client = AiClient.new(vendor: "typesafe", model: "jev-latest", system_prompt: nil)
+      questions = QUESTIONS.merge(urgent: { type: :probability })
+      client.stub(:build_llm_context, context) do
+        result = client.judge("Task", questions: questions)
+        assert_equal({ "choice" => "DONE", "confidence" => 0.8, "probabilities" => { "DONE" => 0.8, "CONTINUE" => 0.2 } },
+                     result.dig("answers", "status"))
+        assert_equal({ "probability" => 0.7 }, result.dig("answers", "urgent"))
+      end
+    end
+
+    test "normalize drops a confidence or probabilities outside the unit interval" do
+      definitions = DecisionQuestions.new(QUESTIONS)
+      [ [ 1.5, { "DONE" => 1.2 } ], [ Float::NAN, { "DONE" => "high" } ], [ "0.9", {} ], [ nil, [ 0.9 ] ] ].each do |confidence, probabilities|
+        answer = { choice: "DONE", confidence: confidence, probabilities: probabilities }
+        result = definitions.normalize({ answers: { status: answer } }, source: "judge")
+
+        assert_equal({ "choice" => "DONE" }, result.dig("answers", "status"))
+      end
+    end
+
     test "native weighted scores still require finite values within bounds" do
       definitions = DecisionQuestions.new(rating: { type: :score, levels: %w[low high] })
       [ -0.1, 1.1, Float::NAN, Float::INFINITY, "0.5", nil ].each do |score|

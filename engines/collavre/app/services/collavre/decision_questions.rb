@@ -3,6 +3,11 @@
 module Collavre
   # Shared validation keeps native and chat decisions on the same contract.
   # Chat probabilities are model estimates, not calibrated probabilities.
+  #
+  # A native judge also reports how sure it is of a choice or score answer
+  # ("confidence", and the per-option "probabilities"). Normalized answers
+  # carry those through when the judge sent them, so a caller can gate on
+  # them; answers without them keep their original one-key shape.
   class DecisionQuestions
     attr_reader :definitions
 
@@ -30,12 +35,27 @@ module Collavre
         type = definition.fetch("type").to_s
         value = answer.fetch(type)
         validate_value!(value, definition, source: source)
-        [ name, { type => value } ]
+        [ name, { type => value }.merge(certainty(answer)) ]
       end
       { "answers" => answers, "reason" => payload.fetch("reason", "").to_s, "source" => source }
     end
 
     private
+
+    def certainty(answer)
+      confidence = answer["confidence"]
+      probabilities = answer["probabilities"]
+      extras = {}
+      extras["confidence"] = confidence.to_f if unit_interval?(confidence)
+      if probabilities.is_a?(Hash) && probabilities.present? && probabilities.values.all? { |p| unit_interval?(p) }
+        extras["probabilities"] = probabilities.transform_values(&:to_f)
+      end
+      extras
+    end
+
+    def unit_interval?(value)
+      value.is_a?(Numeric) && value.finite? && value.between?(0, 1)
+    end
 
     def validate_question!(name, definition)
       raise ArgumentError, "A question name cannot be empty" if name.empty?
