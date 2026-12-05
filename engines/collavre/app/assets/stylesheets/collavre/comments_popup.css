@@ -1022,6 +1022,8 @@ body.chat-fullscreen {
 .copy-comment-link-btn {
     border: none;
     background: none;
+    /* Buttons inherit the body font globally; keep the compact action strip at its prior size. */
+    font-size: 0.8125rem;
     font-weight: bold;
     cursor: pointer;
     color: var(--color-chat-btn-text);
@@ -2514,6 +2516,7 @@ li:hover .topic-create-option {
 }
 
 .comment-content-action-controls button {
+    font-size: 0.8125rem;
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
