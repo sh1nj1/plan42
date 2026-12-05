@@ -7,134 +7,91 @@ module CollavreGithub
     class TokensControllerTest < ActionDispatch::IntegrationTest
       setup do
         @user = users(:one)
-        @other_user = users(:two)
-
-        # Create Doorkeeper OAuth app and token
+        @agent = users(:ai_bot)
         @app = Doorkeeper::Application.create!(
           name: "Test", redirect_uri: "urn:ietf:wg:oauth:2.0:oob",
           owner: @user, confidential: true, scopes: "public"
         )
-        @oauth_token = Doorkeeper::AccessToken.create!(
-          application: @app, resource_owner_id: @user.id,
-          scopes: "public", expires_in: 1.hour
+        @account = CollavreGithub::Account.create!(
+          user: @user, github_uid: "12345", login: "testuser", token: "gho_test_token_abc123",
+          agent_access_enabled: true
         )
-
-        # GitHub account for the user
-        @github_account = CollavreGithub::Account.create!(
-          user: @user,
-          github_uid: "12345",
-          login: "testuser",
-          name: "Test User",
-          token: "gho_test_token_abc123"
-        )
-
-        # Creative hierarchy: project (with integration) > task
         @project = creatives(:tshirt)
-        @task = Collavre::Creative.create!(
-          user: @user,
-          description: "Task under project",
-          parent: @project
-        )
-
-        # GitHub integration on the project
-        @repo_link = CollavreGithub::RepositoryLink.create!(
-          creative: @project,
-          github_account: @github_account,
-          repository_full_name: "VReRV/plan42"
-        )
+        CollavreGithub::RepositoryLink.create!(creative: @project, github_account: @account,
+                                               repository_full_name: "VReRV/plan42")
+        @task = Collavre::Task.create!(agent: @agent, creative: @project, name: "Work", status: "running")
+        @task.update_column(:usage_attribution, { "requester_ids" => [ @user.id ] })
       end
 
-      test "returns 401 without authentication" do
-        get "/github/api/token", params: { creative_id: @task.id }
+      test "returns 401 without a valid bearer token" do
+        post "/github/api/token", params: { repo: "VReRV/plan42" }
+        assert_response :unauthorized
+        assert_equal "unauthorized", response.parsed_body["error"]
 
+        post "/github/api/token", headers: { "Authorization" => "Bearer nope" }
         assert_response :unauthorized
       end
 
-      test "returns 404 when creative not found" do
-        get "/github/api/token",
-            params: { creative_id: 999999 },
-            headers: auth_headers
+      test "lends a person their own token, uncached" do
+        post "/github/api/token", params: { repo: "someone/else" }, headers: bearer(@user)
 
-        assert_response :not_found
-        assert_match(/Creative not found/, response.parsed_body["error"])
+        assert_response :success
+        assert_equal({ "token" => "gho_test_token_abc123", "login" => "testuser", "expires_at" => nil },
+                     response.parsed_body)
+        assert_includes response.headers["Cache-Control"], "no-store"
       end
 
-      test "returns 403 when user lacks write permission" do
-        # Create token for other_user who has no write access
-        other_token = Doorkeeper::AccessToken.create!(
-          application: @app, resource_owner_id: @other_user.id,
-          scopes: "public", expires_in: 1.hour
-        )
+      test "lends an agent its requester's token for the task it names" do
+        post "/github/api/token", params: { repo: "vrerv/plan42.git" },
+             headers: bearer(@agent).merge("X-Collavre-Task" => @task.id.to_s)
 
-        get "/github/api/token",
-            params: { creative_id: @task.id },
-            headers: { "Authorization" => "Bearer #{other_token.token}" }
+        assert_response :success
+        assert_equal "gho_test_token_abc123", response.parsed_body["token"]
+        assert_equal @task.id, Collavre::ToolUsage.last.task_id
+      end
+
+      test "treats a workspace callback token as its agent" do
+        gateway = Collavre::AgentGateway.create!(owner: @user, name: "Proxy", base_url: "https://proxy.example.com",
+          admin_key: "admin", completion_key: "completion", identity_secret: "m" * 32, workspace_mode: :shared)
+        agent = Collavre::User.create!(name: "Proxy Agent", email: "proxy-agent@ai.local", password: SecureRandom.hex(24),
+          system_prompt: "Help", llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local",
+          created_by_id: @user.id, agent_gateway: gateway)
+        workspace = Collavre::AgentWorkspace.resolve!(agent: agent, user: @user)
+
+        post "/github/api/token", params: { repo: "VReRV/plan42" },
+             headers: { "Authorization" => "Bearer #{workspace.callback_token}" }
 
         assert_response :forbidden
-        assert_match(/Insufficient permission/, response.parsed_body["error"])
+        assert_equal "task_required", response.parsed_body["error"]
       end
 
-      test "returns 404 when no GitHub integration in ancestor chain" do
-        # Creative without any GitHub integration in its tree
-        standalone = Collavre::Creative.create!(
-          user: @user,
-          description: "Standalone creative"
-        )
+      test "maps a refusal to its status and translated message" do
+        @account.update!(agent_access_enabled: false)
 
-        get "/github/api/token",
-            params: { creative_id: standalone.id },
-            headers: auth_headers
+        post "/github/api/token", params: { repo: "VReRV/plan42" },
+             headers: bearer(@agent).merge("X-Collavre-Task" => @task.id.to_s)
+
+        assert_response :forbidden
+        assert_equal "agent_access_disabled", response.parsed_body["error"]
+        assert_equal I18n.t("collavre_github.credentials.errors.agent_access_disabled"), response.parsed_body["message"]
+        assert_nil response.parsed_body["token"]
+      end
+
+      test "a person without a GitHub account gets 404" do
+        @account.destroy!
+
+        post "/github/api/token", headers: bearer(@user)
 
         assert_response :not_found
-        assert_match(/No GitHub integration/, response.parsed_body["error"])
-      end
-
-      test "returns 404 when user has no GitHub account" do
-        # Create a second github account to keep the repo link alive
-        other_account = CollavreGithub::Account.create!(
-          user: @other_user,
-          github_uid: "99999",
-          login: "otheruser",
-          name: "Other User",
-          token: "gho_other_token"
-        )
-        @repo_link.update!(github_account: other_account)
-        @github_account.destroy!
-
-        get "/github/api/token",
-            params: { creative_id: @task.id },
-            headers: auth_headers
-
-        assert_response :not_found
-        assert_match(/GitHub account not linked/, response.parsed_body["error"])
-      end
-
-      test "returns token for child creative when integration is on parent" do
-        get "/github/api/token",
-            params: { creative_id: @task.id },
-            headers: auth_headers
-
-        assert_response :success
-        body = response.parsed_body
-        assert_equal "gho_test_token_abc123", body["token"]
-        assert_equal "VReRV/plan42", body["repo"]
-      end
-
-      test "returns token for creative with direct integration" do
-        get "/github/api/token",
-            params: { creative_id: @project.id },
-            headers: auth_headers
-
-        assert_response :success
-        body = response.parsed_body
-        assert_equal "gho_test_token_abc123", body["token"]
-        assert_equal "VReRV/plan42", body["repo"]
+        assert_equal "not_connected", response.parsed_body["error"]
       end
 
       private
 
-      def auth_headers
-        { "Authorization" => "Bearer #{@oauth_token.token}" }
+      def bearer(user)
+        token = Doorkeeper::AccessToken.create!(application: @app, resource_owner_id: user.id,
+                                                scopes: "public", expires_in: 1.hour)
+        { "Authorization" => "Bearer #{token.token}" }
       end
     end
   end

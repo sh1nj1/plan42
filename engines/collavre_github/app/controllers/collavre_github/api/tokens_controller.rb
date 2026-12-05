@@ -2,48 +2,34 @@
 
 module CollavreGithub
   module Api
+    # POST /github/api/token  { repo: "owner/repo" }
+    #
+    # Lends a GitHub token to the collavre CLI (git credential helper / gh
+    # wrapper) so local git talks to GitHub directly. Who may borrow whose
+    # account is decided by CredentialGrant. The token is meant for the CLI
+    # only: agents must not call this endpoint and print the response.
     class TokensController < BaseController
-      # GET /github/api/token?creative_id=123
-      #
-      # Returns the requesting user's GitHub OAuth token if:
-      #   1. The user has write+ permission on the given creative
-      #   2. A GitHub integration (RepositoryLink) exists on the creative or one of its ancestors
-      #   3. The user has a linked GithubAccount with a token
-      #
-      # Response: { token: "gho_xxx", repo: "owner/repo" }
-      def show
-        creative = Collavre::Creative.find_by(id: params[:creative_id])
-        unless creative
-          render json: { error: "Creative not found" }, status: :not_found
-          return
-        end
+      TASK_HEADER = "X-Collavre-Task"
 
-        # 1. Check write+ permission on the creative
-        unless creative.has_permission?(current_api_user, :write)
-          render json: { error: "Insufficient permission" }, status: :forbidden
-          return
-        end
+      def create
+        response.headers["Cache-Control"] = "no-store"
+        account = CredentialGrant.call(
+          user: current_user, agent: calling_agent,
+          task_id: request.headers[TASK_HEADER], repo: params[:repo]
+        )
+        render json: { token: account.token, login: account.login, expires_at: nil }
+      rescue CredentialGrant::Refused => e
+        render json: { error: e.code, message: e.message }, status: e.status
+      end
 
-        # 2. Find GitHub integration in the creative's ancestor chain
-        origin = creative.effective_origin
-        ancestor_ids = origin.self_and_ancestors.pluck(:id)
-        link = CollavreGithub::RepositoryLink
-          .where(creative_id: ancestor_ids)
-          .first
+      private
 
-        unless link
-          render json: { error: "No GitHub integration found" }, status: :not_found
-          return
-        end
-
-        # 3. Get the requesting user's own GitHub account token
-        account = CollavreGithub::Account.find_by(user: current_api_user)
-        unless account&.token.present?
-          render json: { error: "GitHub account not linked" }, status: :not_found
-          return
-        end
-
-        render json: { token: account.token, repo: link.repository_full_name }
+      # An agent calls either with its own token or with its workspace's
+      # callback token (whose owner may be a person).
+      def calling_agent
+        token = Doorkeeper::AccessToken.by_token(extract_bearer_token)
+        Collavre::AgentWorkspace.for_callback_access_token(token)&.agent ||
+          (current_user if current_user.ai_user?)
       end
     end
   end

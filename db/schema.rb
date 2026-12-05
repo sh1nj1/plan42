@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -501,6 +501,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
   end
 
   create_table "github_accounts", force: :cascade do |t|
+    t.boolean "agent_access_enabled", default: false, null: false
     t.string "avatar_url"
     t.datetime "created_at", null: false
     t.string "github_uid", null: false

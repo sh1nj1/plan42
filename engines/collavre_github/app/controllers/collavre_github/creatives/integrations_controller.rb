@@ -22,7 +22,8 @@ module CollavreGithub
           account: account && {
             login: account.login,
             name: account.name,
-            avatar_url: account.avatar_url
+            avatar_url: account.avatar_url,
+            agent_access_enabled: account.agent_access_enabled
           },
           selected_repositories: links.map(&:repository_full_name),
           all_repositories: all_repositories,

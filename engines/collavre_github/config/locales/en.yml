@@ -44,6 +44,23 @@ en:
       step_description: "Enable Markdown Sync to import .md files as read-only creatives. Changes are auto-synced on push to the default branch."
       not_enabled: "Markdown sync is not enabled for this repository."
       resync_started: "Re-sync started. The tree will update shortly."
+    agent_access:
+      label: "Allow AI agents to use my GitHub account for git and gh"
+      hint: "Only for tasks you requested, and only on repositories linked to the task's creative. Every use is recorded in tool usage."
+      save_error: "Failed to save the AI agent access setting."
+    credentials:
+      errors:
+        unauthorized: "Collavre authentication failed. Run: collavre auth --url <url> --token <token>"
+        task_required: "An AI agent must name its task. Set COLLAVRE_TASK_ID to the task id."
+        task_not_active: "The task is not an active task of this agent."
+        requester_unknown: "The person who requested this task could not be determined, so no GitHub account can be used."
+        requester_ambiguous: "Several people requested this task, so it is unclear whose GitHub account to use."
+        no_write_permission: "The person who requested this task cannot write to its creative."
+        agent_access_disabled: "The requester has not allowed AI agents to use their GitHub account. They can turn it on in the creative's GitHub integration settings."
+        repo_required: "The repository is unknown. Run collavre git-setup (it enables credential.useHttpPath) or pass --repo owner/repo."
+        repo_not_linked: "This repository is not linked to the task's creative or its ancestors."
+        not_connected: "No GitHub account is connected. Connect one from the creative's GitHub integration settings in Collavre."
+        rate_limited: "Too many GitHub credential requests. Try again later."
     errors:
       not_connected: "GitHub account not connected"
       forbidden: "You don't have permission to perform this action"
