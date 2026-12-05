@@ -81,6 +81,15 @@ The implementation targets the installed Solid Queue 1.7.0 behavior:
   above. A task that already settled, or a delegated turn whose handoff
   started, is left alone and the re-run dispatches nothing. Pending (reclaimed
   by queue retry) and failed tasks keep the queue-retry rules.
+  Recovery also retires the attempt's execution generation in the same lock,
+  so a still-unwinding earlier thread finds itself superseded: its error path
+  (`fail_turn!`) is locked and fenced like its other writes and neither marks
+  the recovered turn `failed` nor records a failed execution for the job.
+  A re-run that finds its turn already ended (`done`/`failed`/`cancelled`/
+  `escalated`) releases the agent slot and drains the topic queue: Stop may
+  have cancelled it after the claim was released and before this run claimed
+  it, in which case Stop saw this run as the live owner and left the drain to
+  it.
 - Stopping a `running` task from the UI drains its topic queue and releases
   the agent slot when `Orchestration::ExecutionOwner` finds no live owner for
   the recorded job (no claim, or a claim whose process heartbeat expired).

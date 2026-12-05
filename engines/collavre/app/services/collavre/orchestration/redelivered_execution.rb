@@ -35,15 +35,39 @@ module Collavre
           next unless ExecutionFence.retryable?(task, job_id) && task.status.in?(%w[running delegated])
 
           TaskResumer.suspend!(task, reason: "server_restart").tap do |result|
-            RetiredTaskExecution.create_or_find_by!(execution_job_id: job_id.to_s) if result
+            next unless result
+
+            RetiredTaskExecution.create_or_find_by!(execution_job_id: job_id.to_s)
+            # Set the earlier attempt aside in the same lock that suspends it.
+            # Should its thread still be unwinding, every write it makes is
+            # fenced on this generation and now finds itself superseded, so it
+            # cannot fail, finish or settle the turn recovered here.
+            task.update_columns(trigger_event_payload: ExecutionFence.retire_attempt(task.trigger_event_payload))
           end
         end
         Rails.logger.warn(
           "[AiAgentJob] Redelivered job #{job_id} for task #{task.id} (status=#{task.status}): " \
           "#{outcome ? "recovered earlier attempt (#{outcome})" : 'earlier run already settled, skipping'}"
         )
-        TaskResumer.resume!(task.reload) if outcome == :suspended
+        if outcome == :suspended
+          TaskResumer.resume!(task.reload)
+        elsif outcome.nil?
+          drain_settled!(task.reload)
+        end
         true
+      end
+
+      # The earlier run settled without its own ensure — Stop ended it while no
+      # worker held the job, then this run claimed it, so Stop took this worker
+      # for the live owner and left the drain to it. Hand back the agent slot
+      # and drain the topic; both are idempotent if someone already did.
+      def drain_settled!(task)
+        return unless task.status.in?(%w[done failed cancelled escalated])
+
+        ResourceTracker.for(task.agent).release!(task.id) if task.agent
+        return unless task.trigger_event_payload.is_a?(Hash) && task.trigger_event_payload.key?("topic")
+
+        AgentOrchestrator.dequeue_next_for_topic(task.topic_id, task.creative_id)
       end
     end
   end

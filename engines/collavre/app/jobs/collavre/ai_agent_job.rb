@@ -125,7 +125,7 @@ module Collavre
         # Reloaded because the status was written to the row by somebody else.
         restore_cancelled_delivery!(task, attempt_generation)
       rescue StandardError => e
-        fail_turn!(task, e)
+        fail_turn!(task, attempt_generation, e)
       ensure
         # Guarantee resource release for all paths except pending_approval
         settle_attempt!(task, attempt_generation, (tracker if should_release))
@@ -190,7 +190,7 @@ module Collavre
       Orchestration::AgentOrchestrator.dequeue_next_for_topic(settled_task.topic_id, settled_task.creative_id)
     end
 
-    def fail_turn!(task, error)
+    def fail_turn!(task, attempt_generation, error)
       # Orchestration::TaskResumer already suspended the task and handed back
       # its slot; it will be resumed as the same row. Writing `failed` here
       # would end a turn that is only paused.
@@ -198,9 +198,28 @@ module Collavre
         return Rails.logger.info("AiAgentJob suspended for task #{task.id} (reason=#{task.reload.suspend_reason})")
       end
 
-      task.update!(status: "failed")
+      # Locked and fenced like every other write this worker makes: the error
+      # may surface after recovery (a redelivered job, a crash sweep) has set
+      # this attempt aside and suspended or resumed the turn. The row belongs
+      # to that recovery now, and a failed execution recorded for this job
+      # would be picked up as a crash a second time — so step aside quietly.
+      unless mark_turn_failed!(task, attempt_generation)
+        return Rails.logger.info(
+          "AiAgentJob error on superseded attempt of task #{task.id} ignored: #{error.class}: #{error.message}"
+        )
+      end
+
       Rails.logger.error("AiAgentJob failed for task #{task.id}: #{error.message}")
       raise error
+    end
+
+    def mark_turn_failed!(task, attempt_generation)
+      task.with_lock do
+        next false if Orchestration::ExecutionFence.superseded?(task, attempt_generation) || task.suspended?
+
+        task.update!(status: "failed")
+        true
+      end
     end
 
     # An offline Claude Channel session is expected back (reconnect grace, a restarted
