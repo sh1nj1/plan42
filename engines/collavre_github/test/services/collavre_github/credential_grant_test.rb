@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "test_helper"
+require_relative "../../test_helper"
 
 module CollavreGithub
   class CredentialGrantTest < ActiveSupport::TestCase
@@ -21,23 +21,101 @@ module CollavreGithub
     end
 
     test "an agent borrows its requester's account for a linked repository" do
-      assert_equal @account, grant(repo: "acme/app")
+      assert_equal "gho_owner", (grant(repo: "acme/app")).token
 
       usage = Collavre::ToolUsage.last
       assert_equal [ CredentialGrant::TOOL_NAME, "credential", true ], [ usage.tool_name, usage.source, usage.succeeded ]
       assert_equal [ @task.id, @agent.id, @owner.id, "human" ], [ usage.task_id, usage.agent_id, usage.requester_id, usage.requester_kind ]
     end
 
+    test "a grant leases the token and returns the lease read under the lock" do
+      freeze_time do
+        lease = grant
+        assert_equal Time.current + Account::LEASE_DURATION, @account.reload.token_leased_until
+        assert_equal Time.current, @account.token_lent_at
+        assert_equal CredentialGrant::Lease.new(token: "gho_owner", login: "owner-gh",
+                                                expires_at: Time.current + Account::LEASE_DURATION), lease
+      end
+    end
+
+    test "state changed after the checks is checked again under the lock" do
+      stale = CollavreGithub::Account.find(@account.id)
+      CollavreGithub::Account.where(id: @account.id).update_all(token_revoked_at: Time.current)
+      CollavreGithub::Account.stub(:find_by, stale) { assert_refused(:reconnect_required) { grant } }
+
+      CollavreGithub::Account.where(id: @account.id).update_all(token_revoked_at: nil)
+      stale = CollavreGithub::Account.find(@account.id)
+      CollavreGithub::Account.where(id: @account.id).update_all(agent_access_enabled: false)
+      CollavreGithub::Account.stub(:find_by, stale) { assert_refused(:agent_access_disabled) { grant } }
+
+      assert_nil @account.reload.token_leased_until
+    end
+
+    test "an exhausted lease resets the token before lending it again" do
+      now = Time.current.change(usec: 0)
+      @account.update!(token_lent_at: now - Account::MAX_LEASE_SPAN, token_leased_until: now + 1.minute)
+      stub_reset(status: 200, body: { token: "gho_renewed" })
+
+      travel_to(now) do
+        lease = with_app_settings { grant }
+        assert_equal [ "gho_renewed", now + Account::LEASE_DURATION ], [ lease.token, lease.expires_at ]
+        @account.reload
+        assert_equal [ "gho_renewed", now, now ], [ @account.token, @account.token_lent_at, @account.token_rotated_at ]
+      end
+    end
+
+    test "the lease cap is judged by the clock after the lock, not before it" do
+      now = Time.current.change(usec: 0)
+      @account.update!(token_lent_at: now - Account::MAX_LEASE_SPAN + 1.minute, token_leased_until: now + 1.minute)
+      stub_reset(status: 200, body: { token: "gho_renewed" })
+      waiting = CollavreGithub::Account.find(@account.id)
+      # The lock is acquired only after the cap has passed (e.g. behind a rotation).
+      test_case = self
+      waiting.define_singleton_method(:with_lock) do |*args, &block|
+        test_case.travel(2.minutes)
+        super(*args, &block)
+      end
+
+      travel_to(now) do
+        lease = CollavreGithub::Account.stub(:find_by, waiting) { with_app_settings { grant } }
+        assert_equal "gho_renewed", lease.token
+      end
+    end
+
+    test "a token GitHub dropped while renewing is refused and marked for reconnect" do
+      @account.update!(token_lent_at: 3.hours.ago, token_leased_until: 1.hour.ago)
+      stub_reset(status: 404, body: { message: "Not Found" })
+
+      with_app_settings { assert_refused(:reconnect_required) { grant } }
+      assert @account.reload.reconnect_required?
+    end
+
+    test "a failed renewal refuses without lending the old token" do
+      leased_until = 1.hour.ago.change(usec: 0)
+      @account.update!(token_lent_at: 3.hours.ago, token_leased_until: leased_until)
+      stub_reset(status: 500, body: {})
+
+      with_app_settings { assert_refused(:rotation_failed) { grant } }
+      assert_equal [ "gho_owner", leased_until ], [ @account.reload.token, @account.token_leased_until ]
+    end
+
+    test "a token GitHub revoked is refused until the owner reconnects" do
+      @account.update!(token_revoked_at: Time.current)
+
+      assert_refused(:reconnect_required) { grant }
+      assert_refused(:reconnect_required) { CredentialGrant.call(user: @owner) }
+    end
+
     test "git's credential path forms name the same repository" do
       [ "/Acme/App.git", "acme/app.git/", "ACME/APP" ].each do |path|
-        assert_equal @account, grant(repo: path)
+        assert_equal "gho_owner", (grant(repo: path)).token
       end
     end
 
     test "a person borrows their own account without a task or a linked repository" do
       @account.update!(agent_access_enabled: false)
 
-      assert_equal @account, CredentialGrant.call(user: @owner, repo: "other/repo")
+      assert_equal "gho_owner", (CredentialGrant.call(user: @owner, repo: "other/repo")).token
       usage = Collavre::ToolUsage.last
       assert_equal [ true, @owner.id, nil, nil ], [ usage.succeeded, usage.requester_id, usage.task_id, usage.agent_id ]
     end
@@ -69,7 +147,7 @@ module CollavreGithub
     test "a delegated task counts as active" do
       delegated = task_for(requester_ids: [ @owner.id ], status: "delegated")
 
-      assert_equal @account, grant(task_id: delegated.id)
+      assert_equal "gho_owner", (grant(task_id: delegated.id)).token
     end
 
     test "the task needs exactly one known requester" do
@@ -113,7 +191,7 @@ module CollavreGithub
         assert_refused(:rate_limited) { grant }
 
         other_task = task_for(requester_ids: [ @owner.id ])
-        assert_equal @account, grant(task_id: other_task.id)
+        assert_equal "gho_owner", (grant(task_id: other_task.id)).token
       end
 
       stub_const(CredentialGrant, :HOURLY_LIMIT_PER_REQUESTER, 3) do
@@ -125,9 +203,11 @@ module CollavreGithub
     test "only the last hour's successful grants count toward the limit" do
       stub_const(CredentialGrant, :HOURLY_LIMIT_PER_TASK, 1) do
         travel_to(2.hours.ago) { grant }
+        # Only the count matters here, not that the old lease is exhausted.
+        CollavreGithub::Account.where(id: @account.id).update_all(token_lent_at: nil, token_leased_until: nil)
         assert_refused(:task_not_active) { grant(task_id: "missing") }
 
-        assert_equal @account, grant
+        assert_equal "gho_owner", (grant).token
       end
     end
 
@@ -140,6 +220,16 @@ module CollavreGithub
     end
 
     private
+
+    def stub_reset(status:, body:)
+      stub_request(:patch, "https://api.github.com/applications/client-123/token")
+        .to_return(status: status, body: body.to_json, headers: { "Content-Type" => "application/json" })
+    end
+
+    def with_app_settings(&)
+      settings = { github_client_id: "client-123", github_client_secret: "secret-456" }
+      Collavre::IntegrationSettings::Resolver.stub(:get, ->(key) { settings[key] }, &)
+    end
 
     def grant(task_id: @task.id, repo: "acme/app")
       CredentialGrant.call(user: @agent, agent: @agent, task_id: task_id, repo: repo)

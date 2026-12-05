@@ -36,6 +36,17 @@ module CollavreGithub
       assert_not data["connected"]
     end
 
+    test "show asks for a reconnect when GitHub revoked the token" do
+      @account.update!(token_revoked_at: Time.current)
+      sign_in_as(@user)
+
+      get "/github/creatives/#{@creative.id}/integration",
+          headers: { "Accept" => "application/json" }
+
+      assert_response :success
+      assert_not JSON.parse(response.body)["connected"]
+    end
+
     test "show returns selected repositories" do
       sign_in_as(@user)
 

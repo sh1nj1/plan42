@@ -13,11 +13,11 @@ module CollavreGithub
 
       def create
         response.headers["Cache-Control"] = "no-store"
-        account = CredentialGrant.call(
+        lease = CredentialGrant.call(
           user: current_user, agent: calling_agent,
           task_id: request.headers[TASK_HEADER], repo: params[:repo]
         )
-        render json: { token: account.token, login: account.login, expires_at: nil }
+        render json: { token: lease.token, login: lease.login, expires_at: lease.expires_at.iso8601 }
       rescue CredentialGrant::Refused => e
         render json: { error: e.code, message: e.message }, status: e.status
       end
