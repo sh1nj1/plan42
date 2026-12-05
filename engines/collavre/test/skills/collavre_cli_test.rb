@@ -6,7 +6,7 @@ require "tmpdir"
 require "socket"
 
 class CollavreCliTest < ActiveSupport::TestCase
-  NODE = File.realpath(`command -v node`.strip)
+  NODE = File.realpath(ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "node") }.find { |f| File.executable?(f) })
 
   test "auth creates and repairs credential paths with owner-only modes" do
     [ false, true ].each do |preexisting|
