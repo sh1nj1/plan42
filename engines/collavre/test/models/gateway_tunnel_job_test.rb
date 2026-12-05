@@ -89,11 +89,22 @@ class GatewayTunnelJobTest < ActiveSupport::TestCase
   end
 
   test "a running job fails after the liveness window without events or heartbeats" do
-    job = create_tunnel_job(@gateway, state: :running, last_event_at: @now)
+    # The caller keeps polling, so only the proxy's silence can expire the job.
+    caller_seen_at = @now + Collavre::GatewayTunnel::LIVENESS
+    job = create_tunnel_job(@gateway, state: :running, last_event_at: @now, caller_seen_at: caller_seen_at)
 
     assert_nil job.expiry_reason(@now + Collavre::GatewayTunnel::LIVENESS - 1.second)
     assert_equal "Gateway stopped responding", job.expiry_reason(@now + Collavre::GatewayTunnel::LIVENESS + 1.second)
     assert_nil create_tunnel_job(@gateway, state: :completed).expiry_reason(@now)
+  end
+
+  test "the liveness window outlasts a heartbeat, a lost upload attempt and a server stall" do
+    timing = Collavre::GatewayTunnel.proxy_timing
+    gap = Collavre::GatewayTunnel::HEARTBEAT_INTERVAL + Collavre::GatewayTunnel::UPLOAD_ATTEMPT_TIMEOUT
+
+    assert_operator Collavre::GatewayTunnel::LIVENESS, :>, gap + 15.seconds
+    assert_equal Collavre::GatewayTunnel::LIVENESS.in_milliseconds, timing[:liveness_ms]
+    assert_equal Collavre::GatewayTunnel::HEARTBEAT_INTERVAL.in_milliseconds, timing[:heartbeat_ms]
   end
 
   test "settling a job only works once" do

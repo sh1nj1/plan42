@@ -7,7 +7,7 @@ class GatewayTunnelSweepJobTest < ActiveJob::TestCase
   test "fails abandoned jobs and prunes old finished ones" do
     gateway = create_reverse_gateway
     now = Time.current
-    abandoned = create_tunnel_job(gateway, state: :running, last_event_at: now - 1.minute)
+    abandoned = create_tunnel_job(gateway, state: :running, last_event_at: now - Collavre::GatewayTunnel::LIVENESS - 1.second)
     live = create_tunnel_job(gateway, state: :running, last_event_at: now)
     old = create_tunnel_job(gateway, state: :completed)
     old.chunks.create!(seq: 0, data: "x", created_at: now)
