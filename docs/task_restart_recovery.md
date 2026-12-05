@@ -93,8 +93,11 @@ The implementation targets the installed Solid Queue 1.7.0 behavior:
 - Stopping a `running` task from the UI drains its topic queue and releases
   the agent slot when `Orchestration::ExecutionOwner` finds no live owner for
   the recorded job (no claim, or a claim whose process heartbeat expired).
-  With a live owner the worker's own `ensure` drains, as before; a task
-  without recorded ownership is treated as owned.
+  With a live owner the worker's own `ensure` drains, as before. A task
+  without recorded ownership, or whose job id has no `SolidQueue::Job` row, is
+  treated as owned: `ApprovalGateResumeJob`, `InlineAgentReplayJob` and
+  `Workflow::Materialization` run `AiAgentJob.perform_now` inside their own
+  queued job, so that id never reaches the queue while its worker is alive.
 
 Worker startup schedules recovery. The real `on_worker_stop` hook schedules
 another sweep after the drain timeout. It does not install a signal handler:

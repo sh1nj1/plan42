@@ -5,8 +5,7 @@ module Collavre
 
     # Allow resuming a task that was pending approval
     def perform(agent_id_or_task, event_name = nil, context = nil, replay_identity = nil)
-      return if Orchestration::ExecutionFence.retired?(job_id)
-      return if Orchestration::RedeliveredExecution.recover!(job_id)
+      return if earlier_run_owns_job?
 
       agent_id_or_task = Orchestration::TaskResumer.reclaimed_task(job_id) || agent_id_or_task
       if agent_id_or_task.is_a?(Task)
@@ -133,6 +132,12 @@ module Collavre
     end
 
     private
+
+    # A retired job id, or a redelivered one whose earlier run already owns a
+    # task (RedeliveredExecution recovers that task itself).
+    def earlier_run_owns_job?
+      Orchestration::ExecutionFence.retired?(job_id) || Orchestration::RedeliveredExecution.recover!(job_id)
+    end
 
     def restore_cancelled_delivery!(task, attempt_generation)
       task.with_lock do

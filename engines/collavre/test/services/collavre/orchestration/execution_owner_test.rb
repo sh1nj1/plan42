@@ -38,9 +38,13 @@ module Collavre
         assert_not ExecutionOwner.alive?(@task), "finished job has no owner"
       end
 
-      test "a job the queue no longer knows is not alive" do
-        @task.update!(trigger_event_payload: { "execution_job_id" => SecureRandom.uuid })
-        assert_not ExecutionOwner.alive?(@task)
+      test "a job id the queue never saw is assumed alive" do
+        # AiAgentJob.perform_now inside another queued job (approval-gate
+        # resume, inline replay, workflow materialization) stamps an id with
+        # no SolidQueue::Job row while its enclosing worker is still running.
+        inline = AiAgentJob.new(@agent.id, "comment_created", {})
+        @task.update!(trigger_event_payload: { "execution_job_id" => inline.job_id })
+        assert ExecutionOwner.alive?(@task)
       end
 
       test "an unrecorded owner is assumed alive" do

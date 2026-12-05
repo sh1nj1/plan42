@@ -143,6 +143,26 @@ module Collavre
         assert_equal "cancelled", @task.reload.status
       end
 
+      test "a redelivered task-form job whose turn was stopped still drains the topic" do
+        # Stop left the drain to a live worker, then a deploy killed that worker
+        # before its ensure ran. The released AiAgentJob(task) comes back and
+        # must do the drain its cancelled-task branch used to do.
+        creative = creatives(:tshirt)
+        topic = Topic.create!(name: "Task-form redelivery", creative: creative, user: users(:one))
+        @task.update!(status: "cancelled", topic_id: topic.id, creative_id: creative.id,
+          trigger_event_payload: @task.trigger_event_payload.merge("topic" => { "id" => topic.id }))
+
+        drained = []
+        AgentOrchestrator.stub(:dequeue_next_for_topic, ->(*args) { drained << args }) do
+          job = AiAgentJob.new(@task)
+          job.job_id = @job_id
+          job.perform_now
+        end
+
+        assert_equal [ [ topic.id, creative.id ] ], drained
+        assert_equal "cancelled", @task.reload.status
+      end
+
       test "a redelivery whose turn is still with the agent drains nothing" do
         payload = @task.trigger_event_payload.merge(
           "topic" => { "id" => 1 },
