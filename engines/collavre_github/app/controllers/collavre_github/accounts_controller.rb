@@ -6,6 +6,15 @@ module CollavreGithub
       render json: serialize_account(Current.user.github_account)
     end
 
+    # PATCH /github/account  { agent_access_enabled: true|false }
+    # Lets AI agents borrow this account for tasks the owner requested
+    # (see CredentialGrant). Off by default.
+    def update
+      account = Current.user.github_account
+      account.update!(agent_access_enabled: ActiveModel::Type::Boolean.new.cast(params[:agent_access_enabled]) || false)
+      render json: serialize_account(account)
+    end
+
     def organizations
       orgs = github_client.organizations.map do |org|
         {
@@ -59,7 +68,8 @@ module CollavreGithub
       {
         login: account.login,
         name: account.name,
-        avatar_url: account.avatar_url
+        avatar_url: account.avatar_url,
+        agent_access_enabled: account.agent_access_enabled
       }
     end
 

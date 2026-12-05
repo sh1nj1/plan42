@@ -20,6 +20,7 @@ module CollavreGithub
       data = JSON.parse(response.body)
       assert data["connected"]
       assert_equal @account.login, data["account"]["login"]
+      assert_equal false, data["account"]["agent_access_enabled"]
       assert_equal [], data["selected_repositories"]
     end
 

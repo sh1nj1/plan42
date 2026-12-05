@@ -1,4 +1,9 @@
 CollavreGithub::Engine.routes.draw do
+  # API endpoints (Collavre bearer token auth)
+  namespace :api do
+    resource :token, only: [ :create ], controller: "tokens"
+  end
+
   # Webhook endpoint (public, no auth).
   post "webhooks", to: "webhooks#create"
 
@@ -19,7 +24,7 @@ CollavreGithub::Engine.routes.draw do
   post "auth/store_creative", to: "auth#store_creative", as: :store_creative_auth
 
   # Account endpoints
-  resource :account, only: [ :show ] do
+  resource :account, only: [ :show, :update ] do
     get :organizations
     get :repositories
   end

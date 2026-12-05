@@ -14,12 +14,20 @@
      data-resync-confirm="<%= t('collavre_github.integration.resync_confirm', default: 'Re-import all markdown files from the selected repositories?') %>"
      data-resync-success="<%= t('collavre_github.integration.resync_success', default: 'Re-sync started. The tree will update shortly.') %>"
      data-resync-error="<%= t('collavre_github.integration.resync_error', default: 'Failed to start re-sync.') %>"
+     data-agent-access-error="<%= t('collavre_github.agent_access.save_error') %>"
      data-resync-select-warning="<%= t('collavre_github.integration.resync_select_warning', default: 'Select repositories to resync.') %>"
      style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:10000;align-items:center;justify-content:center;">
   <div class="popup-box" style="min-width:360px;max-width:90vw;">
     <button type="button" id="close-github-modal" class="popup-close-btn">&times;</button>
     <h2><%= t('collavre_github.integration.title', default: 'Configure Github integration') %></h2>
     <p id="github-integration-status" class="github-modal-status"></p>
+    <label id="github-agent-access" class="github-modal-subtext" style="display:none;align-items:flex-start;gap:0.5em;margin:0.5em 0;">
+      <input type="checkbox" id="github-agent-access-toggle">
+      <span>
+        <%= t('collavre_github.agent_access.label') %><br>
+        <small><%= t('collavre_github.agent_access.hint') %></small>
+      </span>
+    </label>
 
     <div class="github-wizard-step" id="github-step-connect">
       <p id="github-connect-message" class="github-modal-subtext"><%= t('collavre_github.integration.connect', default: 'Sign in with your Github account to start linking.') %></p>

@@ -1,5 +1,6 @@
 import { csrfToken, showError, clearError, updateStepVisibility, requireCreativeId, resetConnectView, sendJson, appendLabeledInput } from 'collavre/modules/integration_wizard';
 import { alertDialog, confirmDialog } from 'collavre/lib/utils/dialog';
+import { renderAgentAccess, bindAgentAccess } from './github_agent_access.js';
 import { deriveConnectState, shouldShowConnectNext } from './github_wizard_state.js';
 
 let githubIntegrationInitialized = false;
@@ -59,6 +60,14 @@ if (!githubIntegrationInitialized) {
     let selectedReposForDeletion = new Set();
 
     const markdownSyncList = document.getElementById('github-markdown-sync-list');
+
+    const agentAccessContainer = document.getElementById('github-agent-access');
+    const agentAccessToggle = document.getElementById('github-agent-access-toggle');
+    if (agentAccessToggle) {
+      bindAgentAccess(agentAccessToggle, sendJson, function () {
+        showError(errorEl, modal.dataset.agentAccessError);
+      });
+    }
 
     function resetWizard() {
       currentStep = 'connect';
@@ -170,6 +179,9 @@ if (!githubIntegrationInitialized) {
           var connectState = deriveConnectState(data);
           userConnected = connectState.userConnected;
           hasExistingIntegration = connectState.hasExistingIntegration;
+          if (agentAccessContainer && agentAccessToggle) {
+            renderAgentAccess(agentAccessContainer, agentAccessToggle, data);
+          }
 
           if (!data.connected) {
             if (hasExistingIntegration) {
