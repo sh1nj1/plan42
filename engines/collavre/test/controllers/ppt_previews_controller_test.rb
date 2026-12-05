@@ -115,15 +115,17 @@ class PptPreviewsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "markdown renders headings tables and code in a sandboxed document" do
-    @creative.files.attach(ActiveStorage::Blob.create_and_upload!(io: StringIO.new("# Notes\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```ruby\nputs 1\n```"), filename: "notes.md"))
+    @creative.files.attach(ActiveStorage::Blob.create_and_upload!(io: StringIO.new("# Notes\n\nFirst line\nSecond line\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```ruby\nputs 1\n```"), filename: "notes.md"))
     get collavre.ppt_preview_path(@creative.files.last.blob.signed_id)
     assert_response :success
     assert_select ".document-viewer"
     assert_select "iframe[sandbox='']" do |frames|
       html = Nokogiri::HTML.parse(frames.first["srcdoc"])
       assert_equal "Notes", html.at_css("h1").text
+      assert html.at_css("h1#notes a[href='#notes']")
+      assert html.at_css("p br")
       assert html.at_css("table")
-      assert html.at_css("pre code")
+      assert html.at_css("pre code span[style]")
     end
     assert_select ".ppt-viewer h1, .ppt-viewer style", count: 0
     assert_select "[data-ppt-fullscreen]"
