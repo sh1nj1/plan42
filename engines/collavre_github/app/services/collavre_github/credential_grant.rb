@@ -27,7 +27,8 @@ module CollavreGithub
         task_required: :forbidden, task_not_active: :forbidden, requester_unknown: :forbidden,
         requester_ambiguous: :forbidden, no_write_permission: :forbidden, agent_access_disabled: :forbidden,
         repo_required: :unprocessable_entity, repo_not_linked: :forbidden,
-        not_connected: :not_found, rate_limited: :too_many_requests
+        not_connected: :not_found, reconnect_required: :not_found, rate_limited: :too_many_requests,
+        rotation_failed: :service_unavailable
       }.freeze
 
       attr_reader :code
@@ -54,16 +55,47 @@ module CollavreGithub
       @usage_context = agent ? { agent: agent } : { requester: user }
     end
 
+    # What the CLI receives. Read under the row lock that extended the lease,
+    # so the token is the one the lease (and expires_at) belongs to.
+    Lease = Data.define(:token, :login, :expires_at)
+
+    # Returns a Lease.
     def call
       account = @agent ? grant_for_agent : grant_for_person
+      lease = lend(account)
       audit(true)
-      account
+      lease
     rescue Refused => e
       audit(false, e.code)
       raise
     end
 
     private
+
+    # Everything that TokenRotation may change, or the owner may switch off,
+    # since the checks above is checked again under the row lock.
+    # The clock is read after the lock is acquired: waiting on a rotation
+    # must not let a stale time slip past the MAX_LEASE_SPAN cap.
+    def lend(account)
+      result = account.with_lock do
+        now = Time.current
+        refuse!(:reconnect_required) if account.reconnect_required?
+        refuse!(:agent_access_disabled) if @agent && !account.agent_access_enabled?
+        next :revoked if account.lease_exhausted?(now) && renew_token(account, now) == :revoked
+
+        account.extend_lease!(now)
+        Lease.new(token: account.token, login: account.login, expires_at: account.token_leased_until)
+      end
+      # Raised outside the lock so the revoked mark is committed.
+      refuse!(:reconnect_required) if result == :revoked
+      result
+    end
+
+    def renew_token(account, now)
+      TokenRotation.new(account, now).rotate!
+    rescue Octokit::Error, Faraday::Error
+      refuse!(:rotation_failed)
+    end
 
     def grant_for_person
       account = connected_account(@user)
@@ -102,6 +134,7 @@ module CollavreGithub
     def connected_account(person)
       account = CollavreGithub::Account.find_by(user_id: person.id)
       refuse!(:not_connected) if account&.token.blank?
+      refuse!(:reconnect_required) if account.reconnect_required?
       account
     end
 

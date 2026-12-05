@@ -15,11 +15,7 @@ module CollavreGithub
         account.user_id = Current.user.id
       end
 
-      account.token = auth.credentials.token
-      account.login = auth.info.nickname
-      account.name = auth.info.name
-      account.avatar_url = auth.info.image
-      account.save!
+      store_fresh_token(account, auth)
 
       creative_id = session.delete(:github_creative_id)
       if creative_id.present?
@@ -53,6 +49,19 @@ module CollavreGithub
     def store_creative
       session[:github_creative_id] = params[:creative_id]
       head :ok
+    end
+
+    private
+
+    # An existing account is updated under its row lock so a concurrent grant
+    # cannot lend the old token after it was retired.
+    def store_fresh_token(account, auth)
+      update = lambda do
+        account.assign_fresh_token(auth.credentials.token)
+        account.assign_attributes(login: auth.info.nickname, name: auth.info.name, avatar_url: auth.info.image)
+        account.save!
+      end
+      account.new_record? ? update.call : account.with_lock(&update)
     end
   end
 end
