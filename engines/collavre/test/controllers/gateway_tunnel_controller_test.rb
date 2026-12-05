@@ -56,7 +56,8 @@ class GatewayTunnelControllerTest < ActionDispatch::IntegrationTest
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal(
       { "admin_key" => "admin", "completion_key" => "completion", "identity_secret" => "i" * 32,
-        "workspace_mode" => "shared", "provisioning" => true },
+        "workspace_mode" => "shared", "provisioning" => true,
+        "tunnel" => { "heartbeat_ms" => 10_000, "liveness_ms" => 60_000 } },
       response.parsed_body
     )
     assert_predicate @gateway.reload, :tunnel_connected?

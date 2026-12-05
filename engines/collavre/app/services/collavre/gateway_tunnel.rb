@@ -5,8 +5,23 @@ module Collavre
   # `/gateway_tunnel/jobs` for work and uploads results as events. The wire
   # contract lives in cli-openai-proxy `docs/reverse-tunnel.md`.
   module GatewayTunnel
-    # Three missed proxy heartbeats (one every 10 s of upload silence).
-    LIVENESS = 30.seconds
+    # Tunnel timing Collavre hands the proxy in GET /gateway_tunnel/config, so
+    # the window a running job is judged by always matches what the proxy does.
+    # The proxy sends an empty heartbeat batch after this much upload silence.
+    HEARTBEAT_INTERVAL = 10.seconds
+    # Longest the proxy waits on one events upload attempt before retrying.
+    UPLOAD_ATTEMPT_TIMEOUT = 30.seconds
+    # How long this app may stall (thread pool saturated, slow deploy) before a
+    # healthy proxy's heartbeat is judged missing.
+    STALL_ALLOWANCE = 20.seconds
+    # A running job with no event or heartbeat for this long is failed. Covers
+    # one heartbeat interval plus one lost upload attempt, with room to stall.
+    LIVENESS = HEARTBEAT_INTERVAL + UPLOAD_ATTEMPT_TIMEOUT + STALL_ALLOWANCE
+
+    # The proxy's half of the timing contract.
+    def self.proxy_timing
+      { heartbeat_ms: HEARTBEAT_INTERVAL.in_milliseconds.to_i, liveness_ms: LIVENESS.in_milliseconds.to_i }
+    end
     # A delivered job must show a heartbeat or event within this window, or it
     # is offered again: the proxy may have restarted mid-poll.
     LEASE = 30.seconds
