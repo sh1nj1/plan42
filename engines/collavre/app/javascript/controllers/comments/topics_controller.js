@@ -84,6 +84,7 @@ export default class extends Controller {
     }
 
     connect() {
+		this.reloadTopicPick = this.readReloadTopicPick()
         this._registerDragDrop()
         this.topics = []
         this.canManageTopics = false
@@ -366,6 +367,9 @@ export default class extends Controller {
                 // fail the lookup in restoreSelection(), drop the user on Main
                 // and then persist Main as the new creative's saved topic.
                 const skipLastTopicReconciliation = staleLastTopicSnapshot || deferLastTopicReconciliation
+				if (!skipLastTopicReconciliation) {
+					this.restoreReloadTopicPick(creativeId, selectionEpoch)
+				}
                 const pickWon = !skipLastTopicReconciliation && !this.pendingPickWasSupersededWhileClosed(
                     effectiveCreativeId,
                     snapshotTopicId,
@@ -1172,6 +1176,7 @@ export default class extends Controller {
         }
         if (reveal) this.revealArchivedTopic(id)
         this.updateSelectionUI(id, { pick, persist, pending: pick, userInitiated })
+		if (userInitiated && pick && persist) this.rememberReloadTopicPick(id)
         if (id) {
             this.clearNewMessageBadge(id)
         }
@@ -1573,6 +1578,59 @@ export default class extends Controller {
             this.clearUrlTopicId(urlTopicId)
         }
     }
+
+	// Keep a pending pick in this tab until the debounced preference save settles.
+	get reloadTopicPickKey() {
+		const userId = document.body.dataset.currentUserId
+		return userId && `collavre:pending-topic-pick:${userId}`
+	}
+
+	readReloadTopicPick() {
+		try {
+			return JSON.parse(this.reloadTopicPickKey && sessionStorage.getItem(this.reloadTopicPickKey) || 'null')
+		} catch {
+			return null
+		}
+	}
+
+	rememberReloadTopicPick(id) {
+		const key = this.reloadTopicPickKey
+		const creativeId = String(this.creativeId)
+		if (!key || creativeId !== String(this._renderedCreativeId)) return
+
+		this.reloadTopicPick = undefined
+		try {
+			sessionStorage.setItem(key, JSON.stringify({ creativeId, topicId: id ? String(id) : "" }))
+		} catch {
+			// The server preference still saves when session storage is unavailable.
+		}
+	}
+
+	restoreReloadTopicPick(creativeId, selectionEpoch) {
+		const pick = this.reloadTopicPick
+		if (!pick || pick.creativeId !== String(creativeId)) return
+
+		this.reloadTopicPick = undefined
+		const validTopic = pick.topicId === "" || [...this.topics, ...this.archivedTopics]
+			.some(topic => String(topic.id) === pick.topicId)
+		if (!validTopic || this.hasDeepLinkSelection || this.selectionEpoch !== selectionEpoch || this._pendingPick) {
+			this.clearReloadTopicPick(pick.creativeId, pick.topicId)
+			return
+		}
+
+		this.selectionState.recordPick(creativeId, pick.topicId, { pending: true })
+	}
+
+	clearReloadTopicPick(creativeId, topicId) {
+		const pick = this.readReloadTopicPick()
+		if (pick?.creativeId !== String(creativeId) || pick?.topicId !== topicId) return
+
+		try {
+			sessionStorage.removeItem(this.reloadTopicPickKey)
+		} catch {
+			// Storage may become unavailable while the save is in flight.
+		}
+	}
 
     debounceSaveLastTopic(id) {
         this.cancelPendingSaveLastTopic()

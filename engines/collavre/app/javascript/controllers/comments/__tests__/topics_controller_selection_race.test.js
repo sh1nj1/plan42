@@ -62,7 +62,44 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     application.stop()
     jest.clearAllMocks()
     delete global.fetch
+    sessionStorage.removeItem("collavre:pending-topic-pick:7")
+    delete document.body.dataset.currentUserId
     window.history.replaceState({}, '', '/')
+  })
+
+  test.each([
+    ['named topic', '3', '42', '3', ''],
+    ['all messages', '', '42', '', ''],
+    ['removed topic', '99', '42', '2', ''],
+    ['different creative', '3', '43', '2', ''],
+    ['explicit topic link', '3', '42', '1', '?topic_id=1'],
+  ])('restores a pending browser selection on reload: %s', async (_label, pick, creative, expected, query) => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic(pick, { userInitiated: true })
+    controller.cancelPendingSaveLastTopic()
+    expect(saveLastTopic).not.toHaveBeenCalled()
+    expect(controller.readReloadTopicPick()).toEqual({ creativeId: '42', topicId: pick })
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    window.history.replaceState({}, '', `/${query}`)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = creative
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe(expected)
+    expect(changeEvents.at(-1).topicId).toBe(expected)
+    if (creative === '42' && !query && pick === expected) {
+      await controller.flushSaveLastTopic(pick)
+      expect(saveLastTopic).toHaveBeenCalledWith('42', pick || null, expect.any(String), expect.anything())
+      expect(controller.readReloadTopicPick()).toBeNull()
+    }
   })
 
   // The user picked a topic while the strip was still fetching. The server's
