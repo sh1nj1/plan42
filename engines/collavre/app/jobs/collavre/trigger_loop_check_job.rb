@@ -121,10 +121,14 @@ module Collavre
       /(?:request|connection|server)\s+timed?\s*out/i,
       /connection\s*(refused|reset|closed)/i,
       /internal\s*server\s*error/i,
-      /\b50[234]\b.*(?:error|gateway|unavailable)/i,
-      # Reverse-tunnel gateway failures, worded as GatewayTunnel reports them.
-      /Gateway error: |gateway shutting down|Gateway stopped responding|Gateway lost the request/
+      /\b50[234]\b.*(?:error|gateway|unavailable)/i
     ].freeze
+
+    # Reverse-tunnel gateway failures, worded as GatewayTunnel reports them.
+    # Matched only on the "⚠️ AI Error:" line so a reply that merely discusses
+    # a gateway failure (e.g. a fix summary) is not retried as one.
+    GATEWAY_ERROR_BANNER_PATTERN =
+      /Gateway error: |gateway shutting down|Gateway stopped responding|Gateway lost the request/
 
     class << self
       def registered_infrastructure_error_patterns
@@ -153,13 +157,19 @@ module Collavre
     ].freeze
 
     def prompt_too_large_error?(comment)
-      error_line = comment.content.to_s[/⚠️ AI Error:.*/]
+      error_line = ai_error_line(comment)
       error_line.present? && PROMPT_TOO_LARGE_PATTERNS.any? { |pattern| error_line.match?(pattern) }
     end
 
     def infrastructure_error?(comment)
       content = comment.content.to_s
-      self.class.infrastructure_error_patterns.any? { |pattern| content.match?(pattern) }
+      return true if self.class.infrastructure_error_patterns.any? { |pattern| content.match?(pattern) }
+
+      ai_error_line(comment).to_s.match?(GATEWAY_ERROR_BANNER_PATTERN)
+    end
+
+    def ai_error_line(comment)
+      comment.content.to_s[/⚠️ AI Error:.*/]
     end
 
     # Retry without consuming an iteration — the agent never actually worked.
