@@ -87,6 +87,45 @@ class TopicListPopupTest < ApplicationSystemTestCase
     assert_selector "#comment-topics .topic-tag.active[data-id='#{@active_topic.id}']", wait: 5
   end
 
+  test "an immediate browser reload restores the selected topic" do
+    visit collavre.creative_path(@creative, open_comments: true)
+    topic_tag = "#comment-topics .topic-tag[data-id='#{@active_topic.id}']"
+    topic = find(topic_tag, wait: 10)
+    assert_no_selector "#{topic_tag}.active"
+
+    page.execute_script(<<~JS, topic)
+      document.body.dataset.topicReloadTest = "before";
+      arguments[0].click();
+      window.location.reload();
+    JS
+
+    assert_no_selector "body[data-topic-reload-test]"
+    assert_selector "#{topic_tag}.active", wait: 10
+  end
+
+  test "reload keeps the docked chat for a child of the selected creative" do
+    child = Creative.create!(description: "Test", parent: @creative, user: @user)
+    topic = Collavre::Topic.create!(name: "Discussion", creative: child, user: @user)
+    visit collavre.creatives_path(id: @creative.id)
+    popup = "#comments-popup[data-creative-id='#{child.id}']"
+    topic_tag = "#comment-topics .topic-tag[data-id='#{topic.id}']"
+    row = find("#creative-#{child.id}")
+    row.hover
+    row.find("[name='show-comments-btn']").click
+    assert_selector popup
+    tag = find(topic_tag, wait: 10)
+
+    page.execute_script(<<~JS, tag)
+      document.body.dataset.topicReloadTest = "before";
+      arguments[0].click();
+      window.location.reload();
+    JS
+
+    assert_no_selector "body[data-topic-reload-test]"
+    assert_selector "[data-workspace-navigation-state][data-creative-id='#{@creative.id}']", visible: :all
+    assert_selector "#{popup} #{topic_tag}.active", wait: 10
+  end
+
   test "search box takes focus on a desktop viewport" do
     open_comments_popup
     find("#comments-popup .topic-list-btn").click

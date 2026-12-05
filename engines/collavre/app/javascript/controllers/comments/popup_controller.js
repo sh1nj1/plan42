@@ -8,6 +8,7 @@ import PopupFullscreen from './popup_fullscreen'
 import { openingFocusOptions } from './popup_focus'
 import { scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
 import { resumeResync } from './popup_resume_resync'
+import { enterDockedMode, saveDockedChat } from './popup_docked_mode'
 
 const SIZE_STORAGE_KEY = 'commentsPopupSize'
 const CREATIVE_CLICK_EVENT = 'creative-comments-click'
@@ -162,7 +163,7 @@ export default class extends Controller {
       // Defer to ensure all sibling controllers are connected
       requestAnimationFrame(() => this.openForCreative())
     } else if (this.isDocked()) {
-      this.enterDockedMode()
+      this.enterDockedMode({ restore: true })
     } else {
       // Wait for sibling controllers before opening a server-rendered inbox button.
       scheduleOpenFromUrl(this)
@@ -570,34 +571,12 @@ export default class extends Controller {
     return this.element.dataset.docked === 'true' && this.dockedMediaQuery?.matches === true
   }
 
-  enterDockedMode() {
-    const el = this.element
-    if (this.dockedOpenTimeout) window.clearTimeout(this.dockedOpenTimeout)
-    el.classList.add('docked')
-    el.classList.remove('open')
-    el.style.position = ''
-    el.style.top = ''
-    el.style.left = ''
-    el.style.right = ''
-    el.style.bottom = ''
-    el.style.width = ''
-    el.style.height = ''
-    delete el.dataset.resized
-    this.showPopup()
+  saveDockedChat() {
+    saveDockedChat(this)
+  }
 
-    if (el.dataset.creativeId) {
-      requestAnimationFrame(() => {
-        this.dockedOpenTimeout = window.setTimeout(() => {
-          this.dockedOpenTimeout = null
-          if (!this.element.isConnected || !this.isDocked()) return
-
-          this.openForCreative({ highlightId: this.commentIdFromUrl() })
-        }, 0)
-      })
-    } else if (this.hasListTarget) {
-      this.listTarget.classList.add('docked-empty')
-      this.listTarget.textContent = el.dataset.dockedEmptyText || ''
-    }
+  enterDockedMode(options) {
+    enterDockedMode(this, options)
   }
 
   handleDockedMediaChange(event) {

@@ -62,7 +62,145 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     application.stop()
     jest.clearAllMocks()
     delete global.fetch
+    sessionStorage.removeItem("collavre:pending-topic-pick:7")
+    delete document.body.dataset.currentUserId
     window.history.replaceState({}, '', '/')
+  })
+
+  test.each([
+    ['named topic', '3', '42', '3', ''],
+    ['all messages', '', '42', '', ''],
+    ['removed topic', '99', '42', '2', ''],
+    ['different creative', '3', '43', '2', ''],
+    ['explicit topic link', '3', '42', '1', '?topic_id=1'],
+  ])('restores a pending browser selection on reload: %s', async (_label, pick, creative, expected, query) => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic(pick, { userInitiated: true })
+    controller.cancelPendingSaveLastTopic()
+    expect(saveLastTopic).not.toHaveBeenCalled()
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: pick })
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    window.history.replaceState({}, '', `/${query}`)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = creative
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe(expected)
+    expect(changeEvents.at(-1).topicId).toBe(expected)
+    if (creative === '42' && !query && pick === expected) {
+      await controller.flushSaveLastTopic(pick)
+      expect(saveLastTopic).toHaveBeenCalledWith('42', pick || null, expect.any(String), expect.anything())
+      expect(controller.reloadTopicSelection.read()).toBeNull()
+    }
+  })
+
+  test('restores the fallback after archiving a topic with a pending browser selection', async () => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '3' })
+    global.fetch = jest.fn(url => Promise.resolve(String(url).endsWith('/archive') ? { ok: true } : {
+      ok: true,
+      json: async () => ({
+        topics: TOPICS.slice(0, 2),
+        archived_topics: [TOPICS[2]],
+        last_topic_id: 1,
+        main_topic_id: 1,
+      }),
+    }))
+
+    await controller.archiveTopic({ stopPropagation: jest.fn(), currentTarget: { dataset: { id: '3' } } })
+    controller.cancelPendingSaveLastTopic()
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe('1')
+    expect(controller.reloadTopicSelection.read()).toBeNull()
+  })
+
+  test('restores the server preference when the stored browser selection is malformed', async () => {
+    document.body.dataset.currentUserId = '7'
+    sessionStorage.setItem(controller.reloadTopicSelection.storageKey, '{')
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe('2')
+    expect(changeEvents.at(-1).topicId).toBe('2')
+    expect(saveLastTopic).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['another tab', false, '2'],
+    ['an earlier save from this tab', true, '3'],
+  ])('reconciles a broadcast from %s before restoring the reload selection', async (_source, sameTab, expected) => {
+    let finishSave
+    let olderSave
+    let clientId
+    if (sameTab) {
+      saveLastTopic.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve }))
+      olderSave = controller.flushSaveLastTopic('2')
+      await Promise.resolve()
+      clientId = saveLastTopic.mock.calls[0][2]
+    }
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    controller.cancelPendingSaveLastTopic()
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    const loading = controller.loadTopics()
+    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2, client_id: clientId })
+    await loading
+    if (sameTab) {
+      finishSave(true)
+      await olderSave
+      await controller.flushSaveLastTopic(expected)
+    }
+
+    expect(controller.currentTopicId).toBe(expected)
+    expect(controller.reloadTopicSelection.read()).toBeNull()
+  })
+
+  test('a newer selection from another tab supersedes the pending reload selection', () => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '3' })
+
+    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2 })
+
+    expect(controller.currentTopicId).toBe('2')
+    expect(controller.reloadTopicSelection.read()).toBeNull()
+    expect(saveLastTopic).not.toHaveBeenCalled()
   })
 
   // The user picked a topic while the strip was still fetching. The server's
@@ -853,6 +991,18 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
 
       expect(controller.currentTopicId).toBe('2')
       expect(saveLastTopic).toHaveBeenLastCalledWith('42', '2', expect.any(String), expect.anything())
+    })
+
+    test('replaces a pending reload selection with a topic created in another tab', async () => {
+      document.body.dataset.currentUserId = '7'
+      controller.selectTopic('3', { userInitiated: true })
+
+      broadcastCreate('7')
+
+      expect(controller.currentTopicId).toBe('4')
+      expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '4' })
+      await controller.flushSaveLastTopic('4')
+      expect(controller.reloadTopicSelection.read()).toBeNull()
     })
 
     // The same broadcast for a topic this user created elsewhere auto-selects
