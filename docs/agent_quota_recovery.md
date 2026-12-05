@@ -7,15 +7,36 @@ cron tool. This feature depends on the task suspend/resume foundation.
 
 The inspected proxy release (`20260910T053758Z-602550`) maps `provider_quota` to
 `insufficient_quota` and transient upstream failures to `rate_limit_exceeded`.
-Only the former enters session recovery, and only for the `cli_proxy` vendor.
-Explicit billing, credit-balance and account-disabled errors retain the normal
-failure path. General OpenAI API quota failures do not enter session recovery.
+A structured `insufficient_quota` enters session recovery only for the
+`cli_proxy` vendor; from other vendors it is ordinary API billing.
+
+The Claude CLI session cap is recognized by its wording alone ("You've hit your
+… limit · resets …", "You have reached your … limit", or the older
+"Claude AI usage limit reached|<epoch>"), for every vendor, error code, HTTP
+status and body shape, from the response body, RubyLLM's `provider_message` or
+the exception message. Earlier fixes gated it on the vendor (#2069), the limit
+name (#2035) and the error code, and each gate later missed a real failure. New
+production wordings belong in the `CLAUDE_SESSION_CAPS` corpus in
+`quota_exceeded_error_test.rb`, which checks each against all of those
+combinations. "Rate limit", spending, token, context, input, budget and credit
+limits are excluded so another provider's transient 429, billing cap or input
+limit is not mistaken for a session cap. Generic wording with neither a
+parseable "· resets" time nor "Claude" in the text (e.g. "You have reached your
+usage limit." or "... limit - resets tomorrow.") is trusted only from the
+`cli_proxy` vendor; the `AMBIGUOUS_SESSION_CAPS` corpus pins that split. All
+three messages are scanned before deciding, so a parseable reset time in any of
+them wins over an untimed match in an earlier one.
+Explicit billing, credit-balance and account-disabled errors in any of the
+three messages retain the normal failure path, even when they also carry
+session-cap wording. General OpenAI API quota failures do not enter session recovery.
 
 Non-streaming responses carry HTTP 429 and a `Retry-After` delta in seconds.
 The installed proxy's streaming path already flushed HTTP 200 and sends an SSE
-error envelope with `type`/`code`; it drops `retryAfterSeconds`. RubyLLM 2.1.1
-preserves that envelope while rewriting the error status to 400. Classification
-therefore uses the structured error code rather than the HTTP status.
+error envelope with `type`/`code`; it drops `retryAfterSeconds`. RubyLLM 2.2.3
+preserves that envelope and derives a synthetic error status from its `code`
+(429 for `insufficient_quota` and `rate_limit_exceeded`, 400 for unmapped
+codes; 2.1 keyed on `type` and usually produced 400). Classification therefore
+uses the structured error code rather than the HTTP status.
 
 Valid delta seconds and HTTP-date headers schedule the original task for the
 reset plus 5–30 seconds of positive jitter. Past, invalid, absent or more than

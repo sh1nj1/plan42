@@ -20,6 +20,7 @@ module Collavre
         password: "password",
         llm_vendor: "anthropic",
         llm_model: "claude-sonnet",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         routing_expression: "true",
         created_by_id: @user.id
       )

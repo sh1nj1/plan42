@@ -62,6 +62,7 @@ module Collavre
 
       @topic = @inbox.topics.create!(name: "Claude session-approval", user: @user, session_id: "sess-approval")
       @topic.set_primary_agent!(@agent)
+      AgentSubscription.create!(agent: @agent, token: "approval-dispatch", session_id: @topic.session_id)
     end
 
     teardown do

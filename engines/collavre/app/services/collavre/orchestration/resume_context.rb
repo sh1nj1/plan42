@@ -81,9 +81,15 @@ module Collavre
 
         tool = task.pending_tool_call
         if tool.is_a?(Hash) && tool["tool_name"].present?
-          lines << "tool #{tool['tool_name']} (#{tool['approved'] ? 'approved' : 'awaiting approval'})"
+          lines << "tool #{tool['tool_name']} (#{tool_state(tool)})"
         end
         lines
+      end
+
+      def tool_state(tool)
+        return "approved" if tool["approved"]
+
+        tool.dig("decision", "decision") || "awaiting approval"
       end
     end
   end

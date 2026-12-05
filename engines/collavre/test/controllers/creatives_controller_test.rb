@@ -426,6 +426,15 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame#creative-workspace-content #{creative_tree_stream_selector}", count: 0
   end
 
+  test "workspace frame exposes the engine mount path" do
+    creative = creatives(:root_parent)
+
+    get creatives_path(id: creative.id), env: { "SCRIPT_NAME" => "/collavre" }
+
+    assert_response :success
+    assert_select "turbo-frame#creative-workspace-content[data-collavre-mount-path='/collavre']"
+  end
+
   test "comments popup close control uses shared SVG action icons" do
     get creatives_path(id: creatives(:root_parent))
 
@@ -963,5 +972,28 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
 
     get creatives_path
     assert_redirected_to new_session_path
+  end
+
+  test "create returns the row markup with the chat button so a new row can open chat at once" do
+    parent = Creative.create!(user: users(:one), description: "Parent")
+
+    post creatives_path, params: { creative: { parent_id: parent.id, description: "Fresh" } }, as: :json
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    created = Creative.find(body["id"])
+    fragment = Nokogiri::HTML.fragment(body["progress_html"])
+    button = fragment.at_css('button[name="show-comments-btn"]')
+    assert button, "expected the chat button in the create response"
+    assert_equal created.id.to_s, button["data-creative-id"]
+  end
+
+  test "create rejects an invalid creative with its errors" do
+    assert_no_difference -> { Creative.count } do
+      post creatives_path, params: { creative: { description: "Bad", progress: 2 } }, as: :json
+    end
+
+    assert_response :unprocessable_entity
+    assert_predicate JSON.parse(response.body)["errors"], :present?
   end
 end

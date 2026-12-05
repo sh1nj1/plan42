@@ -22,3 +22,11 @@ end
 
 get "users/:user_id/agent-model", to: "agent_models#show", as: :user_agent_model
 patch "users/:user_id/agent-model", to: "agent_models#update"
+
+# Reverse tunnel: called by cli-openai-proxy, which dials out to Collavre.
+scope "gateway_tunnel", controller: :gateway_tunnel, as: :gateway_tunnel do
+  post :register
+  get :jobs
+  get :config, action: :proxy_config
+  post "jobs/:id/events", action: :events, as: :job_events
+end

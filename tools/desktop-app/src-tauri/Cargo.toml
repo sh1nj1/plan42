@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Collavre Desktop — bundled Rails server + SQLite in a native webview"
 authors = ["Collavre"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.90"
 
 # The library the Tauri runtime links against.
 [lib]
@@ -31,6 +31,10 @@ sha2 = "0.10"
 # app bundle or application-support directory. macOS Keychain is the sole
 # persistent store for them.
 security-framework = "3.7"
+sys-locale = "0.3"
+tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2.14.1"
+tokio = { version = "1", features = ["time"] }
 
 [features]
 # Default Tauri custom-protocol for production builds.

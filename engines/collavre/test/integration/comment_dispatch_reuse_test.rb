@@ -109,6 +109,7 @@ class CommentDispatchReuseTest < ActionDispatch::IntegrationTest
     agent = User.create!(
       email: "#{handle}@test.local", password: "password123", name: handle.titleize,
       llm_vendor: "openai", llm_model: "gpt-4", searchable: true, routing_expression: "true",
+      endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
       created_by_id: @user.id
     )
     Collavre::CreativeShare.create!(creative: @creative, user: agent, shared_by: @user, permission: :feedback)

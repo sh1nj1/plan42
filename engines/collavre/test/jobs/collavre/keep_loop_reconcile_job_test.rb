@@ -10,6 +10,7 @@ module Collavre
       @creative = creatives(:tshirt)
       @user = users(:one)
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       @topic = @creative.main_topic
       CreativeShare.find_or_create_by!(creative: @creative, user: @agent).update!(permission: :feedback)
       CreativeSharesCache.find_or_create_by!(creative: @creative, user: @agent, permission: :feedback)
@@ -17,7 +18,8 @@ module Collavre
       @turn = @creative.comments.create!(user: @user, topic: @topic, content: "Keep working", skip_dispatch: true)
       @config = TriggerLoopConfig.build(@topic.id, source: "keep", start_comment_id: @turn.id,
         current_comment_id: @turn.id, agent_id: @agent.id, current_iteration: 2, cooldown_seconds: 0)
-      @creative.update!(data: { "trigger" => { "loop" => @config, "unrelated" => "preserved" } })
+      @creative.update!(data: { "trigger" => { "unrelated" => "preserved" } })
+      seed_loop!(@creative, @config)
       @context = @turn.reload.dispatch_payload.deep_stringify_keys
       @task = Task.create!(creative: @creative, topic_id: @topic.id, agent: @agent, name: "Keep task", status: :running,
         trigger_event_name: "comment_created", trigger_event_payload: @context)
@@ -36,20 +38,27 @@ module Collavre
         recover_after_grace
         assert_equal "awaiting_user", config["state"]
         assert_equal 2, config["current_iteration"]
-        before = @creative.data.deep_dup
+        before = loop_run_attributes
         KeepLoopReconcileJob.perform_now
-        assert_equal before, @creative.reload.data
-        assert_equal "preserved", @creative.data.dig("trigger", "unrelated")
+        assert_equal before, loop_run_attributes
+        assert_equal "preserved", @creative.reload.data.dig("trigger", "unrelated")
       end
+    end
+
+    test "a loop cleared after enumeration is skipped" do
+      LoopState.clear!(@creative, topic: @topic)
+
+      assert_nil KeepLoopReconcileJob.new.send(:reconcile, @creative, @topic.id)
+      assert_nil LoopState.read(@creative, topic: @topic)
     end
 
     test "fresh turn is allowed its grace and ownership reappearance resets observation" do
       KeepLoopReconcileJob.perform_now
       assert_equal "running", config["state"]
-      assert @creative.data.dig("trigger", KeepLoopReconcileJob::RECOVERY_KEY)
+      assert recovery_marker
       @task.update_columns(status: "queued")
       KeepLoopReconcileJob.perform_now
-      assert_nil @creative.reload.data.dig("trigger", KeepLoopReconcileJob::RECOVERY_KEY)
+      assert_nil recovery_marker
       @task.update_columns(status: "done")
       recover_after_grace
       assert_equal "awaiting_user", config["state"]
@@ -77,7 +86,7 @@ module Collavre
       clear_enqueued_jobs
       recover_after_grace
       assert_equal "awaiting_user", config["state"]
-      assert_nil @creative.data.dig("trigger", Orchestration::KeepQueuedDispatches::KEY)
+      assert_nil LoopState.sidecar(@creative, Orchestration::KeepQueuedDispatches::KEY, topic: @topic)
     end
 
     test "check verify promoted waiter and login replay jobs own their current turn" do
@@ -100,10 +109,10 @@ module Collavre
 
     test "queue errors defer recovery and preserve reservation and counters" do
       Orchestration::KeepQueuedDispatches.reserve!(@context, @agent)
-      before = @creative.reload.data.deep_dup
+      before = loop_run_attributes
       adapter = Object.new
       AiAgentJob.stub(:queue_adapter, adapter) { recover_after_grace }
-      assert_equal before, @creative.reload.data
+      assert_equal before, loop_run_attributes
     end
 
     test "fresh restoration is owned and abandoned restoration is retired" do
@@ -122,7 +131,11 @@ module Collavre
         original = Comments::TopicMutation.method(:call)
         wrap = lambda do |*args, &block|
           replacement = @config.merge("state" => action == "paused" ? "paused" : "running", "goal" => action)
-          @creative.update!(data: { "trigger" => { "loop" => replacement } })
+          if action == "paused"
+            LoopState.replace!(@creative, replacement, topic: @topic)
+          else
+            seed_loop!(@creative, replacement)
+          end
           original.call(*args, &block)
         end
         Comments::TopicMutation.stub(:call, wrap) { recover_after_grace }
@@ -189,11 +202,11 @@ module Collavre
     end
 
     test "queue database failure is not evidence of owner absence" do
-      before = @creative.reload.data.deep_dup
+      before = loop_run_attributes
       SolidQueue::Job.stub(:where, ->(*) { raise ActiveRecord::ConnectionNotEstablished }) do
         AiAgentJob.stub(:queue_adapter, ActiveJob::QueueAdapters::SolidQueueAdapter.new) { recover_after_grace }
       end
-      assert_equal before, @creative.reload.data
+      assert_equal before, loop_run_attributes
     end
 
     test "a live sibling retains the loop while an orphaned pending slot is cancelled" do
@@ -278,10 +291,14 @@ module Collavre
 
     private
 
-    def config = @creative.reload.data.dig("trigger", "loop")
+    def config = loop_config(@creative, topic: @topic)
+
+    def recovery_marker = LoopState.sidecar(@creative, KeepLoopReconcileJob::RECOVERY_KEY, topic: @topic)
+
+    def loop_run_attributes = live_loop_run(@creative, topic: @topic)&.attributes
 
     def set_state(state)
-      @creative.update!(data: @creative.reload.data.deep_merge("trigger" => { "loop" => @config.merge("state" => state) }))
+      LoopState.replace!(@creative, @config.merge("state" => state), topic: @topic)
     end
 
     def recover_after_grace
@@ -358,6 +375,7 @@ module Collavre
       @turn.update!(content: "@#{@agent.name}: Keep working")
       gateway = AgentGateway.create!(owner: @user, name: "Recovery proxy", base_url: "https://proxy.example.com",
         admin_key: "admin", completion_key: "completion", identity_secret: "x" * 32, workspace_mode: :per_user)
+      gateway.update!(health_status: :ok, health_checked_at: Time.current)
       @agent.update!(llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", created_by_id: @user.id, agent_gateway: gateway)
       workspace = AgentWorkspace.resolve!(agent: @agent, user: @user)
       @task.update_columns(trigger_event_payload: @context.merge("workspace_user_id" => @user.id,

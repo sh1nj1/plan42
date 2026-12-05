@@ -8,3 +8,6 @@
     <% end %>
   </td>
 <% end %>
+<% if row.key?(:history_omitted) %>
+  <td><%= row[:history_omitted].nil? ? t("collavre.llm_usages.unknown") : number_with_delimiter(row[:history_omitted]) %></td>
+<% end %>

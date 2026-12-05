@@ -11,14 +11,13 @@ module Collavre
       setup do
         @owner = users(:one)
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
-        @workflow = create_workflow
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Tool workflow", data: { "context_ids" => [ @workflow.id ] })
         @topic = @creative.topics.create!(name: "Destination", user: @owner)
         @caller = create_agent("caller")
         @worker = create_agent("worker")
         @fallback = create_agent("fallback", routing_expression: "true")
         @service = TopicMessageCreateService.new
-        OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         Current.user = @caller
       end
 
@@ -130,6 +129,7 @@ module Collavre
       def create_agent(name, routing_expression: nil)
         agent = User.create!(name: name, email: "topic-workflow-#{name}@example.com", password: "password123",
                              llm_vendor: "openai", llm_model: "gpt-4o", creator: @owner, searchable: true,
+                             endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
                              routing_expression: routing_expression)
         CreativeShare.create!(creative: @creative, user: agent, permission: :feedback, shared_by: @owner)
         agent

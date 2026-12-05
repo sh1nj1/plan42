@@ -13,6 +13,8 @@ class AiAgentJobTest < ActiveJob::TestCase
       llm_vendor: "google",
       llm_model: "gemini-1.5-flash",
       routing_expression: "true",
+      endpoint_health_status: :online,
+      endpoint_health_checked_at: Time.current,
       searchable: true
     )
 
@@ -49,11 +51,83 @@ class AiAgentJobTest < ActiveJob::TestCase
     # Verify Task Actions
     assert_equal 4, task.task_actions.count
     assert_equal [ "start", "prompt_generated", "completion", "reply_created" ], task.task_actions.pluck(:action_type)
+    prompt = task.task_actions.find_by!(action_type: "prompt_generated").payload
+    assert_equal 0, prompt["history_omitted"]
+    assert_equal false, prompt["history_truncated"]
 
     # Verify final comment is created (not a streaming placeholder)
     reply = @creative.comments.order(:created_at).last
     assert_equal "AI Response", reply.content
     assert_equal @agent.id, reply.user_id
+  end
+
+  test "skips an agent that went offline after dispatch" do
+    @agent.update!(endpoint_health_status: :offline)
+
+    assert_no_difference("Task.count") do
+      AiAgentJob.perform_now(@agent.id, "test_event", @context)
+    end
+  end
+
+  test "a dispatch enqueued before a quota block is suspended for retry" do
+    previous_adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :test
+    deadline = 1.hour.from_now.change(usec: 0)
+    AiAgentJob.perform_later(@agent.id, "test_event", @context)
+    @agent.update!(quota_blocked_until: deadline)
+
+    assert_difference("Task.count") do
+      perform_enqueued_jobs(only: AiAgentJob)
+    end
+
+    task = Task.find_by!(agent: @agent, trigger_event_name: "test_event")
+    assert_equal "suspended", task.status
+    assert_equal "quota", task.suspend_reason
+    assert_equal deadline, task.resume_not_before
+  ensure
+    ActiveJob::Base.queue_adapter = previous_adapter
+  end
+
+  test "cancels a waiting task whose agent went offline" do
+    task = Task.create!(
+      name: "Waiting task",
+      status: "pending",
+      agent: @agent,
+      creative: @creative,
+      trigger_event_name: "test_event",
+      trigger_event_payload: @context
+    )
+    @agent.update!(endpoint_health_status: :offline)
+
+    AiAgentJob.perform_now(task)
+
+    assert_equal "cancelled", task.reload.status
+  end
+
+  test "an offline duplicate resumption leaves a running task and its reservation intact" do
+    task = Task.create!(
+      name: "Approval task",
+      status: "pending_approval",
+      agent: @agent,
+      creative: @creative,
+      trigger_event_name: "test_event",
+      trigger_event_payload: @context
+    )
+    running_task = Task.find(task.id)
+    assert Collavre::Workflow::TaskAdmission.start!(running_task)
+    tracker = Collavre::Orchestration::ResourceTracker.for(@agent)
+    assert tracker.reserve!(task.id)
+    @agent.update!(endpoint_health_status: :offline)
+
+    orchestrator = Collavre::Orchestration::AgentOrchestrator
+    orchestrator.stub :dequeue_next_for_topic, ->(*) { flunk "Duplicate resumption drained the queue" } do
+      AiAgentJob.perform_now(task)
+    end
+
+    assert_equal "running", task.reload.status
+    assert_equal 1, tracker.active_jobs
+  ensure
+    tracker&.release!(task.id)
   end
 
   test "does not overwrite a task cancelled after the service returns" do
@@ -801,7 +875,7 @@ class AiAgentJobTest < ActiveJob::TestCase
     payload_at_deliver = nil
     delivered = false
     fake_adapter = Class.new do
-      define_method(:initialize) { |agent:, context:, task: nil| @agent = agent; @context = context; @task = task }
+      define_method(:initialize) { |agent:, context:, task: nil, content: nil| @agent = agent }
       define_method(:deliver) do
         row = Task.where(agent_id: @agent.id).order(:created_at).last
         status_at_deliver = row&.status
@@ -871,7 +945,7 @@ class AiAgentJobTest < ActiveJob::TestCase
 
     delivered = false
     fake_adapter = Class.new do
-      define_method(:initialize) { |agent:, context:, task: nil| }
+      define_method(:initialize) { |agent:, context:, task: nil, content: nil| }
       define_method(:deliver) { delivered = true; nil }
     end
 
@@ -914,7 +988,7 @@ class AiAgentJobTest < ActiveJob::TestCase
 
     delivered = false
     fake_adapter = Class.new do
-      define_method(:initialize) { |agent:, context:, task: nil| }
+      define_method(:initialize) { |agent:, context:, task: nil, content: nil| }
       define_method(:deliver) { delivered = true; nil }
     end
 
@@ -966,7 +1040,7 @@ class AiAgentJobTest < ActiveJob::TestCase
 
     delivered = false
     fake_adapter = Class.new do
-      define_method(:initialize) { |agent:, context:, task: nil| }
+      define_method(:initialize) { |agent:, context:, task: nil, content: nil| }
       define_method(:deliver) { delivered = true; nil }
     end
 

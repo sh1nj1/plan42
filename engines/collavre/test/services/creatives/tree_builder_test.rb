@@ -44,6 +44,19 @@ module Creatives
       @view_context = FakeViewContext.new
     end
 
+    test "nodes carry the automation indicators of the rendered rows" do
+      rule_doc = Collavre::Creative.create!(user: @user, description: "Rules")
+      Collavre::Creative.create!(user: @user, parent: rule_doc, description: "Rule", data: { "kind" => "workflow_rule" })
+      linked = Collavre::Creative.create!(user: @user, description: "Tasks", data: { "context_ids" => [ rule_doc.id ] })
+      plain = Collavre::Creative.create!(user: @user, description: "Plain")
+
+      nodes = build_tree_builder.build([ linked, plain ])
+
+      assert_equal({ rule_count: 1, loop: nil }, nodes.first.dig(:inline_editor_payload, :automation))
+      assert nodes.last[:inline_editor_payload].key?(:automation)
+      assert_nil nodes.last.dig(:inline_editor_payload, :automation)
+    end
+
     test "skips creatives not in allowed_creative_ids" do
       parent = nil
       child = nil
@@ -80,6 +93,35 @@ module Creatives
       assert_equal [ 1 ], nodes.pluck(:level)
     end
 
+    test "reserves space for existing attachment images in rendered descriptions" do
+      png = Rails.root.join("engines/collavre/test/fixtures/files/small.png")
+      blob = File.open(png) do |io|
+        ActiveStorage::Blob.create_and_upload!(
+          io: io, filename: "attachment.png", content_type: "image/png",
+          metadata: { "width" => 1200, "height" => 800, "analyzed" => true }
+        )
+      end
+      public_path = "/public-assets/blobs/#{blob.signed_id}/attachment.png"
+      proxy_path = "https://example.test/rails/active_storage/blobs/proxy/#{blob.signed_id}/attachment.png"
+      html = <<~HTML
+        <img src="#{public_path}">
+        <img src="#{proxy_path}">
+        <img src="#{public_path}" width="200">
+        <img src="https://example.test/external.png">
+      HTML
+      creative = Creative.create!(user: @user, description: html)
+      creative.files.attach(blob) unless creative.files_blobs.include?(blob)
+      linked = Creative.create!(user: @user, origin: creative)
+      @view_context.define_singleton_method(:embed_youtube_iframe) { |content| content }
+
+      node = build_tree_builder.build([ linked ]).first
+      images = Nokogiri::HTML5.fragment(node.dig(:templates, :description_html)).css("img")
+
+      assert_equal [ [ "1200", "800" ], [ "1200", "800" ], [ "200", nil ], [ nil, nil ] ],
+        images.map { |image| [ image["width"], image["height"] ] }
+      assert_equal creative.description, node.dig(:inline_editor_payload, :description_raw_html)
+    end
+
     test "includes inline editor payload data" do
       creative = nil
       perform_enqueued_jobs do
@@ -93,6 +135,20 @@ module Creatives
       assert_equal creative.effective_description, payload[:description_raw_html]
       assert_in_delta creative.progress, payload[:progress]
       assert_nil payload[:origin_id]
+      assert_nil payload[:type_icon]
+      assert_nil payload[:type_icon_label]
+    end
+
+    test "rule rows and their linked shells carry the registry icon" do
+      rule = Creative.create!(user: @user, progress: 0, description: "Rule", data: { "kind" => "workflow_rule" })
+      shell = Creative.create!(user: @user, description: "Shell", origin: rule)
+
+      build_tree_builder.build([ rule, shell ]).each do |node|
+        payload = node[:inline_editor_payload]
+        assert_equal "workflow_rule", payload[:creative_type]
+        assert_equal "\u26A1", payload[:type_icon]
+        assert_equal I18n.t("collavre.creatives.types.workflow_rule"), payload[:type_icon_label]
+      end
     end
 
     test "includes cron badge details when the cron filter is active" do
@@ -161,6 +217,27 @@ module Creatives
       assert_equal true, nodes.fetch(writable_link.id)[:can_write]
     ensure
       Creative.read_only_source_types.delete(source_type)
+    end
+
+    test "collapsed nodes report children from a presence probe without loading them" do
+      collapsed = Creative.create!(user: @user, description: "Collapsed")
+      Creative.create!(user: @user, parent: collapsed, description: "Hidden child")
+      expanded = Creative.create!(user: @user, description: "Expanded")
+      child = Creative.create!(user: @user, parent: expanded, description: "Shown child")
+      leaf = Creative.create!(user: @user, description: "Leaf")
+      builder = Creatives::TreeBuilder.new(
+        user: @user, params: ActionController::Parameters.new({}), view_context: @view_context,
+        expanded_state_map: { expanded.id.to_s => true }, select_mode: false, max_level: 6
+      )
+
+      nodes = builder.build([ collapsed, expanded, leaf ]).index_by { |node| node[:id] }
+
+      assert nodes[collapsed.id][:has_children]
+      assert_not nodes[collapsed.id][:children_container][:loaded]
+      assert_empty nodes[collapsed.id][:children_container][:nodes]
+      assert_equal [ child.id ], nodes[expanded.id][:children_container][:nodes].pluck(:id)
+      assert_not nodes[leaf.id][:has_children]
+      assert_nil nodes[leaf.id][:children_container]
     end
 
     private

@@ -13,7 +13,8 @@ module Collavre
         ActiveJob::Base.queue_adapter = :test
         @owner = users(:one)
         @agent = users(:ai_bot)
-        @workflow = create_workflow
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Selection", data: { "context_ids" => [ @workflow.id ] })
         @topic = Topic.create!(creative: @creative, name: "Selection", user: @owner)
         CreativeShare.create!(creative: @creative, user: @agent, shared_by: @owner, permission: :feedback)
@@ -22,7 +23,6 @@ module Collavre
         @context = @comment.dispatch_payload.deep_stringify_keys.merge(
           "event" => SystemEvents::Envelope.root("comment_created", source: "a2a").to_h)
         @override = { @agent.id => { "sender" => SystemEvents::ContextBuilder.sender_context_for(@owner) } }
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         User.where.not(llm_vendor: nil).update_all(routing_expression: nil)
       end
 
@@ -31,6 +31,7 @@ module Collavre
       test "workflow candidates ignore the topic pin but retain explicit arbitration limits" do
         worker = users(:channel_bot)
         worker.update!(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+        worker.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: worker, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.find_or_create_by!(creative: @creative, user: worker, permission: :feedback)
         @topic.set_primary_agent!(worker)
@@ -138,19 +139,6 @@ module Collavre
         end
       end
 
-      %w[off shadow].each do |mode|
-        test "#{mode} preserves ordinary sender overrides without workflow effects" do
-          @policy.update!(config: { "workflow_routing" => mode })
-          rule_for("sender.is_ai == false", "agent", [ @agent.id ])
-          @agent.update!(routing_expression: "sender.is_ai == false")
-          assert_no_difference [ "Workflow::Execution.count", "Workflow::Outbox.count", "Comment.count" ] do
-            selection = select
-            assert_nil selection.workflow_rule
-            assert_equal [ @agent.id ], selection.agents.map(&:id)
-          end
-        end
-      end
-
       test "ordinary matching still accepts the workspace principal override" do
         @agent.update!(routing_expression: "sender.is_ai == false")
         selection = select
@@ -160,7 +148,8 @@ module Collavre
 
       test "rejecting a mismatched override preserves the other base responder" do
         worker = User.create!(name: "Workflow worker", email: "selection-worker@example.com", password: "password",
-          llm_vendor: "google", llm_model: "gemini-1.5-flash")
+          llm_vendor: "google", llm_model: "gemini-1.5-flash",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         CreativeShare.create!(creative: @creative, user: worker, shared_by: @owner, permission: :feedback)
         CreativeSharesCache.create!(creative: @creative, user: worker, permission: :feedback)
         base = rule_for("sender.is_ai == true", "agent", [ worker.id, @agent.id ])

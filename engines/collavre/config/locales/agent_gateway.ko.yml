@@ -3,6 +3,7 @@ ko:
   activerecord:
     attributes:
       collavre/agent_gateway:
+        connection_mode: 연결 방식
         name: 이름
         base_url: Base URL
         admin_key: Admin key
@@ -25,6 +26,8 @@ ko:
             completion_key:
               immutable: "은(는) 데스크탑 관리 게이트웨이에서 변경할 수 없습니다"
               required_for_agents: "은(는) AI Agent에 할당되어 있는 동안 필요합니다"
+            connection_mode:
+              desktop_direct_only: "데스크톱 관리 게이트웨이는 직접 연결만 사용할 수 있습니다"
             workspace_mode:
               desktop_shared_only: "은(는) 데스크탑 관리 게이트웨이에서 공유 모드로 유지해야 합니다"
             tenant_id:
@@ -75,7 +78,6 @@ ko:
         per_user: 사용자별
         per_user_help: Collavre 사용자마다 Linux 워크스페이스가 분리되며 각자 provider에 로그인해야 합니다.
       agents: AI Agent
-      actions: 작업
       check: 연결 확인
       checking: 확인 중…
       connected: 연결됨
@@ -90,6 +92,30 @@ ko:
       updated: Agent Gateway가 수정되었습니다.
       destroyed: Agent Gateway가 삭제되었습니다.
       in_use: AI Agent가 사용 중인 게이트웨이는 삭제할 수 없습니다.
+      connection_mode:
+        label: 연결 방식
+        direct: 직접 연결
+        direct_help: Collavre가 프록시 URL로 호출합니다. Collavre에서 프록시에 접근할 수 있어야 합니다.
+        reverse: 역방향 터널
+        reverse_help: 프록시가 아웃바운드 HTTPS로 Collavre에 접속해 작업을 가져갑니다. 프록시 네트워크에 인바운드 포트나 공개 URL이 필요 없습니다.
+      tunnel:
+        issue_token: 등록 토큰 발급
+        confirm_issue_token: 현재 연결된 프록시는 유지됩니다. 새 일회용 등록 토큰을 발급할까요?
+        revoke: 자격 증명 폐기
+        confirm_revoke: 지금 프록시 연결을 끊을까요? 새 토큰으로 다시 등록해야 합니다.
+        revoked: 게이트웨이 자격 증명을 폐기했습니다. 프록시는 다음 폴링에서 연결이 끊어집니다.
+        direct_only: 등록 토큰은 역방향 터널 게이트웨이에서만 사용합니다.
+        generated_secrets_help: "역방향 터널 모드에서는 비워 둔 키가 자동으로 생성되어 터널을 통해 프록시에 전달되므로 프록시에 키를 따로 설정할 필요가 없습니다. 변경된 키는 프록시를 다음에 재시작할 때 적용됩니다."
+        token_title: "%{name} 등록 토큰"
+        token_once: "이 일회용 토큰을 지금 복사하세요. 한 번만 표시되며 %{hours}시간 후 만료됩니다."
+        token_usage: "다음 환경 변수로 cli-openai-proxy를 시작하세요. 처음 시작할 때 토큰을 장기 자격 증명으로 교환합니다:"
+        token_security: 토큰이 사용되기 전까지는 토큰을 가진 누구나 이 게이트웨이에 프록시를 연결할 수 있습니다. 프록시는 터널을 통해 Collavre에서 키를 받으므로 다른 키 설정은 필요 없습니다.
+        done: 완료
+        status:
+          connected: "연결됨 · %{client} · %{time} 전 확인"
+          disconnected: "연결 안 됨 · 마지막 확인 %{time} 전"
+          awaiting_registration: 프록시 등록 대기 중
+          unregistered: 미등록 — 등록 토큰을 발급하세요
     desktop_setup:
       kicker: 첫 실행 설정
       title: 로컬 AI Agent 설정

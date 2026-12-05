@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -52,10 +52,42 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.index ["user_id"], name: "index_activity_logs_on_user_id"
   end
 
+  create_table "agent_gateway_tunnel_chunks", force: :cascade do |t|
+    t.integer "tunnel_job_id", null: false
+    t.integer "seq", null: false
+    t.binary "data", null: false
+    t.datetime "created_at", null: false
+    t.index ["tunnel_job_id", "seq"], name: "index_agent_gateway_tunnel_chunks_on_tunnel_job_id_and_seq", unique: true
+  end
+
+  create_table "agent_gateway_tunnel_jobs", force: :cascade do |t|
+    t.integer "agent_gateway_id", null: false
+    t.string "public_id", null: false
+    t.integer "state", default: 0, null: false
+    t.string "http_method", null: false
+    t.string "path", null: false
+    t.text "request_headers"
+    t.text "request_body"
+    t.integer "delivery_count", default: 0, null: false
+    t.datetime "lease_expires_at"
+    t.datetime "last_event_at"
+    t.datetime "caller_seen_at", null: false
+    t.integer "next_seq", default: 0, null: false
+    t.integer "response_status"
+    t.json "response_headers"
+    t.string "error_message"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_gateway_id", "state", "id"], name: "idx_on_agent_gateway_id_state_id_a55e2943af"
+    t.index ["agent_gateway_id"], name: "index_agent_gateway_tunnel_jobs_on_agent_gateway_id"
+    t.index ["public_id"], name: "index_agent_gateway_tunnel_jobs_on_public_id", unique: true
+    t.index ["state", "updated_at"], name: "index_agent_gateway_tunnel_jobs_on_state_and_updated_at"
+  end
+
   create_table "agent_gateways", force: :cascade do |t|
     t.boolean "active", default: true, null: false
     t.text "admin_key", null: false
-    t.string "base_url", null: false
+    t.string "base_url"
     t.text "completion_key"
     t.datetime "created_at", null: false
     t.boolean "desktop_managed", default: false, null: false
@@ -69,9 +101,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.string "tenant_id", default: "collavre", null: false
     t.datetime "updated_at", null: false
     t.integer "workspace_mode", default: 0, null: false
+    t.integer "connection_mode", default: 0, null: false
+    t.string "tunnel_registration_token_digest"
+    t.datetime "tunnel_registration_token_expires_at"
+    t.string "tunnel_credential_digest"
+    t.datetime "tunnel_registered_at"
+    t.datetime "tunnel_last_seen_at"
+    t.string "tunnel_client_name"
+    t.string "tunnel_client_version"
     t.index ["desktop_managed"], name: "index_agent_gateways_on_desktop_managed", unique: true, where: "desktop_managed"
     t.index ["owner_id", "name"], name: "index_agent_gateways_on_owner_id_and_name", unique: true
     t.index ["owner_id"], name: "index_agent_gateways_on_owner_id"
+    t.index ["tunnel_credential_digest"], name: "index_agent_gateways_on_tunnel_credential_digest", unique: true
+    t.index ["tunnel_registration_token_digest"], name: "index_agent_gateways_on_tunnel_registration_token_digest", unique: true
   end
 
   create_table "agent_subscriptions", force: :cascade do |t|
@@ -152,6 +194,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.index ["topic_id"], name: "index_channels_on_topic_id"
     t.index ["type", "topic_id", "repo_full_name", "pr_number"], name: "index_channels_on_type_topic_repo_pr", unique: true
     t.index ["type"], name: "index_channels_on_type"
+  end
+
+  create_table "collavre_loop_runs", force: :cascade do |t|
+    t.integer "topic_id", null: false
+    t.integer "creative_id", null: false
+    t.string "source", null: false
+    t.bigint "rule_id"
+    t.bigint "agent_id"
+    t.string "state", null: false
+    t.integer "iteration", default: 0, null: false
+    t.integer "max", default: 10, null: false
+    t.integer "cooldown", default: 10, null: false
+    t.integer "generation"
+    t.bigint "current_comment_id"
+    t.text "goal"
+    t.json "config", default: {}, null: false
+    t.json "queued_dispatches"
+    t.json "recovery"
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_id"], name: "index_collavre_loop_runs_on_agent_id"
+    t.index ["creative_id"], name: "index_collavre_loop_runs_on_creative_id"
+    t.index ["rule_id"], name: "index_collavre_loop_runs_on_rule_id"
+    t.index ["source", "state"], name: "index_collavre_loop_runs_live_on_source_and_state", where: "archived_at IS NULL"
+    t.index ["topic_id"], name: "index_collavre_loop_runs_on_topic_id"
+    t.index ["topic_id"], name: "index_collavre_loop_runs_one_live_per_topic", unique: true, where: "archived_at IS NULL"
   end
 
   create_table "collavre_translation_translations", force: :cascade do |t|
@@ -402,7 +471,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.index ["origin_id"], name: "index_creatives_on_origin_id"
     t.index ["parent_id"], name: "index_creatives_on_parent_id"
     t.index ["public_id"], name: "index_creatives_on_public_id", unique: true
-    t.index ["user_id"], name: "index_creatives_on_user_id"
+    t.index ["user_id", "parent_id", "sequence"], name: "index_creatives_on_user_parent_sequence"
   end
 
   create_table "devices", force: :cascade do |t|
@@ -1307,6 +1376,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
     t.index ["sealed_at"], name: "index_workflow_executions_on_sealed_at"
   end
 
+  create_table "workflow_hook_runs", force: :cascade do |t|
+    t.bigint "rule_id", null: false
+    t.integer "comment_id", null: false
+    t.string "status", default: "running", null: false
+    t.json "result"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["comment_id"], name: "index_workflow_hook_runs_on_comment_id"
+    t.index ["rule_id", "comment_id"], name: "workflow_hook_run_identity", unique: true
+  end
+
   create_table "workflow_outboxes", force: :cascade do |t|
     t.bigint "agent_id"
     t.integer "attempts", default: 0, null: false
@@ -1343,6 +1423,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
   add_foreign_key "activity_logs", "comments"
   add_foreign_key "activity_logs", "creatives"
   add_foreign_key "activity_logs", "users"
+  add_foreign_key "agent_gateway_tunnel_chunks", "agent_gateway_tunnel_jobs", column: "tunnel_job_id", on_delete: :cascade
+  add_foreign_key "agent_gateway_tunnel_jobs", "agent_gateways", on_delete: :cascade
   add_foreign_key "agent_gateways", "users", column: "owner_id"
   add_foreign_key "agent_workspaces", "agent_gateways"
   add_foreign_key "agent_workspaces", "users"
@@ -1350,6 +1432,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
   add_foreign_key "calendar_events", "creatives"
   add_foreign_key "calendar_events", "users"
   add_foreign_key "channels", "topics"
+  add_foreign_key "collavre_loop_runs", "creatives", on_delete: :cascade
+  add_foreign_key "collavre_loop_runs", "topics", on_delete: :cascade
   add_foreign_key "comment_notification_deliveries", "workflow_executions"
   add_foreign_key "comment_reactions", "comments"
   add_foreign_key "comment_reactions", "users"
@@ -1437,6 +1521,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_25_000000) do
   add_foreign_key "users", "creatives", column: "last_visited_creative_id", on_delete: :nullify
   add_foreign_key "webauthn_credentials", "users"
   add_foreign_key "workflow_executions", "workflow_chains", column: "chain_id"
+  add_foreign_key "workflow_hook_runs", "comments", on_delete: :cascade
   add_foreign_key "workflow_outboxes", "workflow_executions", column: "execution_id"
   add_foreign_key "workflow_receipts", "workflow_executions", column: "execution_id"
 end

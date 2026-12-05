@@ -17,6 +17,7 @@ module Collavre
           name: "Envelope Propagation Agent",
           password: "password123",
           llm_vendor: "google",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           llm_model: "gemini-1.5-flash",
           routing_expression: "true",
           searchable: true

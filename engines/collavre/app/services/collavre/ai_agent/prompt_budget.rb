@@ -13,17 +13,24 @@ module Collavre
     # important first: the oldest chat history, then linked creatives, then
     # Context Creatives, then the current creative's subtree (its path line is
     # kept). The trigger is cut last, and only if it alone is over the cap.
+    #
+    # Shed history is not dropped silently: each entry is counted on the
+    # HistoryNotice, which is inserted where history began if the window had
+    # not already needed one. The notice is never cut part-way — if the prompt
+    # is still over the cap once every sheddable message is gone, the notice
+    # goes whole and the count lives on only in the task log.
     class PromptBudget
       DEFAULT_MAX_CHARS = 500_000
       SHED_ORDER = %i[chat_history referenced_creative context_creative].freeze
       TRUNCATED_NOTE = "\n\n(Message truncated to fit the context budget.)"
 
-      def self.enforce!(messages, agent)
-        new(messages, agent).enforce!
+      def self.enforce!(messages, agent, history_notice: nil)
+        new(messages, agent, history_notice: history_notice).enforce!
       end
 
-      def initialize(messages, agent)
+      def initialize(messages, agent, history_notice: nil)
         @messages = messages
+        @history_notice = history_notice
         @limit = (agent.parsed_agent_conf.dig("context", "max_prompt_chars") || DEFAULT_MAX_CHARS).to_i.clamp(0, Float::INFINITY)
       end
 
@@ -33,6 +40,7 @@ module Collavre
         Rails.logger.warn("[PromptBudget] prompt of #{total} chars exceeds #{@limit}; shedding context")
         SHED_ORDER.each { |kind| shed(kind) }
         shrink_creative_context if total > @limit
+        drop_history_notice if total > @limit
         bound_retained_context if total > @limit
         cut_trigger if total > @limit
         @messages
@@ -43,6 +51,8 @@ module Collavre
       # Chat history goes oldest first. Linked and Context Creatives are in
       # priority order, so they go from the back.
       def shed(kind)
+        return shed_history if kind == :chat_history
+
         candidates = @messages.select { |m| m[:kind] == kind }
         candidates.reverse! unless kind == :chat_history
         candidates.each do |message|
@@ -50,6 +60,29 @@ module Collavre
 
           @messages.delete_if { |m| m.equal?(message) }
         end
+      end
+
+      def shed_history
+        @messages.select { |m| m[:kind] == :chat_history }.each do |message|
+          break if total <= @limit
+
+          index = @messages.index { |m| m.equal?(message) }
+          @messages.delete_at(index)
+          record_shed(message, index)
+        end
+      end
+
+      def record_shed(message, index)
+        return unless @history_notice
+
+        notice_before = @history_notice.message
+        @history_notice.omit_entry(message)
+        notice = @history_notice.message
+        @messages.insert(index, notice) if notice && !notice_before
+      end
+
+      def drop_history_notice
+        @messages.delete_if { |m| m[:kind] == HistoryNotice::KIND }
       end
 
       def total

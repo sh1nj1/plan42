@@ -8,6 +8,13 @@ module Collavre
     include ApprovalGateCleanup
     include AsyncApproval
 
+    # Pauses decided through an approval-gate comment (approve/deny + reason).
+    APPROVAL_GATE_KINDS = [ "approval_gate", Screening::PENDING_KIND, AiAgent::PreDispatchApproval::PENDING_KIND ].freeze
+
+    def self.approval_gate_kind?(pending)
+      APPROVAL_GATE_KINDS.include?(pending&.dig("kind"))
+    end
+
     belongs_to :agent, class_name: "Collavre::User"
     has_many :task_actions, class_name: "Collavre::TaskAction", dependent: :destroy
     belongs_to :creative, class_name: "Collavre::Creative", optional: true
@@ -41,7 +48,7 @@ module Collavre
 
     # Why a turn was set aside to be resumed later rather than ended. See
     # Orchestration::TaskResumer, the only writer of the suspension columns.
-    SUSPEND_REASONS = %w[agent_offline server_restart quota].freeze
+    SUSPEND_REASONS = %w[agent_offline server_restart gateway_restart quota].freeze
 
     after_update_commit :check_trigger_loop_completion, if: :trigger_loop_candidate?
     after_update_commit :broadcast_stop_button_removal, if: :became_terminal?

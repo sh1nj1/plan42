@@ -45,23 +45,40 @@ module Collavre
         )
       end
 
-      [ :older, :all ].each do |scope|
-        [ true, false ].each do |keep_survives|
-          test "#{scope} never folds keep work when keep survivor is #{keep_survives}" do
-            first = create_waiter(comment_id: 10)
-            second = create_waiter(comment_id: 11)
-            survivor, sibling = scope == :older ? [ second, first ] : [ first, second ]
-            marked = keep_survives ? survivor : sibling
-            payload = marked.trigger_event_payload.deep_dup
-            payload["comment"]["keep_loop_generation"] = 7
-            marked.update!(trigger_event_payload: payload)
+      { "keep" => [ "keep_loop_generation", 7 ], "rule" => [ "rule_loop_turn", true ] }.each do |kind, (key, value)|
+        [ :older, :all ].each do |scope|
+          [ true, false ].each do |keep_survives|
+            test "#{scope} never folds #{kind} loop work when the loop turn survives #{keep_survives}" do
+              first = create_waiter(comment_id: 10)
+              second = create_waiter(comment_id: 11)
+              survivor, sibling = scope == :older ? [ second, first ] : [ first, second ]
+              marked = keep_survives ? survivor : sibling
+              payload = marked.trigger_event_payload.deep_dup
+              payload["comment"][key] = value
+              marked.update!(trigger_event_payload: payload)
 
-            assert_empty TaskCoalescer.coalesce!(survivor, scope: scope)
-            assert_equal "queued", sibling.reload.status
-            assert_equal 7, marked.reload.trigger_event_payload.dig("comment", "keep_loop_generation")
-            assert_nil survivor.reload.trigger_event_payload[TaskCoalescer::PAYLOAD_KEY]
+              assert_empty TaskCoalescer.coalesce!(survivor, scope: scope)
+              assert_equal "queued", sibling.reload.status
+              assert_equal value, marked.reload.trigger_event_payload.dig("comment", key)
+              assert_nil survivor.reload.trigger_event_payload[TaskCoalescer::PAYLOAD_KEY]
+            end
           end
         end
+      end
+
+      test "promotion keeps a queued rule turn on its own anchor after a newer comment" do
+        turn = @creative.comments.create!(content: "continue", user: @user, topic: @topic, skip_dispatch: true)
+        @creative.comments.create!(content: "unrelated", user: @user, topic: @topic, skip_dispatch: true)
+        task = create_waiter(comment_id: turn.id)
+        payload = turn.dispatch_payload.deep_stringify_keys
+        payload["comment"]["rule_loop_turn"] = true
+        task.update!(trigger_event_payload: payload)
+
+        AgentOrchestrator.refresh_deferred_context!(task)
+
+        anchor = task.reload.trigger_event_payload["comment"]
+        assert_equal [ turn.id, true ], [ anchor["id"], anchor["rule_loop_turn"] ]
+        assert_equal "queued", task.status
       end
 
       [ :older, :all ].each do |scope|

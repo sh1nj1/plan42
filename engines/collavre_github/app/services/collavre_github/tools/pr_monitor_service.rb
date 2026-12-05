@@ -8,14 +8,17 @@ module CollavreGithub
     class PrMonitorService
       extend T::Sig
       extend ToolMeta
-      include Concerns::PrChannelLocator
+      include Concerns::PrRemoteState
 
       tool_name "pr_monitor"
       tool_description <<~DESC.strip
-        Attach a GitHub PR monitor to a Collavre topic. After attachment,
-        PR comments, review comments, and review submissions are injected
-        into the topic as chat messages. The response identifies the attached
-        topic and creative and uses a typed channel reference. Idempotent.
+        Attach a GitHub PR monitor to a Collavre topic. Only open PRs can be
+        attached: a PR that GitHub reports as merged or closed is rejected
+        without creating a channel. After attachment,
+        PR comments, reviews, merge conflicts, and failed CI checks are posted
+        as topic messages. Every five minutes, verified repository links are
+        checked for missed comments and reviews, merge conflicts, and failed
+        CI checks. Returns a typed channel reference. Idempotent.
       DESC
 
       tool_param :topic_id, description: "The Collavre topic id to attach the PR channel to."
@@ -26,7 +29,10 @@ module CollavreGithub
         repo, pr_number = parse_pr_url(pr_url)
 
         topic = Collavre::Topic.find(topic_id)
-        Collavre::Tools::TopicAuthorizer.authorize_write!(topic)
+        Collavre::Tools::TopicAuthorizer.authorize_feedback!(topic)
+        rejection = not_open_rejection(topic, repo, pr_number)
+        return rejection if rejection
+
         channel, attach_status = find_or_attach_channel(topic, repo, pr_number)
         # Re-seed announcement on fresh attach AND on detached->active so the
         # chip label/link cache is repopulated after the channel was previously
@@ -49,6 +55,25 @@ module CollavreGithub
       end
 
       private
+
+      # Monitoring a merged or closed PR is noise: no further reviews or CI
+      # runs arrive, and the chip would claim the PR is open. Post-response
+      # hooks fire on any PR URL an agent mentions, so this gate is what keeps
+      # "PR #123 was merged" replies from re-attaching finished PRs. When no
+      # verified account can read the PR, the state is unknown and attachment
+      # proceeds as before.
+      def not_open_rejection(topic, repo, pr_number)
+        state = remote_pr_state(topic, repo, pr_number)
+        return nil if state.nil? || state == "open"
+
+        {
+          ok: false,
+          error: "#{repo}##{pr_number} is #{state.tr('_', ' ')}; only open PRs can be monitored.",
+          repo: repo,
+          pr_number: pr_number,
+          pr_state: state
+        }
+      end
 
       # Wraps Collavre::ChannelAttacher with PR-specific create attrs and a
       # PR-specific reactivation reset (pr_state back to "open"). The shared

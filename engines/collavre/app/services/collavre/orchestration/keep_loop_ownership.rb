@@ -7,15 +7,16 @@ module Collavre
     class KeepLoopOwnership
       JOB_CLASSES = %w[Collavre::AiAgentJob Collavre::TriggerLoopCheckJob Collavre::TriggerLoopVerifyJob Collavre::InlineAgentReplayJob].freeze
 
-      def initialize(creative, grace:)
+      def initialize(creative, topic:, grace:)
         @creative = creative
-        @config = creative.data.dig("trigger", "loop")
+        @topic_id = LoopState.topic_id(topic)
+        @config = LoopState.read(creative, topic: @topic_id)
         @comment_id = @config["current_comment_id"]
         @grace = grace
       end
 
       def activity_at
-        ([ @creative.updated_at, reservation_time ] + tasks.map(&:updated_at)).compact.max
+        ([ loop_updated_at, reservation_time ] + tasks.map(&:updated_at)).compact.max
       end
 
       def live?
@@ -31,6 +32,10 @@ module Collavre
 
       private
 
+      def loop_updated_at
+        @loop_updated_at ||= LoopState.updated_at(@creative, topic: @topic_id)
+      end
+
       def active_task_owner?
         tasks.any? { |task| @creative.trigger_loop_task?(task) && task.active? && !task.pending? }
       end
@@ -40,19 +45,19 @@ module Collavre
       end
 
       def tasks
-        @tasks ||= Task.where(creative_id: @creative.id, topic_id: @config["trigger_topic_id"], trigger_event_name: KeepLoop::TURN_EVENTS)
+        @tasks ||= Task.where(creative_id: @creative.id, topic_id: @topic_id, trigger_event_name: KeepLoop::TURN_EVENTS | KeepLoop::LOOP_START_EVENTS)
                        .select { |task| KeepLoop.turn?(task) }
       end
 
       def reservation
-        entry = @creative.data.dig("trigger", KeepQueuedDispatches::KEY)
+        entry = LoopState.sidecar(@creative, KeepQueuedDispatches::KEY, topic: @topic_id)
         entry if entry&.dig("comment_id") == @comment_id &&
-          KeepLoop.admit!(@creative, generation: entry["generation"], comment_id: @comment_id)
+          KeepLoop.admit!(@creative, topic: @topic_id, generation: entry["generation"], comment_id: @comment_id)
       end
 
       def reservation_time
         value = reservation&.dig("reserved_at")
-        value ? Time.iso8601(value) : @creative.updated_at
+        value ? Time.iso8601(value) : loop_updated_at
       end
 
       def fresh_reservation?
@@ -76,7 +81,7 @@ module Collavre
       def prune_reservations
         return if fresh_reservation?
 
-        @creative.data["trigger"].delete(KeepQueuedDispatches::KEY)
+        LoopState.write_sidecar!(@creative, KeepQueuedDispatches::KEY, nil, topic: @topic_id)
       end
 
       def pending_task_owner?
@@ -129,7 +134,7 @@ module Collavre
 
           generation = context.dig("comment", "keep_loop_generation")
           context.dig("creative", "id") == @creative.id && context.dig("comment", "id") == @comment_id &&
-            KeepLoop.admit!(@creative, generation: generation, comment_id: context.dig("comment", "id"))
+            (@config["source"] == "rule" || KeepLoop.admit!(@creative, topic: @topic_id, generation: generation, comment_id: context.dig("comment", "id")))
         when "Collavre::TriggerLoopCheckJob", "Collavre::TriggerLoopVerifyJob"
           owns_task?(args.first)
         when "Collavre::InlineAgentReplayJob"

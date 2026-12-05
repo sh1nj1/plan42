@@ -8,6 +8,7 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     @requester = users(:three)
     @gateway = Collavre::AgentGateway.create!(owner: @owner, name: "Inline proxy", base_url: "https://proxy.example.com",
       admin_key: "admin-secret", completion_key: "completion-secret", identity_secret: "c" * 32, workspace_mode: :per_user)
+    @gateway.update!(health_status: :ok, health_checked_at: Time.current)
     @agent = Collavre::User.create!(name: "Inline Agent", email: "inline@ai.local", password: SecureRandom.hex(24),
       system_prompt: "Help", routing_expression: "true", llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", created_by_id: @owner.id, agent_gateway: @gateway)
     Collavre::Contact.ensure(user: @requester, contact_user: @agent)
@@ -33,14 +34,14 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
   test "replacement keep rejects an already scheduled inline login replay" do
     config = Collavre::TriggerLoopConfig.build(@original.topic_id, source: "keep",
       start_comment_id: @original.id, current_comment_id: @original.id)
-    @creative.update!(data: { "trigger" => { "loop" => config } })
+    seed_loop!(@creative, config)
     payload = @task.trigger_event_payload.deep_dup
     payload["comment"]["keep_loop_generation"] = config["generation"]
     payload["engine_login"].merge!("authorized" => true, "resumed" => true, "session_user_id" => @requester.id)
     @task.update_columns(trigger_event_payload: payload)
     replacement = @creative.comments.create!(user: @requester, topic_id: @original.topic_id, content: "Replacement", skip_dispatch: true)
     next_config = config.merge("start_comment_id" => replacement.id, "current_comment_id" => replacement.id)
-    @creative.update!(data: { "trigger" => { "loop" => next_config } })
+    seed_loop!(@creative, next_config)
 
     Collavre::AiAgentService.stub(:new, ->(*) { flunk "Superseded login replay must not execute" }) do
       assert_no_difference "Collavre::Task.count" do
@@ -48,7 +49,7 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       end
     end
     assert @task.reload.trigger_event_payload.dig("engine_login", "replay_abandoned")
-    assert_equal next_config, @creative.reload.data.dig("trigger", "loop")
+    assert_equal next_config, trigger_loop
   end
 
   [ true, false ].each do |finish_before_broadcast|
@@ -764,10 +765,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     test "#{completion} checks trigger loop completion when login cannot replay the partial turn" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       set_data("retryable" => false)
       @task.update!(status: :running)
       @reply.update!(content: "Partial response [STATUS: BLOCKED need credentials]")
@@ -784,18 +785,18 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
         perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
       end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "awaiting_user", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
     end
 
     test "#{completion} leaves the trigger loop running until the authenticated replay completes" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       # Avoid dispatching a drop event while preparing the active loop.
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       @task.update!(status: :running)
       assert_no_enqueued_jobs(only: Collavre::TriggerLoopCheckJob) do
         if completion == :callback
@@ -805,8 +806,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
           @task.reload.fire_completion_callbacks_after_external_claim
         end
       end
-      assert_equal "running", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "running", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
 
       set_data("authorized" => true, "session_user_id" => @requester.id)
       clear_enqueued_jobs
@@ -823,8 +824,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
         content: "Done [STATUS: DONE]", skip_dispatch: true)
       assert_enqueued_with(job: Collavre::TriggerLoopCheckJob, args: [ replay.id ]) { replay.done! }
       perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
-      assert_equal "pending_verification", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "pending_verification", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
     end
   end
 
@@ -884,10 +885,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
   test "abandoned replay releases loop completion and refreshes the card only once" do
     parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
     @creative.update_columns(parent_id: parent.id)
-    @creative.reload.update!(data: { "trigger" => { "loop" => {
+    seed_loop!(@creative, {
       "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
       "trigger_topic_id" => @original.topic_id, "stuck_conditions" => [ "Login required" ]
-    } } })
+    }, topic: @original.topic_id)
     queue_delayed_replay
     @gateway.update!(active: false)
     clear_enqueued_jobs
@@ -905,8 +906,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
       perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
     end
-    assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-    assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+    assert_equal "awaiting_user", trigger_loop["state"]
+    assert_equal 1, trigger_loop["current_iteration"]
   end
 
   test "abandoned replay shows a truthful card after authorization is restored" do
@@ -1064,10 +1065,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     test "missing #{missing} abandons the queued replay and releases loop completion once" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       # A separate shared manager can be deleted without deleting the creative,
       # source comment, agent or workspace owned by other users.
       if missing == :user
@@ -1103,8 +1104,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
         perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
       end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "awaiting_user", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
       assert_equal 1, @creative.comments.where(user_id: nil, content: I18n.t("collavre.inline_agent_login.replay_abandoned")).count
     end
   end
@@ -1183,22 +1184,20 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
   end
 
   [ false, true ].each do |claimed|
-    test "moving a topic abandons its #{claimed ? 'claimed' : 'pending'} login and completes the original loop" do
+    test "moving a topic abandons its #{claimed ? 'claimed' : 'pending'} login" do
       queue_delayed_replay if claimed
-      parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
-      @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
-        "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
-        "trigger_topic_id" => nil
-      } } })
       destination = Collavre::Creative.create!(user: @requester, description: "Moved login")
       topic = @original.topic
       topic.update!(name: "Moving login")
-      clear_enqueued_jobs
 
-      assert_enqueued_jobs 1, only: Collavre::TriggerLoopCheckJob do
+      # A live loop owns its topic: the move is blocked until the loop ends.
+      seed_loop!(@creative, { "state" => "running" }, topic: @original.topic_id)
+      assert_raises(Collavre::Topics::TopicMove::TriggerLoopError) do
         Collavre::Topics::TopicMove.new(topic: topic, target_creative: destination).call
       end
+      Collavre::LoopState.clear!(@creative, topic: @original.topic_id)
+
+      Collavre::Topics::TopicMove.new(topic: topic, target_creative: destination).call
 
       assert_equal destination.id, @original.reload.creative_id
       assert_equal destination.id, @reply.reload.creative_id
@@ -1207,14 +1206,6 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       assert_equal false, data["retryable"]
       assert_equal false, data["resumed"]
       assert_equal true, data["replay_abandoned"]
-      Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
-        perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
-      end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
-      notice = @creative.comments.where(user_id: nil).last
-      assert_equal I18n.t("collavre.inline_agent_login.replay_abandoned"), notice.content
-      assert_equal @creative.main_topic.id, notice.topic_id
       get inline_agent_login_path(comment_id: @reply.id)
       assert_response :success
       assert_includes response.body, I18n.t("collavre.inline_agent_login.replay_abandoned")
@@ -1227,10 +1218,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     test "deleting #{deleted} before resume abandons the login and completes the loop once" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       clear_enqueued_jobs
       target = deleted == :source ? @original : @reply
       assert_enqueued_jobs 1, only: Collavre::TriggerLoopCheckJob do
@@ -1246,8 +1237,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
         perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
       end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "awaiting_user", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
       if deleted == :source
         get inline_agent_login_path(comment_id: @reply.id)
         assert_response :success
@@ -1596,10 +1587,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     test "empty authenticated replay #{content.inspect} abandons its claim and finishes its trigger loop" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       queue_delayed_replay
       client = Object.new
       client.define_singleton_method(:chat) { |*, **, &block| block.call(content) }
@@ -1618,8 +1609,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
         perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
       end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "awaiting_user", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
     end
   end
 
@@ -1631,10 +1622,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       logins = [ ancestor, @task ]
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       queue_delayed_replay
       calls = []
       client = Object.new
@@ -1678,8 +1669,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
         Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
           perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
         end
-        assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-        assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+        assert_equal "awaiting_user", trigger_loop["state"]
+        assert_equal 1, trigger_loop["current_iteration"]
       end
     end
   end
@@ -1719,10 +1710,10 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
     test "#{initial} replay ending #{ending} settles its login claim and loop once" do
       parent = Collavre::Creative.create!(user: @requester, description: "Trigger parent", data: { "trigger" => { "on_child_enter" => true } })
       @creative.update_columns(parent_id: parent.id)
-      @creative.reload.update!(data: { "trigger" => { "loop" => {
+      seed_loop!(@creative, {
         "state" => "running", "current_iteration" => 1, "cooldown_seconds" => 0,
         "trigger_topic_id" => @original.topic_id
-      } } })
+      }, topic: @original.topic_id)
       queue_delayed_replay
       replay = nil
       service = Object.new
@@ -1747,8 +1738,8 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
       Collavre::SystemEvents::Dispatcher.stub(:dispatch, ->(*) { [] }) do
         perform_enqueued_jobs(only: Collavre::TriggerLoopCheckJob)
       end
-      assert_equal "awaiting_user", @creative.reload.data.dig("trigger", "loop", "state")
-      assert_equal 1, @creative.data.dig("trigger", "loop", "current_iteration")
+      assert_equal "awaiting_user", trigger_loop["state"]
+      assert_equal 1, trigger_loop["current_iteration"]
     end
   end
 
@@ -1763,6 +1754,11 @@ class InlineAgentLoginsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  # The loop of the login task's topic.
+  def trigger_loop
+    loop_config(@creative, topic: @original.topic_id) || {}
+  end
 
   def change_replay_gateway(change)
     case change

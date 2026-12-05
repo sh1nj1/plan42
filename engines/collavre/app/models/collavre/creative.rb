@@ -12,7 +12,9 @@ module Collavre
     # match on, so a metadata save that omits it makes the row undiscoverable and
     # `inbox_for` creates a duplicate inbox for that user.
     # ---------------------------------------------------------------------------
-    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind].freeze
+    # workflow_rule_authorization is stamped only by Workflow::RuleSettings
+    # (Workflow::HookAuthorization), never by a metadata edit.
+    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization].freeze
 
     SubtreeTouchTransactionRecord = Data.define(:creative_id) do
       def self.run_commit_callbacks_on_first_saved_instances_in_transaction = true
@@ -63,8 +65,8 @@ module Collavre
     end
 
     after_update :register_subtree_touch_after_commit, if: :saved_change_to_parent_id?
-    after_save :fire_drop_trigger_on_move, if: :saved_change_to_parent_id?
-    after_create_commit :fire_drop_trigger_on_create, if: :parent_id?
+    after_save :mark_child_added_pending, if: :saved_change_to_parent_id?
+    after_commit :enqueue_child_added, if: :child_added_pending?
     after_create :create_main_topic
     before_create :capture_creation_event_actor
 
@@ -75,7 +77,7 @@ module Collavre
     include Describable
     include RealtimeBroadcastable
     include Contextual
-    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents
+    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers
 
     has_many :comments, class_name: "Collavre::Comment", dependent: :destroy
     has_many :quoting_comments, class_name: "Collavre::Comment", foreign_key: :quoted_creative_id,
@@ -93,6 +95,11 @@ module Collavre
 
     # --- Inbox ---
     scope :inboxes, -> { where("data->>'kind' = 'inbox'") }
+    # Own kind only; a linked creative's origin type is checked in Ruby.
+    scope :counting_toward_progress, -> {
+      kinds = CreativeTypes.all.reject(&:counts_toward_progress).map(&:key)
+      kinds.empty? ? all : where("COALESCE(data->>'kind', '') NOT IN (?)", kinds)
+    }
 
     SYSTEM_TOPIC_NAME = "System"
     MAIN_TOPIC_NAME = "Main"
@@ -102,13 +109,13 @@ module Collavre
       data.is_a?(Hash) && data["kind"] == "inbox"
     end
 
-    def workflow?
-      data.is_a?(Hash) && data["kind"] == "workflow"
-    end
-
     def workflow_rule?
       data.is_a?(Hash) && data["kind"] == "workflow_rule"
     end
+
+    # Set by bulk importers so their many new creatives do not each raise a
+    # child_added event.
+    attr_accessor :bulk_imported
 
     # Bypass the read-only-source guard for a single save (used by the vendor
     # sync services that legitimately write the synced content into core).
@@ -213,12 +220,8 @@ module Collavre
     after_save :mark_mcp_tools_sync_pending, if: :saved_change_to_description?
     after_commit :enqueue_mcp_tools_sync, if: :mcp_tools_sync_pending?
 
-    # --- Drop Trigger ---
+    # --- Repeat loops (/keep, rule run: until_done) ---
     include TriggerLoop
-
-    def drop_trigger_enabled?
-      data&.dig("trigger", "on_child_enter") == true
-    end
 
     # Compatibility helper: ancestry gem exposes `subtree_ids`, while
     # closure_tree typically uses `self_and_descendants`.
@@ -250,6 +253,8 @@ module Collavre
     end
 
     def update_parent_progress
+      return unless affects_parent_progress?
+
       progress_service.update_parent_progress!
 
       if saved_change_to_parent_id?
@@ -314,24 +319,22 @@ module Collavre
       end
     end
 
-    def fire_drop_trigger_on_move
-      # Skip on create — after_create_commit handles that case
-      return if previously_new_record?
-
-      new_parent_id = parent_id
-      return unless new_parent_id
-
-      new_parent = Creative.find_by(id: new_parent_id)
-      return unless new_parent&.drop_trigger_enabled?
-
-      DropTriggerJob.perform_later(new_parent.id, id)
+    # child_added fires for a creative created under, or moved into, a parent.
+    # Rules, inboxes and bulk imports never fire it; a tree without any linked
+    # context has no rule to run, so the job is not even enqueued.
+    def mark_child_added_pending
+      @child_added_pending = parent_id.present? && !bulk_imported && !workflow_rule? && !inbox?
     end
 
-    def fire_drop_trigger_on_create
-      return if workflow_rule?
-      return unless parent&.drop_trigger_enabled?
+    def child_added_pending?
+      @child_added_pending == true
+    end
 
-      DropTriggerJob.perform_later(parent_id, id)
+    def enqueue_child_added
+      @child_added_pending = false
+      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data["context_ids"].present? }
+
+      ChildAddedJob.perform_later(id, parent_id)
     end
 
     def create_main_topic

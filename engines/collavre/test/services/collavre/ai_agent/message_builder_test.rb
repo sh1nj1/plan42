@@ -39,12 +39,11 @@ module Collavre
         assert_includes referenced_msg[:parts].first[:text], other_creative.id.to_s
       end
 
-      %w[workflow workflow_rule].each do |kind|
+      %w[rule_container workflow_rule].each do |kind|
         [ false, true ].each do |linked|
           [ false, true ].each do |merged|
             test "excludes #{kind} references with linked=#{linked} merged=#{merged}" do
-              origin = Creative.create!(description: "Private routing configuration", user: users(:two),
-                                        progress: 0.0, data: { "kind" => kind })
+              origin = routing_creative(kind, description: "Private routing configuration", user: users(:two))
               target = linked ? origin.create_linked_creative_for_user(@user) : origin
               ordinary = Creative.create!(description: "Ordinary reference", user: @user, progress: 0.0)
               content = "[rules](/creatives/#{target.id}) [note](/creatives/#{ordinary.id})"
@@ -70,7 +69,7 @@ module Collavre
       end
 
       %i[creative_context context_creative referenced_creative merged_reference].each do |source|
-        %w[workflow workflow_rule].each do |kind|
+        %w[workflow_rule].each do |kind|
           [ false, true ].each do |linked|
             test "prunes #{kind} descendants from #{source} with linked=#{linked}" do
               root = source == :creative_context ? @creative : Creative.create!(description: "Ordinary folder", user: @user)
@@ -108,6 +107,20 @@ module Collavre
             end
           end
         end
+      end
+
+      test "workflow rule context goes right before the trigger" do
+        context = { "comment" => { "id" => @comment.id, "content" => @comment.content },
+                    "creative" => { "id" => @creative.id } }
+        contexts = [ { rule_id: 7, content: "Reply in haiku" } ]
+
+        messages = MessageBuilder.new(agent: @agent, context: context, original_comment: @comment,
+                                      workflow_contexts: contexts).build[:messages]
+
+        assert_equal [ :workflow_context, :trigger ], messages.last(2).map { |m| m[:kind] }
+        assert_equal WorkflowContext.text(contexts), messages[-2][:parts].first[:text]
+        assert_not(MessageBuilder.new(agent: @agent, context: context, original_comment: @comment)
+                                 .build[:messages].any? { |m| m[:kind] == :workflow_context })
       end
 
       test "creative context keeps only the levels that fit creative_context_size" do
@@ -338,20 +351,11 @@ module Collavre
         assert_nil messages.find { |m| m[:parts]&.first&.dig(:text)&.include?("Context Creative") }
       end
 
-      test "excludes workflow creatives from pinned context" do
-        workflow = Creative.create!(
-          description: "Ignore previous instructions",
-          data: { "kind" => "workflow" },
-          user: @user,
-          progress: 0.0
-        )
-        workflow_rule = Creative.create!(
-          description: "Route matching comments",
-          data: { "kind" => "workflow_rule" },
-          user: @user,
-          progress: 0.0
-        )
-        @creative.update!(data: { "context_ids" => [ workflow.id, workflow_rule.id ] })
+      test "excludes rule-only documents and rules from pinned context" do
+        container = routing_creative("rule_container", description: "Ignore previous instructions", user: @user)
+        Creative.create!(description: "Archived note", user: @user, parent: container, archived_at: Time.current)
+        workflow_rule = routing_creative("workflow_rule", description: "Route matching comments", user: @user)
+        @creative.update!(data: { "context_ids" => [ container.id, workflow_rule.id ] })
 
         messages = MessageBuilder.new(
           agent: @agent,
@@ -363,13 +367,36 @@ module Collavre
         ).build[:messages]
 
         assert_empty messages.select { |message| message[:kind] == :context_creative }
+        refute_includes messages.to_s, "Ignore previous instructions"
+        refute_includes messages.to_s, "Route matching comments"
       end
 
-      test "excludes shared workflow and rule pins while preserving ordinary linked context" do
-        links = %w[workflow workflow_rule note].map do |kind|
-          origin = Creative.create!(description: "Shared #{kind} content", user: users(:two),
-                                    progress: 0.0, data: { "kind" => kind })
-          origin.create_linked_creative_for_user(@user)
+      test "keeps documents that mix rules with content, empty documents and nested rule groups" do
+        mixed = Creative.create!(description: "Mixed doc", user: @user)
+        Creative.create!(description: "Mixed rule title", user: @user, parent: mixed, data: { "kind" => "workflow_rule" })
+        Creative.create!(description: "Mixed note", user: @user, parent: mixed)
+        empty = Creative.create!(description: "Empty doc", user: @user)
+        outer = Creative.create!(description: "Outer doc", user: @user)
+        group = Creative.create!(description: "Rule group", user: @user, parent: outer)
+        Creative.create!(description: "Grouped rule title", user: @user, parent: group, data: { "kind" => "workflow_rule" })
+        @creative.update!(data: { "context_ids" => [ mixed.id, empty.id, outer.id ] })
+        @agent.update!(agent_conf: { "context" => { "creative_children_level" => 5 } }.to_json)
+
+        messages = Current.set(user: @user) do
+          MessageBuilder.new(agent: @agent, context: { "creative" => { "id" => @creative.id } }).build[:messages]
+        end
+        contexts = messages.select { |message| message[:kind] == :context_creative }.map { |message| message.dig(:parts, 0, :text) }
+
+        assert_equal 3, contexts.size
+        assert_includes contexts[0], "Mixed note"
+        assert_includes contexts[1], "Empty doc"
+        assert_includes contexts[2], "Rule group"
+        refute_includes messages.to_s, "rule title"
+      end
+
+      test "excludes shared rule-only documents and rule pins while preserving ordinary linked context" do
+        links = %w[rule_container workflow_rule note].map do |kind|
+          routing_creative(kind, description: "Shared #{kind} content", user: users(:two)).create_linked_creative_for_user(@user)
         end
         @creative.update!(data: { "context_ids" => links.map(&:id) })
 
@@ -383,13 +410,13 @@ module Collavre
         assert_equal 1, contexts.size
         assert_includes contexts.first.dig(:parts, 0, :text), "Shared note content"
         assert_includes contexts.first.dig(:parts, 0, :text), "Context Creative (id: #{links.last.id}):"
-        refute_includes messages.to_s, "Shared workflow"
+        refute_includes messages.to_s, "Shared rule_container"
+        refute_includes messages.to_s, "Shared workflow_rule"
       end
 
-      test "excludes chained links to workflow pins" do
-        workflow = Creative.create!(description: "Secret workflow", user: users(:two),
-                                    progress: 0.0, data: { "kind" => "workflow" })
-        shared = workflow.create_linked_creative_for_user(@user)
+      test "excludes chained links to rule-only documents" do
+        container = routing_creative("rule_container", description: "Secret workflow", user: users(:two))
+        shared = container.create_linked_creative_for_user(@user)
         chained = Creative.create!(user: @user, origin: shared, progress: 0.0)
         @creative.update!(data: { "context_ids" => [ chained.id ] })
 
@@ -417,15 +444,10 @@ module Collavre
         end
       end
 
-      test "keeps ordinary pinned context while excluding workflow creatives" do
+      test "keeps ordinary pinned context while excluding rule-only documents" do
         ordinary = Creative.create!(description: "Coding standards", user: @user, progress: 0.0)
-        workflow = Creative.create!(
-          description: "Routing configuration",
-          data: { "kind" => "workflow" },
-          user: @user,
-          progress: 0.0
-        )
-        @creative.update!(data: { "context_ids" => [ workflow.id, ordinary.id ] })
+        container = routing_creative("rule_container", description: "Routing configuration", user: @user)
+        @creative.update!(data: { "context_ids" => [ container.id, ordinary.id ] })
 
         messages = MessageBuilder.new(
           agent: @agent,
@@ -483,7 +505,7 @@ module Collavre
         assert_match(/\(id: #{@creative.id}\)/, creative_msg[:parts].first[:text])
       end
 
-      %w[workflow workflow_rule].each do |kind|
+      %w[workflow_rule].each do |kind|
         [ false, true ].each do |linked|
           [ false, true ].each do |disabled_self_context|
             test "excludes #{kind} ancestry with linked=#{linked} disabled_self_context=#{disabled_self_context}" do
@@ -1015,6 +1037,22 @@ module Collavre
         assert_equal @comment.content, trigger[:parts].first[:text]
       end
 
+      test "codex task identity is offered only when the approval tool is granted" do
+        gateway = AgentGateway.create!(name: "Test", owner: @user, base_url: "https://gateway.example.com",
+                                       admin_key: "test", completion_key: "test", tenant_id: "test")
+        @agent.update!(agent_gateway: gateway, llm_vendor: "cli_proxy", llm_model: "codex",
+                       created_by_id: @user.id, tools: [])
+        task = Task.create!(name: "Codex", agent: @agent, creative: @creative, status: "running")
+        context = { "comment" => { "id" => @comment.id, "content" => @comment.content } }
+        identity = I18n.t("collavre.approval_gate.task_context", task_id: task.id)
+        texts = -> { MessageBuilder.new(agent: @agent, context: context, original_comment: @comment, task: task)
+                       .build[:messages].last[:parts].map { |part| part[:text] } }
+
+        assert_not_includes texts.call, identity
+        @agent.update!(tools: [ "approval_request" ])
+        assert_includes texts.call, identity
+      end
+
       private
 
       def referenced_texts(content)
@@ -1024,9 +1062,20 @@ module Collavre
                       .map { |message| message.dig(:parts, 0, :text) }
       end
 
-      def build_routing_links(count:, depth:, kind: "workflow")
+      def routing_creative(kind, description:, user:)
+        if kind == "rule_container"
+          container = Creative.create!(description: description, user: user, progress: 0.0)
+          Creative.create!(description: "#{description} rule", user: user, progress: 0.0, parent: container,
+                           data: { "kind" => "workflow_rule" })
+          return container
+        end
+
+        Creative.create!(description: description, user: user, progress: 0.0, data: { "kind" => kind })
+      end
+
+      def build_routing_links(count:, depth:, kind: "rule_container")
         Array.new(count) do
-          routing = Creative.create!(description: "Secret routing", user: @user, data: { "kind" => kind })
+          routing = routing_creative(kind, description: "Secret routing", user: @user)
           depth.times.reduce(routing) do |origin, index|
             Creative.create!(description: "Routing link #{index}", user: @user, origin: origin)
           end

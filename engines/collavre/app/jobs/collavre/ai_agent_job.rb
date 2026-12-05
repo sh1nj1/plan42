@@ -28,15 +28,6 @@ module Collavre
         agent = task.agent
         return unless admit_keep_resumption(task) { Workflow::TaskAdmission.validate_start!(task) }
 
-        # Guard: same offline-session check as the agent_id branch below.
-        # Queued Claude Channel tasks resumed via Orchestration::AgentOrchestrator
-        # .dequeue_next_for_topic enter this branch as AiAgentJob.perform_later(task).
-        # If AgentChannel#unsubscribed removed the last presence row while the
-        # task was queued (WS drop without DELETE /agent/:id, e.g. SIGKILL or
-        # network blip past the reconnect grace), and another completion later
-        # drains the queue, this task would otherwise be promoted to running →
-        # delegated and broadcast to a clientless agent:user:<id> stream —
-        # held until stuck recovery.
         return if reject_offline_resumption?(task, agent)
 
         # A claimed task holds the topic slot as `pending` from promotion until
@@ -68,7 +59,7 @@ module Collavre
             "[AiAgentJob] Cancelling resumed task #{task.id}: topic #{task.topic_id} " \
             "no longer permits the recorded agent (agent=#{agent.id})"
           )
-          reject_assignment_resumption(task, agent)
+          cancel_resumed_task(task, agent)
           return
         end
 
@@ -97,28 +88,11 @@ module Collavre
       should_release = true
 
       begin
-        # For Claude Channel agents, transition to "delegated" BEFORE dispatching.
-        # The MCP client can receive the broadcast and POST /reply on a different
-        # thread before AiAgentService#call returns; the reply handler only looks
-        # for status: "delegated" tasks, so a late update! would leave the
-        # already-answered task stuck in delegated until stuck recovery.
-        if is_claude_channel_agent
-          # Atomic running -> delegated transition. If AgentsController#destroy
-          # races us between reserve! above and this line and flips the task
-          # to "cancelled", the locked status check fails, we skip dispatch,
-          # and the ensure block releases the slot. A separate reload +
-          # update! would let the cancel slip in between.
-          unless delegate_to_channel!(task, attempt_generation)
-            Rails.logger.info(
-              "[AiAgentJob] Claude Channel task #{task.id} not in running state " \
-              "(status=#{task.status}); skipping dispatch"
-            )
-            return
-          end
-        end
+        service = AiAgentService.new(task)
+        return if is_claude_channel_agent && !hand_to_channel!(service, task, attempt_generation)
 
         return unless Workflow::FixedAnchor.validate!(task)
-        AiAgentService.new(task).call
+        service.call
 
         # Claude Channel agents delegate via MCP; no immediate response expected
         if is_claude_channel_agent
@@ -148,7 +122,7 @@ module Collavre
         # answer exists: AiAgentService's ensure has recorded whether the
         # payload got there on the way up to here.
         # Reloaded because the status was written to the row by somebody else.
-        Orchestration::DeliveryRecord.restore_if_undelivered!(task.reload)
+        restore_cancelled_delivery!(task, attempt_generation)
       rescue StandardError => e
         fail_turn!(task, e)
       ensure
@@ -158,6 +132,39 @@ module Collavre
     end
 
     private
+
+    def restore_cancelled_delivery!(task, attempt_generation)
+      task.with_lock do
+        next if Orchestration::ExecutionFence.superseded?(task, attempt_generation)
+
+        Orchestration::DeliveryRecord.restore_if_undelivered!(task)
+      end
+    end
+
+    # Screened while still running, so an unanswered screening can pause the
+    # turn for approval before anything is handed to the session.
+    #
+    # For Claude Channel agents, transition to "delegated" BEFORE dispatching.
+    # The MCP client can receive the broadcast and POST /reply on a different
+    # thread before AiAgentService#call returns; the reply handler only looks
+    # for status: "delegated" tasks, so a late update! would leave the
+    # already-answered task stuck in delegated until stuck recovery.
+    #
+    # Atomic running -> delegated transition. If AgentsController#destroy
+    # races us between reserve! and this line and flips the task to
+    # "cancelled", the locked status check fails, we skip dispatch, and the
+    # caller's ensure block releases the slot. A separate reload + update!
+    # would let the cancel slip in between.
+    def hand_to_channel!(service, task, attempt_generation)
+      service.screen_channel_turn!
+      return true if delegate_to_channel!(task, attempt_generation)
+
+      Rails.logger.info(
+        "[AiAgentJob] Claude Channel task #{task.id} not in running state " \
+        "(status=#{task.status}); skipping dispatch"
+      )
+      false
+    end
 
     # Give back what the attempt held once its worker is out — unless the turn
     # was suspended and resumed under it: the resumed attempt now owns the
@@ -195,11 +202,19 @@ module Collavre
       raise error
     end
 
-    # The offline session is expected back (reconnect grace, a restarted
+    # An offline Claude Channel session is expected back (reconnect grace, a restarted
     # client), so the turn is suspended rather than cancelled: the reconnect
     # resumes it as the same row. A session topic's turn waits for that session
     # specifically — another live session of the agent does not answer it.
     def reject_offline_resumption?(task, agent)
+      unless agent.claude_channel_agent?
+        return false if Quota::Recovery.window_blocked?(agent) || agent.agent_online?
+
+        Rails.logger.info("[AiAgentJob] Cancelling resumed task #{task.id}: agent #{agent.id} is offline")
+        cancel_resumed_task(task, agent)
+        return true
+      end
+
       return false if Orchestration::TaskResumer.claude_channel_reachable?(agent, task)
       Rails.logger.info(
         "[AiAgentJob] Suspending resumed Claude Channel task #{task.id}: " \
@@ -218,9 +233,10 @@ module Collavre
       true
     end
 
-    def reject_assignment_resumption(task, agent)
+    def cancel_resumed_task(task, agent)
       return Workflow::TaskAdmission.reject_resumption!(task) if task.workflow?
-      task.cancel_if_active!
+      return unless task.cancel_if_active!(statuses: Workflow::TaskAdmission::RESUMPTION_STATUSES)
+
       # Approval-paused work holds its reservation without a worker ensure block.
       Orchestration::ResourceTracker.for(agent).release!(task.id)
       Orchestration::AgentOrchestrator.dequeue_next_for_topic(task.topic_id, task.creative_id)

@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 
+import { commentIdFromUrl, commentsRequestedFromUrl } from '../../lib/utils/workspace_chat_navigation'
+
 import { Application } from '@hotwired/stimulus'
 import { jest } from '@jest/globals'
 import WorkspaceTreeController from '../workspace_tree_controller'
@@ -625,20 +627,20 @@ describe('WorkspaceTreeController', () => {
     expect(options.headers.get('X-Collavre-Last-Visited-Creative-Sequence')).toBe('2')
   })
 
-  test('lazily reloads toggled branches and restores focus and scroll', async () => {
+  test('collapses immediately and lazily reloads on expand and restores focus and scroll', async () => {
     let branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
     controller.treeTarget.scrollTop = 24
+    branchToggle.focus()
     branchToggle.click()
-    await new Promise((resolve) => setTimeout(resolve, 0))
 
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
-    branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
+    expect(document.querySelector('.creative-workspace-tree-branch-toggle')).toBe(branchToggle)
+    expect(document.querySelector('#workspace-creative-1 a').getAttribute('aria-current')).toBe('page')
     expect(branchToggle.getAttribute('aria-expanded')).toBe('false')
     expect(branchToggle.querySelector('svg path').getAttribute('d')).toBe('M9 6L15 12L9 18')
     expect(document.activeElement).toBe(branchToggle)
     expect(controller.treeTarget.scrollTop).toBe(24)
-    let requestUrl = fetchMock.mock.calls[1][0]
-    expect(new URL(requestUrl, window.location.origin).searchParams.getAll('expand[]')).toEqual(['2', '3'])
 
     branchToggle.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -647,7 +649,7 @@ describe('WorkspaceTreeController', () => {
     expect(branchToggle.getAttribute('aria-expanded')).toBe('true')
     expect(branchToggle.querySelector('svg path').getAttribute('d')).toBe('M6 9L12 15L18 9')
     expect(document.activeElement).toBe(branchToggle)
-    requestUrl = fetchMock.mock.calls[2][0]
+    const requestUrl = fetchMock.mock.calls[1][0]
     expect(new URL(requestUrl, window.location.origin).searchParams.getAll('expand[]')).toEqual(['2', '3', '1'])
 
     const panelToggle = document.querySelector('[data-workspace-tree-target="panelToggle"]')
@@ -657,6 +659,32 @@ describe('WorkspaceTreeController', () => {
 
     document.querySelector('.creative-workspace-tree-link').click()
     expect(panelToggle.closest('section').classList.contains('is-open')).toBe(false)
+  })
+
+  test('collapses every occurrence of a branch shared by an original and a link', () => {
+    const leaf = { id: 3, label: 'Leaf', url: '/creatives?id=3' }
+    const branch = { id: 2, label: 'Shared branch', url: '/creatives?id=2', children: [leaf] }
+    const original = { id: 1, label: 'Original', url: '/creatives?id=1', children: [branch] }
+    const link = { id: 4, label: 'Link', url: '/creatives?id=4', children: [branch] }
+    controller.expandedCreativeIds.add('4')
+    controller.render([original, link], { syncChat: false })
+    const occurrences = controller.treeTarget.querySelectorAll('li[data-creative-id="2"]')
+    const toggles = [...occurrences].map((item) => item.querySelector('button'))
+    expect(toggles.map((toggle) => toggle.getAttribute('aria-expanded'))).toEqual(['true', 'true'])
+    fetchMock.mockClear()
+
+    toggles[1].click()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(controller.expandedCreativeIds.has('2')).toBe(false)
+    occurrences.forEach((item) => {
+      expect(item.dataset.expanded).toBe('false')
+      expect(item.querySelector(':scope > ul')).toBeNull()
+    })
+    toggles.forEach((toggle) => {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(toggle.querySelector('svg path').getAttribute('d')).toBe('M9 6L15 12L9 18')
+    })
   })
 
   test.each([100, 260])('closes an open mobile drawer after a horizontal swipe in either direction (%i)', (endX) => {
@@ -767,6 +795,7 @@ describe('WorkspaceTreeController', () => {
   })
 
   test('keeps the rendered branch state when a lazy reload fails', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     fetchMock.mockRejectedValueOnce(new Error('offline'))
     jest.spyOn(console, 'error').mockImplementation(() => {})
     const branchToggle = document.querySelector('.creative-workspace-tree-branch-toggle')
@@ -774,13 +803,14 @@ describe('WorkspaceTreeController', () => {
     branchToggle.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(true)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(false)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
     expect(branchToggle.disabled).toBe(false)
     console.error.mockRestore()
   })
 
   test('ignores a stale non-abort failure after a newer tree request commits', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     let rejectToggleRequest
     fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => {
       rejectToggleRequest = reject
@@ -791,18 +821,19 @@ describe('WorkspaceTreeController', () => {
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1', has_children: true, children: [] }] }),
+      json: async () => ({ creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1', has_children: true, children: [{ id: 2, label: 'Child', url: '/creatives?id=2' }] }] }),
     })
     await controller.load({ showLoading: false, syncChat: false })
     rejectToggleRequest(new Error('stale offline failure'))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(false)
-    expect(controller.committedExpandedCreativeIds.has('1')).toBe(false)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(true)
+    expect(controller.committedExpandedCreativeIds.has('1')).toBe(true)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
   })
 
   test('reverts an aborted toggle when the latest owner request fails', async () => {
+    document.querySelector('.creative-workspace-tree-branch-toggle').click()
     let rejectToggleRequest
     fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => {
       rejectToggleRequest = reject
@@ -816,9 +847,9 @@ describe('WorkspaceTreeController', () => {
     rejectToggleRequest(new DOMException('Aborted', 'AbortError'))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(controller.expandedCreativeIds.has('1')).toBe(true)
-    expect(controller.committedExpandedCreativeIds.has('1')).toBe(true)
-    expect(document.querySelector('[data-creative-id="1"] > ul')).not.toBeNull()
+    expect(controller.expandedCreativeIds.has('1')).toBe(false)
+    expect(controller.committedExpandedCreativeIds.has('1')).toBe(false)
+    expect(document.querySelector('[data-creative-id="1"] > ul')).toBeNull()
     console.error.mockRestore()
   })
 
@@ -941,26 +972,131 @@ describe('WorkspaceTreeController', () => {
 
     frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
     expect(chatListener).toHaveBeenLastCalledWith(expect.objectContaining({
-      detail: expect.objectContaining({ creativeId: '2', highlightId: '456' }),
+      detail: expect.objectContaining({ creativeId: '2', highlightId: '456', openRequested: true }),
+    }))
+    document.removeEventListener('creative-comments-click', chatListener)
+  })
+
+  test.each([
+    ['#comment_456', '456', true],
+    ['#release_comment_456', undefined, false],
+    ['#comment_456_suffix', undefined, false],
+    ['#comment_4567extra', undefined, false],
+    ['#comment_', undefined, false],
+  ])('handles only exact comment fragments on frame load: %s', (fragment, highlightId, openRequested) => {
+    const chatListener = jest.fn()
+    document.addEventListener('creative-comments-click', chatListener)
+    const frame = document.getElementById('creative-workspace-content')
+    const requestEvent = new CustomEvent('turbo:before-fetch-request', {
+      bubbles: true,
+      detail: { url: new URL(`/creatives?id=2${fragment}`, window.location.origin) },
+    })
+    const expectedEvent = expect.objectContaining({
+      detail: expect.objectContaining({ creativeId: '2', highlightId, openRequested }),
+    })
+
+    try {
+      frame.dispatchEvent(requestEvent)
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+      expect(chatListener).toHaveBeenLastCalledWith(expectedEvent)
+    } finally {
+      document.removeEventListener('creative-comments-click', chatListener)
+    }
+  })
+
+  test('forwards explicit chat-open requests only from authoritative frame loads', () => {
+    const chatListener = jest.fn()
+    document.addEventListener('creative-comments-click', chatListener)
+    const frame = document.getElementById('creative-workspace-content')
+    window.history.replaceState({}, '', '/creatives?id=2&open_comments=true')
+
+    frame.dispatchEvent(new CustomEvent('turbo:frame-render', { bubbles: true }))
+    expect(chatListener).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ creativeId: '2', openRequested: false }),
+    }))
+
+    frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+    expect(chatListener).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ creativeId: '2', openRequested: true }),
+    }))
+    document.removeEventListener('creative-comments-click', chatListener)
+  })
+
+  test('uses the frame request URL before Turbo updates browser history', () => {
+    const chatListener = jest.fn()
+    document.addEventListener('creative-comments-click', chatListener)
+    const frame = document.getElementById('creative-workspace-content')
+    window.history.replaceState({}, '', '/creatives?id=2')
+
+    frame.dispatchEvent(new CustomEvent('turbo:before-fetch-request', {
+      bubbles: true,
+      detail: { url: new URL('/creatives/2?open_comments=true&comment_id=456', window.location.origin) },
+    }))
+    frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+
+    expect(chatListener).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ creativeId: '2', highlightId: '456', openRequested: true }),
+    }))
+    expect(controller.frameRequestUrl).toBeUndefined()
+    document.removeEventListener('creative-comments-click', chatListener)
+  })
+
+  test('a frame request without chat intent overrides the previous browser URL', () => {
+    const chatListener = jest.fn()
+    document.addEventListener('creative-comments-click', chatListener)
+    const frame = document.getElementById('creative-workspace-content')
+    window.history.replaceState({}, '', '/creatives?id=2&open_comments=true')
+
+    frame.dispatchEvent(new CustomEvent('turbo:before-fetch-request', {
+      bubbles: true,
+      detail: { url: new URL('/creatives/2', window.location.origin) },
+    }))
+    frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+
+    expect(chatListener).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ creativeId: '2', openRequested: false }),
     }))
     document.removeEventListener('creative-comments-click', chatListener)
   })
 
   test('extracts query, path, and hash comment targets from workspace URLs', () => {
     window.history.replaceState({}, '', '/creatives?id=2&comment_id=456')
-    expect(controller.commentIdFromLocation()).toBe('456')
+    expect(commentIdFromUrl(window.location.href)).toBe('456')
 
     window.history.replaceState({}, '', '/creatives?id=2&highlight_comment_id=567')
-    expect(controller.commentIdFromLocation()).toBe('567')
+    expect(commentIdFromUrl(window.location.href)).toBe('567')
 
     window.history.replaceState({}, '', '/creatives/2/comments/678')
-    expect(controller.commentIdFromLocation()).toBe('678')
+    expect(commentIdFromUrl(window.location.href)).toBe('678')
 
     window.history.replaceState({}, '', '/creatives?id=2#comment_789')
-    expect(controller.commentIdFromLocation()).toBe('789')
+    expect(commentIdFromUrl(window.location.href)).toBe('789')
 
     window.history.replaceState({}, '', '/creatives?id=2')
-    expect(controller.commentIdFromLocation()).toBeUndefined()
+    expect(commentIdFromUrl(window.location.href)).toBeUndefined()
+  })
+
+  test('detects explicit chat-open requests in workspace URLs', () => {
+    window.history.replaceState({}, '', '/creatives?id=2&open_comments=true')
+    expect(commentsRequestedFromUrl(window.location.href)).toBe(true)
+
+    window.history.replaceState({}, '', '/creatives?id=2&comment_id=456')
+    expect(commentsRequestedFromUrl(window.location.href)).toBe(true)
+
+    expect(commentsRequestedFromUrl('/creatives?id=2&highlight_comment_id=567')).toBe(true)
+    expect(commentsRequestedFromUrl('/creatives/2/comments/678')).toBe(true)
+    expect(commentsRequestedFromUrl('/creatives?id=2#comment_789')).toBe(true)
+
+    window.history.replaceState({}, '', '/creatives?id=2')
+    expect(commentsRequestedFromUrl(window.location.href)).toBe(false)
+  })
+
+  test('extracts comment targets from explicit URLs', () => {
+    expect(commentIdFromUrl('/creatives?id=2&comment_id=456')).toBe('456')
+    expect(commentIdFromUrl('/creatives?id=2&highlight_comment_id=567')).toBe('567')
+    expect(commentIdFromUrl('/creatives/2/comments/678')).toBe('678')
+    expect(commentIdFromUrl('/creatives?id=2#comment_789')).toBe('789')
+    expect(commentIdFromUrl('/creatives?id=2')).toBeUndefined()
   })
 
   test('trusts the completed frame response when an inaccessible id falls back to root', () => {
@@ -1018,7 +1154,7 @@ describe('WorkspaceTreeController', () => {
     await new Promise((resolve) => setTimeout(resolve, 120))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[data-creative-id="1"] > div > a').textContent).toBe('Renamed root')
     expect(document.querySelector('.creative-workspace-tree-branch-toggle').getAttribute('aria-expanded')).toBe('false')
   })
@@ -1425,5 +1561,186 @@ describe('WorkspaceTreeController', () => {
 
     expect(document.querySelector('.creative-workspace-tree-status').textContent).toBe('Error')
     console.error.mockRestore()
+  })
+  describe('deletes that remove whole subtrees', () => {
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    const destroy = (creativeIds) => document.dispatchEvent(new CustomEvent('creative-destroyed', {
+      detail: { creativeIds, removesSubtree: true },
+    }))
+
+    test('drops the node in place and collapses a parent left without children', async () => {
+      controller.expandedCreativeIds.add('2')
+      controller.committedExpandedCreativeIds.add('2')
+      fetchMock.mockClear()
+
+      destroy(['2'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      const root = controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')
+      expect(root.querySelector(':scope > ul')).toBeNull()
+      expect(root.dataset.hasChildren).toBe('false')
+      expect(root.querySelector('.creative-workspace-tree-branch-toggle')).toBeNull()
+      expect(root.querySelector('.creative-workspace-tree-branch-spacer')).not.toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+      expect(controller.expandedCreativeIds.has('2')).toBe(false)
+      expect(controller.committedExpandedCreativeIds.has('2')).toBe(false)
+      expect(controller.destroyedCreativeIds.has('2')).toBe(true)
+    })
+
+    test('keeps the scroll position and the remaining siblings', async () => {
+      controller.expandedCreativeIds.add('1')
+      controller.render([{
+        id: 1,
+        label: 'Root',
+        url: '/creatives?id=1',
+        children: [
+          { id: 2, label: 'Read', url: '/creatives?id=2', children: [{ id: 4, label: 'Body', url: '/creatives?id=4' }] },
+          { id: 3, label: 'Next', url: '/creatives?id=3', children: [] },
+        ],
+      }], { syncChat: false })
+      controller.treeTarget.scrollTop = 40
+      fetchMock.mockClear()
+
+      destroy(['4', '2'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.scrollTop).toBe(40)
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="3"]')).not.toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]').dataset.expanded).toBe('true')
+      expect(controller.nodesData[0].children.map((node) => node.id)).toEqual([3])
+    })
+
+    test('shows the empty state when the last top-level node goes', async () => {
+      controller.render([{ id: 7, label: 'Only', url: '/creatives?id=7', children: [] }], { syncChat: false })
+      fetchMock.mockClear()
+
+      destroy([7])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-status').textContent).toBe('Empty')
+      expect(controller.nodesData).toEqual([])
+    })
+
+    // A request that left before the delete answers with the pre-delete tree.
+    const staleTree = { creatives: [{ id: 1, label: 'Root', url: '/creatives?id=1',
+      children: [{ id: 2, label: 'Gone', url: '/creatives?id=2', children: [] }] }] }
+    const holdNextTreeResponse = () => {
+      let answer
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => {
+        answer = () => resolve({ ok: true, headers: new Headers(), json: async () => staleTree })
+      }))
+      return () => answer()
+    }
+
+    test('keeps the node gone when a load in flight answers after the delete', async () => {
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.load({ showLoading: false })
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')).not.toBeNull()
+    })
+
+    test('keeps the node gone when a hover expansion in flight answers after the delete', async () => {
+      const item = controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="1"]')
+      item.querySelector(':scope > .creative-workspace-tree-list').remove()
+      item.dataset.expanded = 'false'
+      controller.expandedCreativeIds.delete('1')
+      controller.committedExpandedCreativeIds.delete('1')
+      const answer = holdNextTreeResponse()
+      const inFlight = controller.expandBranchForDrag('1')
+
+      destroy(['2'])
+      answer()
+      await inFlight
+
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      expect(controller.findNode(controller.nodesData, '2')).toBeNull()
+    })
+
+    test('ignores creatives that are not in the tree', async () => {
+      fetchMock.mockClear()
+
+      destroy(['99'])
+      await settle()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).not.toBeNull()
+    })
+
+    test('refetches for an invalidation even when it carries the flag', async () => {
+      fetchMock.mockClear()
+
+      document.dispatchEvent(new CustomEvent('workspace-tree:invalidate', {
+        detail: { creativeIds: ['2'], removesSubtree: true },
+      }))
+      await settle()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('still refetches when the delete may have promoted children', async () => {
+      fetchMock.mockClear()
+
+      document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: { creativeIds: ['2'] } }))
+      await settle()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('overflow menu delete submitted into the center frame', () => {
+    const frameLoad = (markerIds) => {
+      const frame = document.createElement('turbo-frame')
+      frame.id = 'creative-workspace-content'
+      if (markerIds !== undefined) {
+        const marker = document.createElement('template')
+        marker.dataset.destroyedCreativeIds = markerIds
+        frame.appendChild(marker)
+      }
+      document.body.appendChild(frame)
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+      return frame
+    }
+
+    test('drops every node the server confirmed, once', () => {
+      const listener = jest.fn()
+      document.addEventListener('creative-destroyed', listener)
+
+      const frame = frameLoad('2,99')
+      frame.dispatchEvent(new CustomEvent('turbo:frame-load', { bubbles: true }))
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener.mock.calls[0][0].detail).toEqual({ creativeIds: ['2', '99'], removesSubtree: true })
+      expect(frame.querySelector('template')).toBeNull()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).toBeNull()
+      document.removeEventListener('creative-destroyed', listener)
+    })
+
+    test.each([
+      ['a frame load without a confirmed delete (e.g. a refused one)', undefined],
+      ['an empty marker', ''],
+    ])('ignores %s', (_label, markerIds) => {
+      const listener = jest.fn()
+      document.addEventListener('creative-destroyed', listener)
+
+      frameLoad(markerIds)
+
+      expect(listener).not.toHaveBeenCalled()
+      expect(controller.treeTarget.querySelector('.creative-workspace-tree-item[data-creative-id="2"]')).not.toBeNull()
+      document.removeEventListener('creative-destroyed', listener)
+    })
   })
 })

@@ -1,0 +1,23 @@
+ko:
+  collavre:
+    automation:
+      badge_title:
+        one: "자동화 규칙 %{count}개가 적용 중입니다"
+        other: "자동화 규칙 %{count}개가 적용 중입니다"
+      loop_states:
+        idle: 대기
+        running: 실행 중
+        pending_verification: 검증 중
+        paused: 일시정지
+        awaiting_user: 사용자 응답 대기
+        stuck: 막힘
+        completed: 완료
+        max_reached: 최대 횟수 도달
+      run_chip:
+        label: 반복 실행
+        pause: 일시정지
+        resume: 재개
+        restart: 다시 시작
+        stop: 중지
+        stop_confirm: 이 반복 실행을 중지할까요? 에이전트가 더 이상 이어서 진행하지 않습니다.
+        control_failed: 반복 실행을 변경하지 못했습니다.

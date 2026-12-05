@@ -18,6 +18,7 @@ module Collavre
         @creative = creatives(:tshirt)
         @user = users(:one)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @agent.update!(searchable: true, routing_expression: "true")
 
         share = CreativeShare.find_or_create_by!(creative: @creative, user: @agent)
@@ -41,6 +42,7 @@ module Collavre
             email: "dispatch-session-#{SecureRandom.hex(4)}@agent.test",
             password: "password123",
             llm_vendor: "google", llm_model: "gemini-1.5-flash",
+            endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
             system_prompt: "You are a session agent.", searchable: true,
             routing_expression: "true", agent_conf: "session:\n  enabled: true\n"
           )
@@ -290,6 +292,7 @@ module Collavre
           email: "burst-peer-#{tag}-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai", llm_model: "gpt-4",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           system_prompt: "You are peer #{tag}.", searchable: true, routing_expression: "false"
         )
         share = CreativeShare.find_or_create_by!(creative: @creative, user: agent)
@@ -734,8 +737,8 @@ module Collavre
       # returns the agents that will answer — a :deferred decision returns its
       # agent although only a queued row exists — and a drop says this agent is
       # already answering that comment inside an in-flight turn. Returning
-      # nothing instead makes DropTriggerJob#dispatch_trigger raise
-      # DispatchFailedError and retry a trigger that was correctly covered.
+      # nothing instead would tell a caller that retries on an empty result to
+      # retry a comment that was correctly covered.
       test "a dropped dispatch reports its agent rather than an empty result" do
         anchor = comment("@#{@agent.name}: first")
         late = comment("@#{@agent.name}: second")
@@ -747,7 +750,7 @@ module Collavre
 
       # Control: "handled" must not swallow the real empty result. A :rejected
       # decision — the agent is out of quota, or the loop breaker stopped it —
-      # schedules nothing and answers nothing, and DropTriggerJob's retry is the
+      # schedules nothing and answers nothing, and a caller's retry is the
       # right response to that.
       test "a rejected decision still reports an empty result" do
         OrchestratorPolicy.create!(

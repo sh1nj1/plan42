@@ -3,8 +3,9 @@
 <% auto_fullscreen = local_assigns.fetch(:auto_fullscreen, false) %>
 <% docked = local_assigns.fetch(:docked, false) %>
 <% creative = local_assigns[:creative] %>
-<div id="comments-popup" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--drop-trigger share-modal" class="popup-box"
+<div id="comments-popup" data-automation-labels="<%= automation_labels %>" data-controller="comments--popup comments--list comments--form comments--presence comments--mention-menu comments--topics comments--contexts comments--loop-status comments--loop-run-chip share-modal" class="popup-box"
      data-fullscreen="<%= fullscreen %>"
+     data-comments--loop-status-labels-value="<%= t('collavre.trigger_loop.status').to_json %>"
      data-docked="<%= docked %>"
      data-docked-empty-text="<%= t('collavre.creatives.workspace.select_chat') %>"
      data-default-title="<%= t('collavre.comments.comments') %>"
@@ -70,6 +71,9 @@
      data-user-menu-agent-drag-guide-text="<%= t('collavre.comments.user_menu.agent_drag_guide') %>"
      data-context-search-placeholder-text="<%= t('collavre.contexts.search_placeholder') %>"
      data-context-update-error-text="<%= t('collavre.contexts.update_error') %>"
+     data-context-agent-access-confirm-text="<%= t('collavre.contexts.agent_access.confirm', names: '%{names}') %>"
+     data-context-agent-access-add-text="<%= t('collavre.contexts.agent_access.add') %>"
+     data-context-agent-access-error-text="<%= t('collavre.contexts.agent_access.error') %>"
      data-context-enabled-text="<%= t('collavre.contexts.enabled') %>"
      data-context-disabled-text="<%= t('collavre.contexts.disabled') %>"
      data-no-permission-text="<%= t('collavre.creatives.errors.no_permission') %>"
@@ -116,10 +120,10 @@
     <h3 id="comments-popup-title" data-translation-label data-translation-length="24" data-creative-id="<%= fullscreen && creative.present? ? creative.id : nil %>" data-original-label="<%= fullscreen && creative.present? ? creative.creative_snippet : nil %>" data-comments--popup-target="title"><%= fullscreen && creative.present? ? creative.creative_snippet : t('collavre.comments.comments') %></h3>
     <span data-integration-badges class="integration-badges"></span>
     <div class="comments-popup-actions">
-      <%# Trigger: unified zap button for both container and task %>
-      <button class="comments-popup-action drop-trigger-toggle-btn"
-              data-comments--drop-trigger-target="triggerButton"
-              data-action="click->comments--drop-trigger#triggerClick"
+      <%# Repeat loop status and pause/resume/restart control %>
+      <button class="comments-popup-action loop-status-btn"
+              data-comments--loop-status-target="button"
+              data-action="click->comments--loop-status#click"
               type="button"
               title=""
               style="display:none;"><%= svg_tag "zap.svg", class: "comments-popup-action-icon trigger-zap-icon", width: 16, height: 16 %></button>
@@ -157,7 +161,8 @@
     <div id="comment-contexts" data-comments--contexts-target="list" class="comment-contexts-list"
          data-inherited-label="<%= t('collavre.contexts.inherited_label', default: 'Inherited from parent') %>"
          data-self-context-label="<%= t('collavre.contexts.self_context_label', default: 'Current creative context') %>"
-         data-navigate-label="<%= t('collavre.contexts.navigate_label', default: 'Go to creative') %>"></div>
+         data-navigate-label="<%= t('collavre.contexts.navigate_label', default: 'Go to creative') %>"
+         data-rule-context-label="<%= t('collavre.contexts.rule_context_label') %>"></div>
     <button type="button" class="add-context-btn"
             data-comments--contexts-target="addButton"
             data-action="click->comments--contexts#addContext"
@@ -202,9 +207,36 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
     </button>
   </div>
+  <%# Run chip: the selected topic's live loop and its controls. %>
+  <div class="loop-run-chip" role="group" hidden
+       aria-label="<%= t('collavre.automation.run_chip.label') %>"
+       data-comments--loop-run-chip-target="chip"
+       data-automation-labels="<%= automation_labels %>">
+    <span class="loop-run-chip-status" data-comments--loop-run-chip-target="status"></span>
+    <span class="loop-run-chip-detail" data-comments--loop-run-chip-target="detail"></span>
+    <span class="loop-run-chip-actions">
+      <% Collavre::CommentsHelper::LOOP_RUN_CHIP_ICONS.each_key do |action| %>
+        <button type="button" class="loop-run-chip-action" hidden
+                data-comments--loop-run-chip-target="action"
+                data-loop-action="<%= action %>"
+                data-action="click->comments--loop-run-chip#control"
+                title="<%= t("collavre.automation.run_chip.#{action}") %>"
+                aria-label="<%= t("collavre.automation.run_chip.#{action}") %>"><%= loop_run_chip_icon(action) %></button>
+      <% end %>
+    </span>
+  </div>
   <%= render Collavre::UserMentionMenuComponent.new(menu_id: 'mention-menu') %>
   <%= render Collavre::CommandMenuComponent.new(menu_id: 'command-menu') %>
-  <div id="comments-list" data-comments--popup-target="list" data-comments--list-target="list"><%= render 'collavre/comments/loading' %></div>
+  <div id="comments-list" data-comments--popup-target="list" data-comments--list-target="list"
+       data-controller="comment-image-lightbox" data-action="click->comment-image-lightbox#open"
+       data-comment-image-lightbox-i18n-close-value="<%= t('collavre.comments.lightbox.close') %>"
+       data-comment-image-lightbox-i18n-previous-value="<%= t('collavre.comments.lightbox.previous') %>"
+       data-comment-image-lightbox-i18n-next-value="<%= t('collavre.comments.lightbox.next') %>"
+       data-comment-image-lightbox-i18n-zoom-in-value="<%= t('collavre.comments.lightbox.zoom_in') %>"
+       data-comment-image-lightbox-i18n-zoom-out-value="<%= t('collavre.comments.lightbox.zoom_out') %>"
+       data-comment-image-lightbox-i18n-zoom-reset-value="<%= t('collavre.comments.lightbox.zoom_reset') %>">
+    <%= render 'collavre/comments/loading' %>
+  </div>
   <div id="typing-indicator-row">
     <button type="button" id="scroll-prev-msg-btn" class="scroll-prev-msg-btn" data-action="click->comments--list#scrollToPreviousMessage" title="<%= t('collavre.comments.scroll_to_prev', default: 'Previous message') %>" aria-label="<%= t('collavre.comments.scroll_to_prev', default: 'Previous message') %>">&#8963;</button>
     <div id="typing-scroll-viewport" data-comments--presence-target="scrollRow">

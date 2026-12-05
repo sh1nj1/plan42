@@ -9,13 +9,38 @@ module Collavre
         # Log only the error class so sensitive content never leaks. error_message
         # stays intact for the gated ensure log and streamed yield to the caller.
         Rails.logger.error "AI Client error: #{@log_interactions ? error_message : "[#{e.class.name}]"}"
-        quota_error = Quota::ExceededError.from_response(e) if vendor == "cli_proxy"
+        quota_error = session_quota_error(e)
         raise quota_error if quota_error
+        raise GatewayInterruptedError, e.message if gateway_interrupted?(e)
         raise_cli_proxy_login_error(e)
         log_error_response(e) if @log_interactions
         Rails.logger.error "Partial response length: #{response_content.length} chars" if response_content.present?
         Rails.logger.debug e.backtrace.join("\n")
         error_message
+      end
+
+      # Agents can reach the CLI proxy through the generic "openai" vendor with
+      # a gateway model; their Claude session cap must recover the same way.
+      # Classification runs for every vendor, so a malformed response must not
+      # turn a provider error into a crash of the error path itself.
+      def session_quota_error(error)
+        Quota::ExceededError.from_response(error, session_cap_only: vendor != "cli_proxy")
+      rescue StandardError => classify_error
+        Rails.logger.debug "AiClient#session_quota_error failed: #{classify_error.class}"
+        nil
+      end
+
+      # RubyLLM wraps the adapter's error (as the cause of its own
+      # ConnectionError), so the whole cause chain is searched.
+      def gateway_interrupted?(error)
+        seen = 0
+        while error && seen < 10
+          return true if error.is_a?(GatewayTunnel::Interrupted)
+
+          error = error.cause
+          seen += 1
+        end
+        false
       end
 
       def raise_cli_proxy_login_error(error)

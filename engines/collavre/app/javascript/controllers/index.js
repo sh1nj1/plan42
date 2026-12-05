@@ -16,7 +16,6 @@ import CreativesDocumentSelectionController from "./creatives/document_selection
 import CreativesRowEditorController from "./creatives/row_editor_controller"
 import CreativesTreeController from "./creatives/tree_controller"
 import CreativesSyncController from "./creatives/sync_controller"
-import CreativesWorkflowRuleController from "./creatives/workflow_rule_controller"
 import CreativesWriteAccessRequestController from "./creatives/write_access_request_controller"
 import CommentsLoadingController from "./comments/loading_controller"
 import CommentsListController from "./comments/list_controller"
@@ -27,11 +26,13 @@ import CommentsPresenceController from "./comments/presence_controller"
 import CommentsMentionMenuController from "./comments/mention_menu_controller"
 import CommentsTopicsController from "./comments/topics_controller"
 import CommentsContextsController from "./comments/contexts_controller"
-import CommentsDropTriggerController from "./comments/drop_trigger_controller"
+import CommentsLoopStatusController from "./comments/loop_status_controller"
+import CommentsLoopRunChipController from "./comments/loop_run_chip_controller"
 import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
 import CommentsPopupController from "./comments/popup_controller"
 import ClickTargetController from "./click_target_controller"
+import CopyLinkController from "./copy_link_controller"
 import TabsController from "./tabs_controller"
 import ToolCategoryController from "./tool_category_controller"
 import LinkCreativeController from "./link_creative_controller"
@@ -49,6 +50,7 @@ import CommentVersionController from "./comment_version_controller"
 import OrgChartController from "./org_chart_controller"
 import CommentBadgeController from "./comment_badge_controller"
 import ShareModalController from "./share_modal_controller"
+import CommentImageLightboxController from "./comment_image_lightbox_controller"
 import CreativeImageLightboxController from "./creative_image_lightbox_controller"
 import ImageLightboxController from "./image_lightbox_controller"
 import SearchPopupController from "./search_popup_controller"
@@ -89,9 +91,10 @@ export {
   CommentsPresenceController,
   CommentsMentionMenuController,
   CommentsTopicsController,
-  CommentsDropTriggerController,
+  CommentsLoopStatusController,
   CommentsPopupController,
   ClickTargetController,
+  CopyLinkController,
   TabsController,
   ToolCategoryController,
   LinkCreativeController,
@@ -128,6 +131,7 @@ export {
 
 function registerImageLightboxControllers(application) {
   application.register("image-lightbox", ImageLightboxController)
+  application.register("comment-image-lightbox", CommentImageLightboxController)
   application.register("creative-image-lightbox", CreativeImageLightboxController)
 }
 
@@ -149,7 +153,12 @@ function registerCreativeControllers(application) {
   application.register("creatives--tree", CreativesTreeController)
   application.register("creatives--sync", CreativesSyncController)
   application.register("creatives--write-access-request", CreativesWriteAccessRequestController)
-  application.register("creatives--workflow-rule", CreativesWorkflowRuleController)
+}
+
+// Chat header loop controls: the loop status button and the topic run chip.
+function registerLoopControlControllers(application) {
+  application.register("comments--loop-status", CommentsLoopStatusController)
+  application.register("comments--loop-run-chip", CommentsLoopRunChipController)
 }
 
 // Agent new/edit forms and gateway settings.
@@ -158,6 +167,14 @@ function registerAgentSettingsControllers(application) {
   application.register("agent-connection", AgentConnectionController)
   application.register("agent-vendor", AgentVendorController)
   application.register("tool-category", ToolCategoryController)
+}
+
+// Sharing UI: the share modal, its invite/user search, and copy-link buttons.
+function registerShareControllers(application) {
+  application.register("share-modal", ShareModalController)
+  application.register("share-invite", ShareInviteController)
+  application.register("share-user-search", ShareUserSearchController)
+  application.register("copy-link", CopyLinkController)
 }
 
 // Registration function for use with a Stimulus application
@@ -176,7 +193,7 @@ export function registerControllers(application) {
   application.register("comments--mention-menu", CommentsMentionMenuController)
   application.register("comments--topics", CommentsTopicsController)
   application.register("comments--contexts", CommentsContextsController)
-  application.register("comments--drop-trigger", CommentsDropTriggerController)
+  registerLoopControlControllers(application)
   application.register("comments--feature-cards", CommentsFeatureCardsController)
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)
@@ -192,11 +209,9 @@ export function registerControllers(application) {
   application.register("comment-agent-model", CommentAgentModelController)
   application.register("comment-user-menu", CommentUserMenuController)
   application.register("reaction-picker", ReactionPickerController)
-  application.register("share-invite", ShareInviteController)
-  application.register("share-user-search", ShareUserSearchController)
   application.register("comment-version", CommentVersionController)
   application.register("org-chart", OrgChartController)
-  application.register("share-modal", ShareModalController)
+  registerShareControllers(application)
   registerImageLightboxControllers(application)
   application.register("search-popup", SearchPopupController)
   application.register("comment-badge", CommentBadgeController)

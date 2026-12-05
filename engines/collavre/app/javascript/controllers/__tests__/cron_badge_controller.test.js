@@ -41,6 +41,9 @@ describe('CronBadgeController', () => {
             data-cron-badge-delete-confirm-value="Delete it?"
             data-cron-badge-delete-error-value="Delete failed"
             data-cron-badge-update-error-value="Update failed"
+            data-cron-badge-pause-label-value="Pause"
+            data-cron-badge-resume-label-value="Resume"
+            data-cron-badge-pause-error-value="Pause failed"
             data-cron-badge-count-one-value="__count__ scheduled job"
             data-cron-badge-count-other-value="__count__ scheduled jobs">
         <button data-cron-badge-target="badge" title="2 scheduled jobs" aria-label="2 scheduled jobs">
@@ -423,6 +426,68 @@ describe('CronBadgeController', () => {
     expect(csrfFetch).toHaveBeenCalledTimes(2)
     expect(csrfFetch).toHaveBeenNthCalledWith(2, '/creatives/42/crons/one', { method: 'DELETE' })
     expect(controller.taskTargets).toHaveLength(1)
+  })
+
+  async function addPauseToggle(paused) {
+    const task = element.querySelector('[data-cron-badge-target="task"]')
+    task.classList.toggle('cron-task--paused', paused)
+    task.insertAdjacentHTML('beforeend', `
+      <button data-action="click->cron-badge#togglePause"
+              data-cron-update-url="/creatives/42/crons/one"
+              data-cron-paused="${paused}">${paused ? 'Resume' : 'Pause'}</button>
+    `)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    return { task, button: task.querySelector('[data-action~="click->cron-badge#togglePause"]') }
+  }
+
+  test('pauses a running task and refreshes creative trees', async () => {
+    const invalidate = jest.fn()
+    document.addEventListener('workspace-tree:invalidate', invalidate)
+    csrfFetch.mockResolvedValue({ ok: true, status: 200 })
+    const { task, button } = await addPauseToggle(false)
+
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(csrfFetch).toHaveBeenCalledWith('/creatives/42/crons/one', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paused: true }),
+    })
+    expect(task.classList.contains('cron-task--paused')).toBe(true)
+    expect(button.dataset.cronPaused).toBe('true')
+    expect(button.textContent).toBe('Resume')
+    expect(button.disabled).toBe(false)
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    document.removeEventListener('workspace-tree:invalidate', invalidate)
+  })
+
+  test('resumes a paused task', async () => {
+    csrfFetch.mockResolvedValue({ ok: true, status: 200 })
+    const { task, button } = await addPauseToggle(true)
+
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(JSON.parse(csrfFetch.mock.calls[0][1].body)).toEqual({ paused: false })
+    expect(task.classList.contains('cron-task--paused')).toBe(false)
+    expect(button.dataset.cronPaused).toBe('false')
+    expect(button.textContent).toBe('Pause')
+  })
+
+  test('reports a failed pause toggle and keeps the previous state', async () => {
+    csrfFetch.mockResolvedValue({ ok: false, status: 500 })
+    alertDialog.mockResolvedValue(undefined)
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const { task, button } = await addPauseToggle(false)
+
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(alertDialog).toHaveBeenCalledWith('Pause failed')
+    expect(task.classList.contains('cron-task--paused')).toBe(false)
+    expect(button.dataset.cronPaused).toBe('false')
+    expect(button.disabled).toBe(false)
   })
 
   test('stops popup clicks from selecting the parent topic', () => {

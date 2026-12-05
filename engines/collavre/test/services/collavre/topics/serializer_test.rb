@@ -13,6 +13,26 @@ module Collavre
                                         password: "password123", llm_vendor: "google")
       end
 
+      test "the loop is in the payload only when the caller looked it up" do
+        assert_not Serializer.call(@topic).key?(:loop)
+        assert_nil Serializer.call(@topic, loop_run: nil)[:loop]
+
+        run = Collavre::LoopRun.create!(topic: @topic, creative: @creative, config: { "source" => "rule", "state" => "awaiting_user" })
+        assert_equal({ "state" => "awaiting_user", "source" => "rule" }, Serializer.call(@topic, loop_run: run)[:loop].to_h)
+      end
+
+      test "a finished or archived loop shows no marker" do
+        run = Collavre::LoopRun.create!(topic: @topic, creative: @creative, config: { "source" => "keep", "state" => "running" })
+        assert_equal({ state: "running", source: "keep" }, Serializer.loop_json(run))
+
+        run.update!(config: { "source" => "keep", "state" => "max_reached" })
+        assert_nil Serializer.loop_json(run)
+        run.update!(config: { "source" => "keep", "state" => "running" })
+        run.archive!
+        assert_nil Serializer.loop_json(run)
+        assert_nil Serializer.loop_json(nil)
+      end
+
       test "the broadcast payload carries the pin, the lock flag and the unread count" do
         @topic.set_primary_agent!(@agent)
         data = Serializer.call(@topic, unread_count: 3)

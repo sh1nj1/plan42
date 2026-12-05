@@ -21,6 +21,7 @@ require_relative "../lib/collavre_compat"
 # decryption error and Phase 3 `boot_safe:` rescues fall back to ENV — making
 # DB-backed S3 credentials silently downgrade to `:local` storage.
 require_relative "../lib/encryption_bootstrap"
+require_relative "../lib/engine_url_options"
 
 # Ensure .env values override existing ENV values when using dotenv's Rails integration
 if defined?(Dotenv::Rails)
@@ -101,6 +102,7 @@ module Collavre
       # Ensure standard URL helpers (url_for, etc.) also know the host in background jobs/broadcasts
       config.after_initialize do
         Rails.application.routes.default_url_options = url_options
+        EngineUrlOptions.share!
       end
     end
   end

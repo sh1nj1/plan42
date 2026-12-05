@@ -7,6 +7,7 @@ class ReplayRoutingTest < ActiveSupport::TestCase
     @user = users(:one)
     gateway = Collavre::AgentGateway.create!(owner: @user, name: "Routing gateway",
       base_url: "https://proxy.example.com", admin_key: "admin", completion_key: "completion", workspace_mode: :shared)
+    gateway.update!(health_status: :ok, health_checked_at: Time.current)
     @agent = Collavre::User.create!(name: "Routing agent", email: "routing@ai.local", password: SecureRandom.hex(24),
       system_prompt: "Help", llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", created_by_id: @user.id, agent_gateway: gateway)
     @creative = Collavre::Creative.create!(user: @user, description: "Replay routing")

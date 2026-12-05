@@ -1,3 +1,12 @@
+## v0.1.3 (2026-12-01)
+
+### Changes
+- bdc262f56 fix: replace inline onclick on Set Plan button with Stimulus action (#2037)
+- 8d1a5bbf3 refactor: remove dead JavaScript and share integration wizard helpers (#1962)
+- 78228c80f refactor: build plan timeline items in one place (#1961)
+- ce0b4d5dc fix: keep plans menu working after creative navigation (#1705)
+- 06a3ad182 test: require local ChromeDriver and synchronize browser setup (#1703)
+
 ## v0.1.2 (2026-06-23)
 
 ### Changes

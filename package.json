@@ -2,11 +2,14 @@
   "name": "app",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
     "esbuild": "^0.28.1",
     "eslint": "^9.39.5",
-    "glob": "^13.0.0",
+    "glob": "^15.0.0",
     "jest": "^30.4.0",
     "jest-environment-jsdom": "^30.4.0",
     "jsdom": "^27.1.0",
@@ -56,6 +59,10 @@
     "@grpc/grpc-js": "^1.14.5",
     "mermaid": {
       "katex": "0.18.2"
+    },
+    "glob": "$glob",
+    "test-exclude": {
+      "minimatch": "^11.0.10"
     }
   }
 }

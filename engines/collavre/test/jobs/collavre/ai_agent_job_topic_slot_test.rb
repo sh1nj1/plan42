@@ -13,6 +13,7 @@ module Collavre
       @user = users(:one)
       @creative = creatives(:tshirt)
       @agent = users(:ai_bot)
+      @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
       @topic = Topic.create!(name: "Slot topic", creative: @creative, user: @user)
       Orchestration::ResourceTracker.for(@agent).reset!
     end
@@ -44,6 +45,7 @@ module Collavre
         password: "password123",
         llm_vendor: "openai",
         llm_model: "gpt-4",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         system_prompt: "You are a second agent."
       )
     end

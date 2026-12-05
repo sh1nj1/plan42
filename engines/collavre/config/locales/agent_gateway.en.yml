@@ -3,6 +3,7 @@ en:
   activerecord:
     attributes:
       collavre/agent_gateway:
+        connection_mode: Connection mode
         name: Name
         base_url: Base URL
         admin_key: Admin key
@@ -25,6 +26,8 @@ en:
             completion_key:
               immutable: "cannot be changed for a desktop-managed gateway"
               required_for_agents: "is required while the gateway is assigned to an AI agent"
+            connection_mode:
+              desktop_direct_only: "must be direct for a desktop-managed gateway"
             workspace_mode:
               desktop_shared_only: "must remain shared for a desktop-managed gateway"
             tenant_id:
@@ -75,7 +78,6 @@ en:
         per_user: Per user
         per_user_help: Each Collavre user gets a separate Linux workspace and must connect providers personally.
       agents: AI agents
-      actions: Actions
       check: Check connection
       checking: Checking…
       connected: Connected
@@ -90,6 +92,30 @@ en:
       updated: Agent gateway was updated.
       destroyed: Agent gateway was deleted.
       in_use: This gateway is assigned to an AI agent and cannot be deleted.
+      connection_mode:
+        label: Connection mode
+        direct: Direct
+        direct_help: Collavre calls the proxy at its URL. The proxy must be reachable from Collavre.
+        reverse: Reverse tunnel
+        reverse_help: The proxy dials Collavre over outbound HTTPS and polls for work. No inbound port or public URL is needed on the proxy's network.
+      tunnel:
+        issue_token: Issue registration token
+        confirm_issue_token: The connected proxy stays connected. Issue a new one-time registration token?
+        revoke: Revoke credential
+        confirm_revoke: Disconnect the proxy now? It must register again with a new token.
+        revoked: The gateway credential was revoked. The proxy will disconnect on its next poll.
+        direct_only: Registration tokens are only used by reverse tunnel gateways.
+        generated_secrets_help: "In reverse tunnel mode, keys left blank are generated automatically and delivered to the proxy over the tunnel, so the proxy needs no key settings. The proxy picks up changed keys at its next restart."
+        token_title: "Registration token for %{name}"
+        token_once: "Copy this one-time token now. It is shown only once and expires in %{hours} hours."
+        token_usage: "Start cli-openai-proxy with these environment variables. On first start it exchanges the token for a long-lived credential:"
+        token_security: Anyone holding this token can connect a proxy to this gateway until it is used. The proxy receives its keys from Collavre over the tunnel, so no other key settings are needed.
+        done: Done
+        status:
+          connected: "Connected · %{client} · last seen %{time} ago"
+          disconnected: "Not connected · last seen %{time} ago"
+          awaiting_registration: Waiting for the proxy to register
+          unregistered: Not registered — issue a registration token
     desktop_setup:
       kicker: First-run setup
       title: Set up local AI agents

@@ -559,6 +559,31 @@ class AiClientTest < ActiveSupport::TestCase
     assert_nil result
   end
 
+  test "build_conversation routes a reverse gateway through the tunnel adapter" do
+    owner = users(:two)
+    gateway = Collavre::AgentGateway.create!(
+      owner: owner, name: "Tunnel client proxy", connection_mode: :reverse,
+      admin_key: "admin", completion_key: "completion-secret"
+    )
+    agent = Collavre::User.create!(
+      name: "Tunnel client agent", email: "tunnel-client-agent@ai.local", password: SecureRandom.hex(24),
+      system_prompt: "Help", llm_vendor: "cli_proxy", llm_model: "paperclip/claude_local",
+      created_by_id: owner.id, agent_gateway: gateway
+    )
+    client = AiClient.new(vendor: "cli_proxy", model: agent.llm_model, system_prompt: nil,
+                          context: { user: agent, creative: OpenStruct.new(id: 42), topic_id: 7 })
+    context_config = RubyLLM.config.dup
+    mock_context = Object.new
+    mock_context.define_singleton_method(:chat) { |**| FakeConversation.new }
+
+    RubyLLM.stub(:context, ->(&block) { block.call(context_config); mock_context }) do
+      client.send(:build_conversation)
+    end
+
+    assert_equal "http://agent-gateway-#{gateway.id}.tunnel.invalid/v1", context_config.openai_api_base
+    assert_equal Collavre::GatewayTunnel::FaradayAdapter, context_config.faraday_adapter
+  end
+
   test "build_conversation uses the selected CLI Proxy gateway and workspace identity" do
     owner = users(:two)
     workspace_user = users(:three)

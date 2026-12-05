@@ -140,7 +140,7 @@ module Collavre
         max = siblings.maximum(:sequence)
         seq[key] = max ? max + 1 : 0
       end
-      creative = Creative.create(user: user, parent: parent, description: description, sequence: seq[key])
+      creative = Creative.create(user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true)
       seq[key] += 1
       creative
     end

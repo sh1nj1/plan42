@@ -1,3 +1,4 @@
+import { workspaceChatOptions } from '../lib/utils/workspace_chat_navigation'
 import { Controller } from '@hotwired/stimulus'
 import {
   cancelPendingLastVisitedCreative,
@@ -7,7 +8,9 @@ import {
 // Keep the workspace tree's branch affordance visually aligned with the
 // central creative tree (components/creative_tree_row.js#_toggleIcon).
 import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from '../utils/chevron_icons'
+import { collapseRenderedBranches, deepestVisiblePathId } from '../lib/workspace_tree_visibility'
 import { createWorkspaceTreeDragDrop } from '../creatives/drag_drop/workspace_tree_adapter'
+import { branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../lib/workspace_tree_removal'
 
 // Module-scoped: a history restore replaces the whole body, swapping this
 // controller's instance mid-visit. The instance that observes turbo:visit is
@@ -137,7 +140,7 @@ export default class extends Controller {
       const data = await response.json()
       if (requestId !== this.loadRequestId) return null
 
-      const nodes = Array.isArray(data.creatives) ? data.creatives : []
+      const nodes = withoutDestroyed(this, data.creatives)
       if (invalidationGeneration === this.invalidationGeneration) this.restoreReadableCreativeIds(nodes)
       // A drop can reveal a branch while this response is still in flight, and
       // that reveal has not been rendered yet — carry it into the next request
@@ -173,7 +176,7 @@ export default class extends Controller {
       return
     }
 
-    this.activeId = this.deepestVisiblePathId(nodes, this.currentPathValue)
+    this.activeId = deepestVisiblePathId(nodes, this.currentPathValue, this.expandedCreativeIds)
     this.treeTarget.appendChild(this.buildList(nodes))
     this.syncFromWorkspaceFrame(undefined, { syncChat })
   }
@@ -214,13 +217,10 @@ export default class extends Controller {
       toggle.setAttribute('aria-expanded', String(expanded))
       toggle.setAttribute('aria-label', node.label)
       toggle.innerHTML = expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED
-      toggle.addEventListener('click', () => this.toggleBranch(item, toggle))
+      toggle.addEventListener('click', () => this.toggleBranch(item))
       row.appendChild(toggle)
     } else {
-      const spacer = document.createElement('span')
-      spacer.className = 'creative-workspace-tree-branch-spacer'
-      spacer.setAttribute('aria-hidden', 'true')
-      row.appendChild(spacer)
+      row.appendChild(branchSpacer())
     }
 
     const link = document.createElement('a')
@@ -250,18 +250,23 @@ export default class extends Controller {
     return item
   }
 
-  async toggleBranch(item, toggle) {
+  async toggleBranch(item) {
     const creativeId = item.dataset.creativeId
     if (!creativeId) return
 
-    if (this.expandedCreativeIds.has(creativeId)) {
+    if (item.dataset.expanded === 'true') {
+      this.cancelDragExpansion()
       this.expandedCreativeIds.delete(creativeId)
+      this.committedExpandedCreativeIds.delete(creativeId)
       this.pendingDropDestinationIds.delete(creativeId)
-    } else {
-      this.expandedCreativeIds.delete(creativeId)
-      this.expandedCreativeIds.add(creativeId)
-      this.trimExpandedCreativeIds()
+      collapseRenderedBranches(this.treeTarget, creativeId)
+      this.setActiveId(deepestVisiblePathId(this.nodesData || [], this.currentPathValue, this.expandedCreativeIds))
+      return
     }
+
+    this.expandedCreativeIds.delete(creativeId)
+    this.expandedCreativeIds.add(creativeId)
+    this.trimExpandedCreativeIds()
 
     await this.load({
       showLoading: false,
@@ -299,7 +304,7 @@ export default class extends Controller {
       // children in would overwrite `nodesData` with the pre-move placement.
       if (this.loadRequestId !== loadGeneration || this.dragExpandGeneration !== expandGeneration) return
 
-      const nodes = Array.isArray(data.creatives) ? data.creatives : []
+      const nodes = withoutDestroyed(this, data.creatives)
       const expanded = this.renderExpandedBranch(id, nodes)
       if (expanded === false) requestedExpandedIds.delete(id)
       this.nodesData = nodes
@@ -365,12 +370,7 @@ export default class extends Controller {
     item.dataset.hasChildren = 'false'
     item.dataset.expanded = 'false'
     const toggle = item.querySelector(':scope > .creative-workspace-tree-row > .creative-workspace-tree-branch-toggle')
-    if (toggle) {
-      const spacer = document.createElement('span')
-      spacer.className = 'creative-workspace-tree-branch-spacer'
-      spacer.setAttribute('aria-hidden', 'true')
-      toggle.replaceWith(spacer)
-    }
+    if (toggle) toggle.replaceWith(branchSpacer())
     return false
   }
 
@@ -438,13 +438,16 @@ export default class extends Controller {
   handleFrameLoad(event) {
     if (event.target.id !== 'creative-workspace-content') return
 
-    this.syncFromWorkspaceFrame(event.target, { authoritative: event.type === 'turbo:frame-load' })
+    const authoritative = event.type === 'turbo:frame-load'
+    this.syncFromWorkspaceFrame(event.target, { authoritative })
+    if (authoritative) this.frameRequestUrl = undefined
   }
 
   handleFrameRequest(event) {
     if (event.target.id !== 'creative-workspace-content') return
 
     this.frameRequestGeneration = this.invalidationGeneration
+    this.frameRequestUrl = event.detail?.url
   }
 
   handleFetchRequest(event) {
@@ -522,6 +525,7 @@ export default class extends Controller {
 
   queueRefresh(event) {
     this.rememberInvalidatedCreativeIds(event)
+    if (removeDestroyedSubtrees(this, event)) return
     this.revealDropDestination(event)
     if (this.refreshTimeout) window.clearTimeout(this.refreshTimeout)
     this.refreshTimeout = window.setTimeout(() => {
@@ -579,13 +583,11 @@ export default class extends Controller {
         this.pendingRevealPath = null
       }
     }
-    const activeId = this.deepestVisiblePathId(this.nodesData || [], path)
+    const activeId = deepestVisiblePathId(this.nodesData || [], path, this.expandedCreativeIds)
     this.setActiveId(activeId)
 
     if (syncChat) {
-      this.openChat(state, {
-        highlightId: authoritative ? this.commentIdFromLocation() : undefined,
-      })
+      this.openChat(state, workspaceChatOptions(this.frameRequestUrl, authoritative))
     }
 
     if (rememberLastVisited) this.rememberLastVisitedCreative(stateCreativeId)
@@ -625,13 +627,14 @@ export default class extends Controller {
     this.activeId = String(id)
   }
 
-  openChat(link, { highlightId } = {}) {
+  openChat(link, { highlightId, openRequested = false } = {}) {
     document.dispatchEvent(new CustomEvent('creative-comments-click', {
       detail: {
         button: link,
         creativeId: link.dataset.creativeId,
         workspaceSync: true,
         highlightId,
+	openRequested,
       },
     }))
   }
@@ -740,17 +743,6 @@ export default class extends Controller {
     return window.location.pathname.match(/\/creatives\/(\d+)/)?.[1]
   }
 
-  commentIdFromLocation() {
-    const params = new URLSearchParams(window.location.search)
-    const queryCommentId = params.get('comment_id') || params.get('highlight_comment_id')
-    if (queryCommentId) return queryCommentId
-
-    const pathCommentId = window.location.pathname.match(/\/creatives\/\d+\/comments\/(\d+)/)?.[1]
-    if (pathCommentId) return pathCommentId
-
-    return window.location.hash.match(/comment_(\d+)/)?.[1]
-  }
-
   rootState() {
     if (!this.rootNavigationState) {
       this.rootNavigationState = document.createElement('div')
@@ -800,17 +792,6 @@ export default class extends Controller {
 
   isUnmodifiedPrimaryClick(event) {
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  }
-
-  deepestVisiblePathId(nodes, path = []) {
-    const visibleIds = new Set()
-    const collect = (items) => items.forEach((item) => {
-      visibleIds.add(String(item.id))
-      collect(Array.isArray(item.children) ? item.children : [])
-    })
-    collect(nodes)
-
-    return [...path].reverse().find((id) => visibleIds.has(String(id)))
   }
 
   showStatus(text) {

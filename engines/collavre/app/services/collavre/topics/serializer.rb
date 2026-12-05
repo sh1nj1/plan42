@@ -10,9 +10,14 @@ module Collavre
     # leaves stale state on screen. That is why #with_agent always carries
     # :primary_agent, explicitly nil when the pin was cleared.
     module Serializer
+      # Loop states that no longer run in the topic: its sidebar marker goes back to "#".
+      FINISHED_LOOP_STATES = %w[completed max_reached].freeze
+
       module_function
 
-      def call(topic, unread_count: nil)
+      # +loop_run+ is the topic's live LoopRun (nil without one). Only callers that
+      # looked it up pass it, so the payload carries :loop only when it is known.
+      def call(topic, unread_count: nil, loop_run: :unknown)
         data = topic.slice(:id, :name, :source_topic_id)
         agent = topic.effective_primary_agent
         data[:primary_agent] = agent ? agent_json(agent) : nil if topic.primary_agent
@@ -21,7 +26,16 @@ module Collavre
         data[:display_name] = I18n.t("collavre.topics.history_name") if data[:read_only]
         data[:archived_at] = topic.archived_at if topic.archived_at
         data[:unread_count] = unread_count unless unread_count.nil?
+        data[:loop] = loop_json(loop_run) unless loop_run == :unknown
         data
+      end
+
+      # The topic's loop as the sidebar shows it (the ⚡ marker), nil when no
+      # loop is in progress there.
+      def loop_json(run)
+        return if run.nil? || run.archived_at || FINISHED_LOOP_STATES.include?(run.state)
+
+        { state: run.state, source: run.source }
       end
 
       def with_agent(topic, agent)

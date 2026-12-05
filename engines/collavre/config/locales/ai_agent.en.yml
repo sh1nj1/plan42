@@ -4,6 +4,13 @@ en:
       task_stuck: "⚠️ Task '%{task_name}' assigned to %{agent_name} has been stuck for %{minutes} minutes."
       system_comment: "[System] Task '%{task_name}' by %{agent_name} appears stuck. Admin attention required."
     ai_agent:
+      chat_history:
+        omitted:
+          one: "(1 earlier comment omitted to fit the context budget.)"
+          other: "(%{count} earlier comments omitted to fit the context budget.)"
+        omitted_with_lookup:
+          one: "(1 earlier comment omitted to fit the context budget. To read it, call topic_messages with topic_ids=%{topic_id} and max_message_id=%{max_message_id}; the results may also include comments you already have.)"
+          other: "(%{count} earlier comments omitted to fit the context budget. To read them, call topic_messages with topic_ids=%{topic_id} and max_message_id=%{max_message_id}; the results may also include comments you already have.)"
       approval:
         message: |
           🔧 **Tool Approval Required**

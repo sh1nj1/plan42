@@ -36,7 +36,7 @@
     <div class="usage-report__table" tabindex="0" role="region" aria-label="<%= t("collavre.llm_usages.title") %>">
       <table class="table">
         <thead><tr>
-          <% [:period, @report.group, :records, :executions, *Collavre::LlmUsage::TOKEN_FIELDS].each do |key| %>
+          <% [:period, @report.group, :records, :executions, *Collavre::LlmUsage::TOKEN_FIELDS, *(:history_omitted if @report.task_group?)].each do |key| %>
             <th scope="col"><%= t("collavre.llm_usages.#{key}") %></th>
           <% end %>
         </tr></thead>

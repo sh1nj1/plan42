@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build and publish one Apple-Silicon Collavre Desktop DMG, either signed and
-# notarized or explicitly unsigned for developer-only distribution.
+# Build and publish the Apple-Silicon Collavre Desktop DMG and signed updater
+# assets. Developer-only releases publish an unsigned DMG.
 #
 # The Tauri config is the canonical desktop version. Cargo.toml is kept in sync
 # because Cargo requires a package version too. This script is deliberately
@@ -17,6 +17,8 @@ CARGO_LOCK="$TAURI_DIR/Cargo.lock"
 TAG_PREFIX="desktop-v"
 ARTIFACT_DIR="$PROJECT_ROOT/build/desktop-release"
 RELEASE_ARTIFACT=""
+UPDATER_ASSET_NAME="Collavre-Desktop_aarch64.app.tar.gz"
+UPDATER_ASSETS=()
 UNSIGNED_RELEASE=0
 RESUME_VERSION=""
 
@@ -443,6 +445,7 @@ publish_release() {
   local version="$2"
   local artifact="$3"
   local checksum="${artifact}.sha256"
+  local -a assets=("$artifact" "$checksum" ${UPDATER_ASSETS[@]+"${UPDATER_ASSETS[@]}"})
   local -a create_args=(release create "$tag" --draft
     --title "Collavre Desktop $version"
     --notes-file "$ARTIFACT_DIR/release-notes.md"
@@ -454,35 +457,34 @@ publish_release() {
     local release_is_draft
     release_is_draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"
     if [[ "$release_is_draft" == "true" ]]; then
-      # A failed upload can leave a draft with only one stale asset. Replace
-      # both artifacts from this build before publishing so the checksum and
-      # DMG always describe the same release output.
-      remove_opposite_mode_assets "$tag" "$version"
-      gh release upload "$tag" "$artifact" "$checksum" --clobber
+      # Replace the complete asset set before making a retried draft public.
+      remove_stale_draft_assets "$tag" "$version"
+      gh release upload "$tag" "${assets[@]}" --clobber
       publish_draft_release "$tag" "$version"
     fi
     return
   fi
 
-  # Create a draft first. A retry can then replace both assets atomically at
-  # the release level before the draft is made public.
+  # Keep the release private until every asset has been uploaded.
   gh "${create_args[@]}"
-  gh release upload "$tag" "$artifact" "$checksum" --clobber
+  gh release upload "$tag" "${assets[@]}" --clobber
   publish_draft_release "$tag" "$version"
 }
 
-remove_opposite_mode_assets() {
+remove_stale_draft_assets() {
   local tag="$1"
   local version="$2"
   local opposite_artifact assets asset
+  local -a stale_assets=()
 
   if release_is_unsigned; then
     opposite_artifact="Collavre-Desktop_${version}_aarch64.dmg"
+    stale_assets+=("$UPDATER_ASSET_NAME" "$UPDATER_ASSET_NAME.sig" latest.json)
   else
     opposite_artifact="Collavre-Desktop_${version}_aarch64-unsigned.dmg"
   fi
   assets="$(gh release view "$tag" --json assets --jq '.assets[].name')"
-  for asset in "$opposite_artifact" "${opposite_artifact}.sha256"; do
+  for asset in "$opposite_artifact" "${opposite_artifact}.sha256" ${stale_assets[@]+"${stale_assets[@]}"}; do
     grep -Fqx -- "$asset" <<< "$assets" || continue
     gh release delete-asset "$tag" "$asset" --yes
   done
@@ -495,7 +497,13 @@ publish_draft_release() {
     --title "Collavre Desktop $version"
     --notes-file "$ARTIFACT_DIR/release-notes.md")
 
-  is_prerelease "$version" && edit_args+=(--prerelease)
+  if is_prerelease "$version"; then
+    edit_args+=(--prerelease --latest=false)
+  elif release_is_unsigned; then
+    edit_args+=(--latest=false)
+  else
+    edit_args+=(--latest)
+  fi
   gh "${edit_args[@]}"
 }
 
@@ -517,6 +525,10 @@ check_prerequisites() {
 
   check_node_runtime_configuration
   check_distribution_prerequisites
+  if ! release_is_unsigned; then
+    [[ -n "${COLLAVRE_UPDATER_PUBLIC_KEY:-}" && -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]] || \
+      die "signed releases require COLLAVRE_UPDATER_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY"
+  fi
   gh auth status >/dev/null 2>&1 || die "GitHub CLI is not authenticated"
 }
 
@@ -569,6 +581,50 @@ run_checks() {
   bundle exec rake test:system
 }
 
+updater_config() {
+  ruby -rjson -e '
+    puts JSON.generate(
+      bundle: { createUpdaterArtifacts: true },
+      plugins: { updater: {
+        pubkey: ENV.fetch("COLLAVRE_UPDATER_PUBLIC_KEY"),
+        endpoints: ["https://github.com/sh1nj1/plan42/releases/latest/download/latest.json"]
+      } }
+    )
+  '
+}
+
+prepare_updater_assets() {
+  local version="$1" tag="$2" target_dir="$3"
+  local base="Collavre Desktop.app.tar.gz"
+  local archive="$target_dir/release/bundle/macos/$base"
+  [[ -s "$archive" && -s "$archive.sig" ]] || die "signed updater archive is missing"
+
+  local name="$UPDATER_ASSET_NAME"
+  cp "$archive" "$ARTIFACT_DIR/$name"
+  cp "$archive.sig" "$ARTIFACT_DIR/$name.sig"
+  ruby -rbase64 -rjson -ruri -e '
+    version, tag, name, directory = ARGV
+    signature = File.read(File.join(directory, "#{name}.sig")).strip
+    key = ENV.fetch("COLLAVRE_UPDATER_PUBLIC_KEY")
+    # Tauri base64-encodes the minisign records. The second line carries the
+    # payload, starting with a two-byte algorithm and an eight-byte key ID.
+    key_id = ->(encoded) do
+      payload = Base64.strict_decode64(Base64.strict_decode64(encoded).lines.fetch(1).strip)
+      abort "Invalid updater signing record" if payload.bytesize < 10
+      payload.byteslice(2, 8)
+    end
+    abort "Updater signing key does not match the configured public key" unless key_id.call(key) == key_id.call(signature)
+    url = "https://github.com/sh1nj1/plan42/releases/download/#{URI.encode_www_form_component(tag)}/#{name}"
+    puts JSON.pretty_generate(
+      version: version,
+      platforms: {
+        "darwin-aarch64" => { url: url, signature: signature }
+      }
+    )
+  ' "$version" "$tag" "$name" "$ARTIFACT_DIR" > "$ARTIFACT_DIR/latest.json" || die "could not generate updater manifest"
+  UPDATER_ASSETS=("$ARTIFACT_DIR/$name" "$ARTIFACT_DIR/$name.sig" "$ARTIFACT_DIR/latest.json")
+}
+
 build_notarized_dmg() {
   local version="$1"
   local source_dmg app_path artifact checksum target_dir
@@ -576,11 +632,17 @@ build_notarized_dmg() {
   echo "[release-desktop] Building signed DMG..."
   target_dir="$(tauri_target_dir)"
   rm -rf "$target_dir/release/bundle/dmg"
-  "$DESKTOP_DIR/scripts/build-macos.sh"
+  rm -f "$target_dir/release/bundle/macos/Collavre Desktop.app.tar.gz"{,.sig}
+  local config
+  config="$(updater_config)"
+  # Tauri notarizes and staples the app before creating the updater archive.
+  APPLE_PASSWORD="$APPLE_APP_SPECIFIC_PASSWORD" \
+    "$DESKTOP_DIR/scripts/build-macos.sh" --config "$config"
 
   app_path="$target_dir/release/bundle/macos/Collavre Desktop.app"
   [[ -d "$app_path" ]] || die "Tauri app bundle was not created: $app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
+  xcrun stapler validate "$app_path"
 
   source_dmg="$(find "$target_dir/release/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit 2>/dev/null || true)"
   [[ -n "$source_dmg" ]] || die "Tauri DMG was not created"
@@ -752,6 +814,7 @@ main() {
     build_unsigned_dmg "$selected_version"
   else
     build_notarized_dmg "$selected_version"
+    prepare_updater_assets "$selected_version" "$tag" "$(tauri_target_dir)"
   fi
   artifact="$RELEASE_ARTIFACT"
 

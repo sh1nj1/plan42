@@ -1,3 +1,4 @@
+import { handleCreativeChatClick } from './creative_chat_navigation'
 import { setCreativeTitle } from "collavre/lib/creative_title"
 import { Controller } from '@hotwired/stimulus'
 import { clearChatActiveRow, disconnectCreativeProgress, markChatActiveRow, observeCreativeProgress } from './popup_creative_progress'
@@ -6,6 +7,7 @@ import chatDrafts from '../../lib/chat_drafts'
 import PopupFullscreen from './popup_fullscreen'
 import { openingFocusOptions } from './popup_focus'
 import { scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
+import { resumeResync } from './popup_resume_resync'
 
 const SIZE_STORAGE_KEY = 'commentsPopupSize'
 const CREATIVE_CLICK_EVENT = 'creative-comments-click'
@@ -223,55 +225,12 @@ export default class extends Controller {
     return this.application.getControllerForElementAndIdentifier(this.element, 'comments--contexts')
   }
 
-  get dropTriggerController() {
-    return this.application.getControllerForElementAndIdentifier(this.element, 'comments--drop-trigger')
+  get loopStatusController() {
+    return this.application.getControllerForElementAndIdentifier(this.element, 'comments--loop-status')
   }
 
   handleCreativeClick(event) {
-    const button = event.detail?.button
-    const creativeId = event.detail?.creativeId
-    const highlightId = event.detail?.highlightId
-    if (!button) return
-    if (event.detail?.workspaceSync && !this.isDocked()) {
-      const nextCreativeId = creativeId || button.dataset.creativeId || ''
-      if (
-        this.element.style.display === 'flex' &&
-        this.element.dataset.creativeId !== String(nextCreativeId)
-      ) {
-        this.close()
-      }
-      return
-    }
-    if (!creativeId && button.dataset.workspaceNavigationState === 'true' && this.isDocked()) {
-      this.resetDockedToEmpty()
-      return
-    }
-    // A collapsed docked chat is a 3rem rail, so an explicit chat-icon click has
-    // to expand it. Workspace tree navigation must not: the user collapsed the
-    // chat on purpose and moving around the tree should leave it that way.
-    const userRequestedOpen = !event.detail?.workspaceSync
-    if (
-      this.element.style.display === 'flex' &&
-      this.element.dataset.creativeId === (creativeId || button.dataset.creativeId)
-    ) {
-      if (this.isDocked()) {
-        if (userRequestedOpen) {
-          // Already loaded for this creative — expand only, so the draft and
-          // subscriptions survive.
-          this.expandDocked()
-        } else if (highlightId) {
-          this.reloadDockedHighlight(creativeId, highlightId)
-        }
-        // Workspace navigation replaces the title after chat has already opened.
-        return markChatActiveRow(this, this.element.dataset.creativeId)
-      }
-      this.close()
-      return
-    }
-    if (userRequestedOpen) this.expandDocked()
-    const openOptions = { creativeId }
-    if (highlightId) openOptions.highlightId = highlightId
-    this.open(button, openOptions)
+    handleCreativeChatClick(this, event.detail || {})
   }
 
   reloadDockedHighlight(creativeId, highlightId) {
@@ -499,9 +458,7 @@ export default class extends Controller {
     if (this.contextsController) {
       this.contextsController.onPopupOpened({ creativeId })
     }
-    if (this.dropTriggerController) {
-      this.dropTriggerController.onPopupOpened({ creativeId })
-    }
+    this.loopStatusController?.onPopupOpened({ creativeId })
     return true
   }
 
@@ -544,7 +501,7 @@ export default class extends Controller {
     this.listController?.onPopupClosed()
     this.topicsController?.onPopupClosed()
     this.contextsController?.onPopupClosed()
-    this.dropTriggerController?.onPopupClosed()
+    this.loopStatusController?.onPopupClosed()
   }
 
   dispatchPopupClosed() {
@@ -666,14 +623,14 @@ export default class extends Controller {
     this._syncWakeLock()
   }
 
-  expandDocked() {
+  expandDocked({ scrollToBottom = true } = {}) {
     if (!this.isDocked()) return
     if (!this.element.classList.contains('docked-collapsed')) return
 
     this.element.classList.remove('docked-collapsed')
     this.syncDockedUI()
     this._syncWakeLock()
-    requestAnimationFrame(() => this.listController?.scrollToBottom())
+    if (scrollToBottom) requestAnimationFrame(() => this.listController?.scrollToBottom())
   }
 
   syncDockedUI() {
@@ -822,20 +779,19 @@ export default class extends Controller {
   }
 
   handleOnline() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    // Coming back online is a real state change: always refetch, even if a
+    // focus/visibility resync just ran (that one probably failed offline).
+    resumeResync(this, { force: true })
   }
 
   handleWindowFocus() {
-    if (this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
-    }
+    resumeResync(this)
   }
 
   handleVisibilityChange() {
-    if (!document.hidden && this.element.style.display === 'flex') {
-      this.listController?.loadInitialComments()
+    if (document.hidden) return
+    resumeResync(this)
+    if (this.element.style.display === 'flex') {
       // Re-acquire wake lock — released automatically when tab loses visibility
       this._syncWakeLock()
     }

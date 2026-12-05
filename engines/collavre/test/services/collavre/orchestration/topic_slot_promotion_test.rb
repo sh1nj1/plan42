@@ -14,6 +14,7 @@ module Collavre
         @user = users(:one)
         @creative = creatives(:tshirt)
         @agent = users(:ai_bot)
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @topic = Topic.create!(name: "Promotion topic", creative: @creative, user: @user)
       end
 
@@ -23,6 +24,7 @@ module Collavre
           email: "promo-#{tag}-#{SecureRandom.hex(4)}@agent.test",
           password: "password123",
           llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           llm_model: "gpt-4",
           system_prompt: "You are agent #{tag}."
         )

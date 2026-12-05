@@ -13,6 +13,7 @@ module Collavre
       setup do
         @user = users(:one)
         @low_id_agent = users(:ai_bot)
+        @low_id_agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
         @creative = creatives(:tshirt)
 
         @low_id_agent.update!(searchable: true, routing_expression: nil)
@@ -74,6 +75,7 @@ module Collavre
           email: "agent_#{SecureRandom.hex(4)}@example.com",
           password: "password",
           llm_vendor: "openai",
+          endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
           searchable: true,
           routing_expression: nil
         )

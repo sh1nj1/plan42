@@ -7,7 +7,7 @@ module Collavre
     included do
       before_action :validate_type_input, only: %i[create update]
       around_action :lock_creative_content, only: %i[update update_metadata update_contexts]
-      around_action :lock_rule_authoring, only: %i[create_workflow_rule update_workflow_rule]
+      around_action :lock_rule_authoring, only: :update_workflow_rule
     end
 
     private
@@ -27,7 +27,8 @@ module Collavre
         id: base.id, creative_type: base.creative_type,
         progress: base.progress, progress_html: view_context.render_creative_progress(base),
         has_children: base.children.exists?, content_type: base.data&.dig("content_type"),
-        markdown_editor: base.data&.dig("editor")
+        markdown_editor: base.data&.dig("editor"),
+        **CreativeTypes.tree_icon_payload(base.creative_type)
       }
       # A read-only link recipient can move the placement without editing its origin.
       if @creative.has_permission?(Current.user, :write)
@@ -48,17 +49,13 @@ module Collavre
       render json: { errors: [ t("collavre.creatives.types.errors.invalid") ] }, status: :unprocessable_entity
     end
 
+    # Locks the parent, then the rule, so a save sees a stable placement while
+    # the parent admin check runs.
     def lock_rule_authoring
-      workflow = action_name == "create_workflow_rule" ? @creative.effective_origin(Set.new) : @creative.parent
-      return yield unless workflow
+      parent = @creative.parent
+      return yield unless parent
 
-      workflow.with_lock do
-        if action_name == "update_workflow_rule"
-          @creative.with_lock { yield }
-        else
-          yield
-        end
-      end
+      parent.with_lock { @creative.with_lock { yield } }
     end
 
     def lock_creative_content
@@ -68,9 +65,6 @@ module Collavre
         yield
         raise ActiveRecord::Rollback if response.status >= 400
       end
-      # Comment insertion takes a topic FK lock; release the creative first to
-      # avoid reversing the topic -> creative order used by trigger/topic jobs.
-      notify_drop_trigger_missing_agent!(@newly_enabled_drop_trigger) if @newly_enabled_drop_trigger
     end
   end
 end

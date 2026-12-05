@@ -288,19 +288,30 @@ class CreativeDocumentViewTest < ApplicationSystemTestCase
     field.click
     assert_selector "#{tree_selector(@first)} > #inline-edit-form", visible: true
 
-    # Below the last row there is no creative, only the page.
+    # Bring the blank space below the last row into the scrollable document pane.
+    find("main").scroll_to(:bottom)
     x, y = page.evaluate_script(<<~JS)
       (() => {
         const rect = document.getElementById('creatives').getBoundingClientRect();
         return [Math.round(rect.left + rect.width / 2), Math.round(rect.bottom + 12)];
       })()
     JS
-    assert_equal true, page.evaluate_script("document.elementFromPoint(#{x}, #{y}).closest('creative-tree-row') === null")
+    assert_equal true, page.evaluate_script(<<~JS, x, y)
+      (() => {
+        const target = document.elementFromPoint(arguments[0], arguments[1]);
+        const documentView = document.querySelector('.creative-document-view');
+        return Boolean(target?.closest('main')) &&
+          (documentView.contains(target) || target.contains(documentView)) &&
+          !target.closest('creative-tree-row');
+      })()
+    JS
     page.driver.browser.action.move_to_location(x, y).click.perform
 
     assert_no_selector ".lexical-content-editable", visible: true, wait: 10
     assert_selector content_selector(@first), text: "First paragraph edited"
-    assert_equal "First paragraph edited", ActionController::Base.helpers.strip_tags(@first.reload.description).strip
+    page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
+      assert_equal "First paragraph edited", ActionController::Base.helpers.strip_tags(@first.reload.description).strip
+    end
   end
 
   test "a link that leaves the page saves the open editor's draft first" do
@@ -615,6 +626,49 @@ class CreativeDocumentViewTest < ApplicationSystemTestCase
       assert_selector selector, style: { opacity: "1" }
       page.driver.browser.action.send_keys(:enter).perform
       assert_selector "creative-tree-row[creative-id='#{@first.id}'] .creative-tree-title"
+    end
+  end
+
+  # Chrome's Back skips a history entry the page pushed without a user
+  # activation. A swipe the browser takes over as a pan ends in pointercancel
+  # and activates nothing; one the page keeps ends in pointerup, which does.
+  test "a left swipe that opens a row ends in a pointerup, so Back returns to the list" do
+    using_session(:touch_swipe) do
+      browser = page.driver.browser
+      browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 420, height: 800, deviceScaleFactor: 1, mobile: true)
+      browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: true)
+      sign_in_via_ui(@user)
+      visit collavre.creative_path(@root, view: "document")
+      assert_selector content_selector(@first)
+      assert_selector "html.creative-alignment-ready"
+
+      row_container = "creative-tree-row[creative-id='#{@first.id}'] > .creative-tree"
+      assert_equal "pan-y pinch-zoom", find(row_container).style("touch-action").fetch("touch-action")
+      assert_equal "auto", find(".creative-tree-title").style("touch-action").fetch("touch-action")
+
+      point = page.evaluate_script(<<~JS, content_selector(@first))
+        (() => {
+          window.swipeEnds = [];
+          for (const type of ['pointerup', 'pointercancel']) {
+            addEventListener(type, () => window.swipeEnds.push(type), true);
+          }
+          const rect = document.querySelector(arguments[0]).getBoundingClientRect();
+          return { x: 320, y: rect.y + rect.height / 2 };
+        })()
+      JS
+      browser.execute_cdp("Input.dispatchTouchEvent", type: "touchStart", touchPoints: [ point ])
+      8.times do
+        point["x"] -= 20
+        browser.execute_cdp("Input.dispatchTouchEvent", type: "touchMove", touchPoints: [ point ])
+      end
+      browser.execute_cdp("Input.dispatchTouchEvent", type: "touchEnd", touchPoints: [])
+
+      assert_selector "creative-tree-row[creative-id='#{@first.id}'] .creative-tree-title"
+      assert_equal [ "pointerup" ], page.evaluate_script("window.swipeEnds")
+
+      page.go_back
+      assert_selector content_selector(@first)
+      assert_selector "creative-tree-row[creative-id='#{@root.id}'] .creative-tree-title"
     end
   end
 

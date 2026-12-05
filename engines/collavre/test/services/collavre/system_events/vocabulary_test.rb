@@ -13,6 +13,43 @@ module Collavre
         assert_includes definition.sources, "a2a"
       end
 
+      test "child_added is a rule-only event about a new child and its parent" do
+        definition = Vocabulary.fetch(:child_added)
+
+        assert_equal %w[creative parent], definition.required_keys
+        assert_equal %w[child_added], definition.sources
+        assert Vocabulary.rule_only?("child_added")
+        assert_not Vocabulary.rule_only?("comment_created")
+        assert_not Vocabulary.rule_only?("deploy_requested")
+      end
+
+      test "post_response is a hook event about an agent reply" do
+        definition = Vocabulary.fetch(:post_response)
+
+        assert_equal %w[comment creative], definition.required_keys
+        assert_equal %w[agent_reply], definition.sources
+        assert Vocabulary.hook?("post_response")
+        assert Vocabulary.rule_only?("post_response")
+        assert_not Vocabulary.hook?("comment_created")
+        assert_not Vocabulary.hook?("deploy_requested")
+      end
+
+      test "pre_dispatch is a hook event about an agent turn" do
+        definition = Vocabulary.fetch(:pre_dispatch)
+
+        assert_equal %w[comment creative], definition.required_keys
+        assert_equal %w[agent_turn], definition.sources
+        assert Vocabulary.hook?("pre_dispatch")
+        assert Vocabulary.rule_only?("pre_dispatch")
+        assert_raises(ArgumentError) { Dispatcher.dispatch("pre_dispatch", {}) }
+      end
+
+      test "the dispatcher refuses a hook event" do
+        error = assert_raises(ArgumentError) { Dispatcher.dispatch("post_response", {}) }
+
+        assert_match(/hook event/, error.message)
+      end
+
       test "an unregistered event raises and is not known" do
         error = assert_raises(Vocabulary::UnknownEvent) { Vocabulary.fetch("deploy_requested") }
 

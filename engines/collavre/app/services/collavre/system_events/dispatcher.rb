@@ -19,6 +19,7 @@ module Collavre
 
       def dispatch_with_outcome(event_name, context, source: nil, parent: nil, invocation: nil, **options)
         definition = Vocabulary.fetch(event_name)
+        raise ArgumentError, "#{definition.name} is a hook event and cannot be dispatched" if definition.hook
         identity = Workflow::Receipt.identity(invocation, definition.name, source)
         recovered = Workflow::Receipt.recover(identity)
         return recovered if recovered

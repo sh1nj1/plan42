@@ -113,8 +113,10 @@ describe('comment pagination after returning to the app', () => {
     const first = deferred()
     const second = deferred()
     global.fetch = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    // focus + visibilitychange now coalesce into one reload; `online` still
+    // forces a second one, which supersedes the first.
     popup.handleWindowFocus()
-    popup.handleVisibilityChange()
+    popup.handleOnline()
 
     list.dispatchEvent(new Event('scroll'))
     controller.loadOlderComments()
@@ -132,6 +134,33 @@ describe('comment pagination after returning to the app', () => {
     expect(controller.loadingOlder).toBe(false)
     expect(controller.loadingNewer).toBe(false)
     expect(controller.initialLoadComplete).toBe(true)
+    expect(list.innerHTML).toBe(comment(30))
+  })
+
+  test('refresh cancels queued previous-message steps and discards their late page', async () => {
+    const oldPage = deferred()
+    global.fetch = jest.fn().mockReturnValueOnce(oldPage.promise)
+    controller.prevMsgNavigator.commit('20', 0)
+    const navigation = controller.loadAndNavigateToPreviousMessage('20')
+    controller.loadAndNavigateToPreviousMessage('20')
+    expect(controller.pendingPreviousMessageNavigation.steps).toBe(2)
+
+    const refresh = deferred()
+    global.fetch.mockReturnValueOnce(refresh.promise)
+    popup.handleWindowFocus()
+    expect(controller.pendingPreviousMessageNavigation).toBeNull()
+    expect(controller.loadingOlderPromise).toBeNull()
+    expect(await controller.loadOlderComments()).toBe(false)
+
+    oldPage.resolve(response(comment(10)))
+    expect(await navigation).toBe(false)
+    expect(controller.loadingOlder).toBe(true)
+    expect(list.innerHTML).toBe(comment(20))
+
+    refresh.resolve(response(comment(30)))
+    await settle()
+    expect(controller.loadingOlder).toBe(false)
+    expect(list.querySelector('[data-highlighted="true"]')).toBeNull()
     expect(list.innerHTML).toBe(comment(30))
   })
 

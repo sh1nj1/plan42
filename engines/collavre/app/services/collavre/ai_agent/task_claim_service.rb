@@ -136,7 +136,7 @@ module Collavre
         # Replay the after_update_commit callbacks that were bypassed by
         # update_all in #claim — now that the reply comment is linked,
         # TriggerLoopCheckJob can read it and decide whether to advance/await/
-        # complete the drop-trigger loop, and the stop-button broadcast has a
+        # complete the trigger loop, and the stop-button broadcast has a
         # comment to render.
         task.fire_completion_callbacks_after_external_claim
 

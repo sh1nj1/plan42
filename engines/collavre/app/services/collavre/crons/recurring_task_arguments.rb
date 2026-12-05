@@ -31,6 +31,10 @@ module Collavre
       def recurring_task_creative(task, args = parse_arguments(task))
         Creative.find_by(id: recurring_task_creative_id(task, args))
       end
+
+      def recurring_task_paused?(task, args = parse_arguments(task))
+        args["paused"] == true
+      end
     end
   end
 end

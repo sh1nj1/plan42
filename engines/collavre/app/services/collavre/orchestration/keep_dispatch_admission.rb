@@ -12,13 +12,14 @@ module Collavre
         dispatch = comment.dispatch_payload.slice(:comment).deep_stringify_keys
         return dispatch unless payload.dig("comment", "id").to_i == comment.id
 
-        identity = payload.fetch("comment", {}).slice("keep_loop_generation", "keep_restore_task_id")
+        identity = payload.fetch("comment", {}).slice("keep_loop_generation", "keep_restore_task_id", RuleTurnAdmission::KEY)
         dispatch["comment"].merge!(identity)
         dispatch
       end
 
       def call(context, agent)
         generation = context&.dig("comment", "keep_loop_generation")
+        return RuleTurnAdmission.call(context) { yield } if RuleTurnAdmission.turn?(context)
         return yield unless KeepLoop.dispatch?(context)
 
         result = :rejected
@@ -26,11 +27,11 @@ module Collavre
           creative = Creative.find_by(id: context.dig("creative", "id"))
           next unless creative
 
-          creative.with_lock do
+          LoopState.with_lock(creative, topic: context.dig("topic", "id")) do
             # This job no longer needs its queued reservation to hold the turn.
             KeepQueuedDispatches.release!(context, agent)
             creative.reload
-            next unless current?(creative, generation, context.dig("comment", "id"))
+            next unless current?(creative, context, generation)
 
             result = Creatives::PermissionChecker.current_allowed?(creative.id, agent, :feedback) ? yield : :rejected
             release_rejected(creative, context) if result == :rejected || !result
@@ -39,9 +40,10 @@ module Collavre
         result
       end
 
-      def current?(creative, generation, comment_id)
-        creative.data&.dig("trigger", "loop", "state") == "running" &&
-          KeepLoop.admit!(creative, generation: generation, comment_id: comment_id)
+      def current?(creative, context, generation)
+        topic_id = context.dig("topic", "id")
+        LoopState.running?(creative, topic: topic_id) &&
+          KeepLoop.admit!(creative, topic: topic_id, generation: generation, comment_id: context.dig("comment", "id"))
       end
 
       def release_rejected(creative, context)
@@ -52,24 +54,20 @@ module Collavre
           DeliveryRecord.reject_restore!(covering, comment_id)
           creative.reload
         end
-        return unless current?(creative, context.dig("comment", "keep_loop_generation"), comment_id)
-        return if owned?(creative, comment_id)
+        return unless current?(creative, context, context.dig("comment", "keep_loop_generation"))
+        return if owned?(creative, context.dig("topic", "id"), comment_id)
 
-        config = creative.data.dig("trigger", "loop")
-        config["state"] = "awaiting_user"
-        config["control_version"] = config.fetch("control_version", 0) + 1
-        creative.update!(data: creative.data)
+        LoopState.await_user!(creative, topic: context.dig("topic", "id"))
       end
 
-      def owned?(creative, comment_id)
-        config = creative.data.dig("trigger", "loop")
-        Task.where(creative_id: creative.id, topic_id: config["trigger_topic_id"], trigger_event_name: KeepLoop::TURN_EVENTS).any? do |task|
+      def owned?(creative, topic_id, comment_id)
+        Task.where(creative_id: creative.id, topic_id: topic_id, trigger_event_name: KeepLoop::TURN_EVENTS).any? do |task|
           task.creative = creative
           next false unless KeepLoop.turn?(task)
 
           (creative.trigger_loop_task?(task) && (task.active? || task.send(:owned_loop_check?))) ||
             DeliveryRecord.pending_restoration?(task, comment_id: comment_id)
-        end || KeepQueuedDispatches.pending?(creative, comment_id)
+        end || KeepQueuedDispatches.pending?(creative, comment_id, topic: topic_id)
       end
     end
   end

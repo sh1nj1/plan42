@@ -456,9 +456,9 @@ module Collavre
         turn = task_for(anchor)
         DeliveryRecord.claim_drop!(turn, late.id)
         Task.where(id: turn.id).update_all(status: "failed")
-        [ {}, { "source" => "drop", "current_comment_id" => late.id },
+        [ {}, { "source" => "drop_trigger", "current_comment_id" => late.id },
           { "source" => "keep", "current_comment_id" => anchor.id } ].each do |config|
-          @creative.update!(data: { "trigger" => { "loop" => config } })
+          seed_loop!(@creative, config, topic: @topic)
           DeliveryRecord.reject_restore!(turn, late.id)
           assert_empty DeliveryRecord.rejected_restore_ids_in(turn.reload.trigger_event_payload)
           assert DeliveryRecord.pending_restoration?(turn, comment_id: late.id)
@@ -478,12 +478,12 @@ module Collavre
         dispatched = turn.trigger_event_payload.keys
 
         DeliveryRecord.record!(turn, resolved_for(turn, @agent))
-        @creative.update!(data: { "trigger" => { "loop" => { "source" => "keep", "current_comment_id" => late.id } } })
+        seed_loop!(@creative, { "source" => "keep", "current_comment_id" => late.id }, topic: @topic)
         DeliveryRecord.claim_drop!(turn.reload, late.id)
         DeliveryRecord.mark_handoff_failed!(turn.reload)
         DeliveryRecord.mark_handed_off!(turn.reload)
         DeliveryRecord.claim_restore!(turn.reload, late.id)
-        @creative.update!(data: { "trigger" => { "loop" => { "source" => "keep", "current_comment_id" => folded.id } } })
+        seed_loop!(@creative, { "source" => "keep", "current_comment_id" => folded.id }, topic: @topic)
         DeliveryRecord.reject_restore!(turn.reload, folded.id)
         refute DeliveryRecord.claim_restore!(turn.reload, folded.id)
         DeliveryRecord.reject_restore!(turn.reload, late.id)

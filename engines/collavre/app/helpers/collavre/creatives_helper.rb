@@ -7,6 +7,12 @@ module Collavre
     # module: render_creative_progress is the only caller either way.
     include CreativeMoveHelper
 
+    # Defined here rather than as a CreativesController helper_method because
+    # CommentsController#fullscreen also renders creatives/index.
+    def any_filter_active?
+      Creatives::FilterState.new(params, include_archived: true).active?
+    end
+
     def render_tags(labels, class_name = nil, name_only = false)
       return "" if labels&.empty? or labels.nil?
 
@@ -269,6 +275,24 @@ module Collavre
     # These methods are used in views and by MarkdownImporter via ApplicationController.helpers.
     def markdown_links_to_html(text, image_refs = {})
       MarkdownConverter.markdown_to_html(text, image_refs)
+    end
+
+    # Rendered into the workspace frame after a confirmed delete; see workspace_tree_removal.js.
+    def destroyed_creatives_marker
+      ids = flash[:destroyed_creative_ids]
+      tag.template(data: { destroyed_creative_ids: ids }) if ids.present?
+    end
+
+    # Form data for the overflow menu's "delete this creative" button. In the
+    # workspace the redirect to the parent renders into the center frame, so the
+    # sidebar tree is not reloaded and keeps its scroll position; the sidebar
+    # drops the nodes the server reports as removed (#destroyed_creatives_marker).
+    def delete_current_creative_form_data(creative)
+      confirm_key = creative.origin_id.present? ? "are_you_sure_remove_link" : "are_you_sure_delete_with_children"
+      data = { turbo_confirm: t("collavre.creatives.index.#{confirm_key}") }
+      return data.merge(turbo_frame: "_top") unless creative_workspace?
+
+      data.merge(turbo_frame: "creative-workspace-content", turbo_action: "advance")
     end
   end
 end

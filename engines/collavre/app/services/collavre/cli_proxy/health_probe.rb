@@ -35,6 +35,9 @@ module Collavre
       end
 
       def call
+        unreachable = Transport.for(@gateway).unreachable_reason
+        return record(:unreachable, engines: {}, error: unreachable) if unreachable
+
         body = @client.health_ready
         raise Client::Error, "Invalid readiness response from CLI proxy" unless valid_readiness?(body)
 
@@ -45,6 +48,10 @@ module Collavre
         # healthy older gateway as offline, so ask the liveness endpoint that
         # has always existed and record what it can actually prove.
         return record_liveness_only if e.status == 404
+
+        # A connected tunnel is itself proof of life (its polls are the
+        # heartbeat); only the relayed readiness detail is missing.
+        return record(:degraded, engines: {}, error: e.message) if @gateway.reverse?
 
         # Otherwise no verdict was obtained, whatever the cause — DNS, a refused
         # connection, a reverse proxy's error page, a body that is not JSON.

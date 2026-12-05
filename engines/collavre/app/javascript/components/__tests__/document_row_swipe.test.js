@@ -28,6 +28,64 @@ beforeEach(() => {
   detach = attachDocumentRowSwipe(root)
 })
 afterEach(() => { detach(); jest.restoreAllMocks(); delete window.Turbo })
+const indicator = () => document.querySelector('.document-swipe-indicator')
+const progress = () => indicator().style.getPropertyValue('--swipe-progress')
+
+test('indicator follows the swipe, arms at the release distance and opens a slow swipe', () => {
+  jest.spyOn(row, 'getBoundingClientRect').mockReturnValue({ right: window.innerWidth - 16 })
+  send('touchstart', [touch(250, 100)])
+  send('touchmove', [touch(245, 100)])
+  expect(indicator()).toBeNull()
+  send('touchmove', [touch(210, 102)])
+  expect(indicator().getAttribute('aria-hidden')).toBe('true')
+  expect(indicator().style.top).toBe('100px')
+  expect(indicator().style.right).toBe('16px')
+  expect(progress()).toBe('0.50')
+  expect(indicator().classList.contains('is-armed')).toBe(false)
+  send('touchmove', [touch(170, 102)])
+  expect(progress()).toBe('1.00')
+  expect(indicator().classList.contains('is-armed')).toBe(true)
+  expect(document.querySelectorAll('.document-swipe-indicator')).toHaveLength(1)
+  send('touchend', [], 5000, body, [touch(170, 102)])
+  expect(window.Turbo.visit).toHaveBeenCalledTimes(1)
+  expect(indicator()).toBeNull()
+})
+
+test('pulling back disarms the indicator and releasing there opens nothing', () => {
+  send('touchstart', [touch(250, 100)])
+  send('touchmove', [touch(150, 100)])
+  expect(indicator().classList.contains('is-armed')).toBe(true)
+  send('touchmove', [touch(190, 100)])
+  expect(indicator().classList.contains('is-armed')).toBe(false)
+  send('touchmove', [touch(255, 100)])
+  expect(progress()).toBe('0.00')
+  send('touchmove', [touch(190, 100)])
+  send('touchend', [], 300, body, [touch(190, 100)])
+  expect(window.Turbo.visit).not.toHaveBeenCalled()
+  expect(indicator()).toBeNull()
+})
+
+test.each(['vertical', 'diagonal', 'rightward', 'touchcancel', 'second-finger', 'new-touch', 'detach'])('indicator clears when the gesture ends by %s', state => {
+  send('touchstart', [touch(250, 100)])
+  send('touchmove', [touch(200, 100)])
+  expect(indicator()).not.toBeNull()
+  if (state === 'vertical') send('touchmove', [touch(200, 130)])
+  if (state === 'diagonal') send('touchmove', [touch(200, 120)])
+  if (state === 'rightward') send('touchmove', [touch(270, 100)])
+  if (state === 'touchcancel') send('touchcancel', [])
+  if (state === 'second-finger') send('touchmove', [touch(190, 100), touch(100, 100, 2)])
+  if (state === 'new-touch') send('touchstart', [touch(250, 100), touch(260, 100, 2)])
+  if (state === 'detach') detach()
+  expect(indicator()).toBeNull()
+})
+
+test.each(['scroll', 'excluded', 'edge'])('indicator never appears for %s', state => {
+  if (state === 'scroll') swipe({ move: [240, 150], end: [100, 150] })
+  if (state === 'excluded') swipe({ target: body.appendChild(document.createElement('pre')), end: [150, 102] })
+  if (state === 'edge') send('touchstart', [touch(window.innerWidth - 10, 100)])
+  if (state === 'edge') send('touchmove', [touch(window.innerWidth - 110, 100)])
+  expect(indicator()).toBeNull()
+})
 
 test('left swipe navigates on release and preserves subsequent clicks', () => {
   send('touchstart', [touch(250, 100)])
@@ -48,9 +106,8 @@ test.each([
   { move: [245, 102], end: [240, 102] },
   { move: [190, 101], end: [180, 101] },
   { end: [100, 130] },
-  { end: [170, 125] },
-  { duration: 800 }
-])('rejects scrolling, diagonal, rightward, short and slow gestures: %j', options => {
+  { end: [170, 125] }
+])('rejects scrolling, diagonal, rightward and short gestures: %j', options => {
   swipe(options)
   expect(window.Turbo.visit).not.toHaveBeenCalled()
 })

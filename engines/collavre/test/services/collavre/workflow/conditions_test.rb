@@ -12,6 +12,18 @@ module Collavre
         assert Conditions.match?({ "future_predicate" => false }, {})
       end
 
+      test "scope subtree always matches and direct needs the anchor to be the parent or the creative" do
+        child_added = { "creative" => { "id" => 3 }, "parent" => { "id" => 2 } }
+        comment = { "creative" => { "id" => 3 } }
+
+        assert Conditions.new({}, child_added).match?({ "scope" => "subtree" }, anchor_id: nil)
+        assert Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: 2)
+        refute Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: 1)
+        refute Conditions.new({}, child_added).match?({ "scope" => "direct" }, anchor_id: nil)
+        assert Conditions.new({}, comment).match?({ "scope" => "direct" }, anchor_id: 3)
+        refute Conditions.new({}, comment).match?({ "scope" => "direct" }, anchor_id: 2)
+      end
+
       test "matches an envelope source from the allowed list" do
         context = { Envelope::KEY => Envelope.root("comment_created", source: "comment_callback").to_h }
 
@@ -142,6 +154,46 @@ module Collavre
             { "source" => [ "cron" ], "liquid" => "true" },
             {}
           )
+        end
+      end
+
+      test "body_pattern matches the comment case-insensitively and lists distinct matches" do
+        context = { "comment" => { "content" => "See HTTPS://github.com/a/b/pull/1, https://github.com/a/b/pull/2 and https://github.com/a/b/pull/1" } }
+        pattern = 'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+'
+
+        assert Conditions.match?({ "body_pattern" => pattern }, context)
+        refute Conditions.match?({ "body_pattern" => "gitlab" }, context)
+        refute Conditions.match?({ "body_pattern" => pattern }, { "comment" => {} })
+        assert_equal %w[HTTPS://github.com/a/b/pull/1 https://github.com/a/b/pull/2 https://github.com/a/b/pull/1].uniq,
+                     Conditions.pattern_matches(pattern, context)
+        many = { "comment" => { "content" => (1..9).map { |n| "https://github.com/a/b/pull/#{n}" }.join(" ") } }
+        assert_equal Conditions::MAX_MATCHES, Conditions.pattern_matches(pattern, many).size
+      end
+
+      test "a pattern that times out matches nothing" do
+        Regexp.stub(:new, ->(*, **) { raise Regexp::TimeoutError, "slow" }) do
+          assert_empty Conditions.pattern_matches("a", { "comment" => { "content" => "a" } })
+        end
+      end
+
+      test "validates patterns and tool argument templates" do
+        assert Conditions.valid_pattern?("pull/\\d+")
+        refute Conditions.valid_pattern?("(")
+        refute Conditions.valid_pattern?("")
+        refute Conditions.valid_pattern?(nil)
+        assert Conditions.valid_liquid_template?("{{ match }}")
+        refute Conditions.valid_liquid_template?("{{ match")
+      end
+
+      test "asks the judge last, only after every cheaper condition passed" do
+        judge = Struct.new(:calls) { def pass? = (self.calls += 1).positive? }.new(0)
+        context = { "comment" => { "content" => "Deploy now" } }
+
+        Judge.stub(:new, judge) do
+          refute Conditions.match?({ "body_contains" => [ "rollback" ], "judge" => {} }, context)
+          assert_equal 0, judge.calls
+          assert Conditions.match?({ "body_contains" => [ "deploy" ], "judge" => {} }, context)
+          assert_equal 1, judge.calls
         end
       end
 

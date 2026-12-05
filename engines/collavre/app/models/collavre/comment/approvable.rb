@@ -60,7 +60,7 @@ module Collavre
           action_type == "approve_tool"
         end
 
-        if requires_admin && SystemSetting.mcp_tool_approval_required?
+        if requires_admin
           return user.system_admin? ? :ok : :admin_required
         end
 

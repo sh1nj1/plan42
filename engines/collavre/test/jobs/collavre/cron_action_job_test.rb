@@ -237,5 +237,54 @@ module Collavre
       assert_equal @topic.id, payload.dig(:topic, :id)
       assert_equal "cron", @dispatch_options[:source]
     end
+
+    test "skips an occurrence whose recurring task was paused after enqueue" do
+      task = create_recurring_task(paused: true)
+
+      assert_no_difference -> { Collavre::Comment.count } do
+        perform_occurrence(task.id)
+      end
+    ensure
+      task&.destroy
+    end
+
+    test "skips an occurrence whose recurring task was deleted after enqueue" do
+      task = create_recurring_task
+      task.destroy!
+
+      assert_no_difference -> { Collavre::Comment.count } do
+        perform_occurrence(task.id)
+      end
+    end
+
+    test "posts an occurrence whose recurring task is active" do
+      task = create_recurring_task
+
+      SystemEvents::Dispatcher.stub(:dispatch, ->(*, **) { [] }) do
+        assert_difference -> { @creative.comments.where(topic: @topic).count }, 1 do
+          perform_occurrence(task.id)
+        end
+      end
+    ensure
+      task&.destroy
+    end
+
+    private
+
+    def create_recurring_task(paused: false)
+      arguments = { creative_id: @creative.id, topic_id: @topic.id, agent_id: @agent.id, message: "Paused check" }
+      arguments[:paused] = true if paused
+      SolidQueue::RecurringTask.create!(
+        key: "cron_#{@creative.id}_#{SecureRandom.hex(4)}", class_name: "Collavre::CronActionJob",
+        schedule: "0 9 * * *", static: false, arguments: [ arguments ]
+      )
+    end
+
+    def perform_occurrence(recurring_task_id)
+      CronActionJob.perform_now(
+        creative_id: @creative.id, topic_id: @topic.id, agent_id: @agent.id,
+        message: "Paused check", recurring_task_id: recurring_task_id
+      )
+    end
   end
 end

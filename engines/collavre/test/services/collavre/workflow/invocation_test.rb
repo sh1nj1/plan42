@@ -15,7 +15,8 @@ module Collavre
         @adapter = ActiveJob::Base.queue_adapter
         ActiveJob::Base.queue_adapter = :test
         @owner, @agent = users(:one), users(:ai_bot)
-        @workflow = create_workflow
+        @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
+        @workflow = create_rule_container
         @creative = create_workflow_creative(description: "Feed", data: { "context_ids" => [ @workflow.id ] })
         @source_topic = @creative.topics.create!(name: "Feed input", user: @owner)
         CreativeShare.create!(creative: @creative, user: @agent, shared_by: @owner, permission: :feedback)
@@ -23,7 +24,6 @@ module Collavre
         @source = @creative.comments.create!(topic: @source_topic, user: @owner, content: "Article to analyze", skip_dispatch: true)
         @rule = create_workflow_rule(parent: @workflow, description: "Analyze the article and save the result.",
           handler: { "type" => "agent", "agent_ids" => [ @agent.id ] })
-        @policy = OrchestratorPolicy.create!(policy_type: "matching", config: { "workflow_routing" => "on" })
         @context = @source.dispatch_payload.deep_stringify_keys.merge("event_name" => "comment_created",
           "event" => SystemEvents::Envelope.root("comment_created", source: "comment_callback").to_h)
       end
@@ -49,6 +49,23 @@ module Collavre
         assert_equal message.id, task.trigger_event_payload.dig("comment", "id")
         assert_equal execution.id, task.workflow_execution_id
         assert_equal @owner, AiAgent::TaskWorkspaceUser.resolve(task)
+      end
+
+      test "an until_done rule loop saves the human it first ran for and no AI principal" do
+        @rule.update!(data: @rule.data.deep_merge("workflow_rule" => { "run" => { "mode" => "until_done" } }))
+        collaborator, ai_author = users(:two), users(:three)
+        ai_author.update_columns(llm_vendor: "google", llm_model: "gemini-1.5-flash")
+        [ [ collaborator, collaborator.id ], [ ai_author, nil ] ].each do |author, principal|
+          LoopRun.where(creative_id: @creative.id).find_each(&:archive!)
+          @source.update_column(:user_id, author.id)
+          @context = @source.reload.dispatch_payload.deep_stringify_keys.merge("event_name" => "comment_created",
+            "event" => SystemEvents::Envelope.root("comment_created", source: "comment_callback").to_h)
+
+          message = invocation(execute)
+          config = LoopState.read(@creative, topic: message.topic)
+
+          assert_equal [ "rule", true, principal ], [ config["source"], config.key?("workspace_user_id"), config["workspace_user_id"] ]
+        end
       end
 
       test "mentions use admitted identities even with duplicate names and partial rejection" do
@@ -107,14 +124,14 @@ module Collavre
         destination = @creative.topics.find_by!(name: "Main")
         loop_data = { "state" => "awaiting_user", "trigger_topic_id" => destination.id,
                       "current_iteration" => 2, "max_iterations" => 10 }
-        @creative.update!(data: @creative.data.merge("trigger" => { "loop" => loop_data }))
+        seed_loop!(@creative, loop_data)
 
         assert_difference "Comment.count", 1 do
           execution = execute
           assert_equal destination.id, invocation(execution).topic_id
           assert_equal 1, execution.admissions.count
         end
-        assert_equal loop_data, @creative.reload.data.dig("trigger", "loop")
+        assert_equal loop_data, loop_config(@creative, topic: destination)
       end
 
       test "named topic is reused and missing topics are created once" do
@@ -198,15 +215,6 @@ module Collavre
         end
       end
 
-      test "off and shadow create no messages topics or executions" do
-        %w[off shadow].each do |mode|
-          @policy.update!(config: { "workflow_routing" => mode })
-          assert_no_difference [ "Comment.count", "Topic.count", "Execution.count" ] do
-            Orchestration::AgentOrchestrator.prepare_selection("comment_created", @context)
-          end
-        end
-      end
-
       test "archived History session and inbox System destinations cannot run" do
         destination = @creative.topics.create!(name: "Blocked", user: @owner, archived_at: Time.current)
         configure("topic_name" => destination.name)
@@ -281,13 +289,6 @@ module Collavre
         assert_no_difference "Comment.count" do
           assert_equal "scheduler_rejected", execute.reason
         end
-      end
-
-      test "source enabled routing executes in destination with shadow matching policy" do
-        @policy.update!(scope_type: "Topic", scope_id: @source_topic.id)
-        execution = execute
-        assert_nil Safety.new(execution).reason
-        assert_equal "Main", invocation(execution).topic.name
       end
 
       test "rule mentions are content and do not widen designated responders" do

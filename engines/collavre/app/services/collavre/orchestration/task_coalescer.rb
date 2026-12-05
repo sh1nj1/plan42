@@ -256,10 +256,11 @@ module Collavre
         end
       end
 
-      # A keep dispatch owns one generation and comment, so folding or moving
-      # its anchor would remove the evidence admission and completion require.
+      # A keep or rule loop turn owns its comment (and a keep turn its
+      # generation), so folding or moving its anchor would remove the evidence
+      # admission and completion require.
       def independent_trigger?(task)
-        KeepLoop.dispatch?(task.trigger_event_payload) || task.workflow? || task.trigger_event_name.in?(%w[claude_channel_approval async_approval]) || review_trigger?(task)
+        KeepLoop.fenced_turn?(task.trigger_event_payload) || task.workflow? || task.trigger_event_name.in?(%w[claude_channel_approval async_approval]) || review_trigger?(task)
       end
 
       def foldable_survivor?(task)
@@ -316,7 +317,7 @@ module Collavre
       # One query for the whole burst rather than review_trigger? per sibling.
       def reject_independent_triggers(siblings)
         siblings = siblings.reject do |task|
-          KeepLoop.dispatch?(task.trigger_event_payload) || task.trigger_event_name.in?(%w[claude_channel_approval async_approval])
+          KeepLoop.fenced_turn?(task.trigger_event_payload) || task.trigger_event_name.in?(%w[claude_channel_approval async_approval])
         end
         anchors = siblings.filter_map { |t| (t.trigger_event_payload || {}).dig("comment", "id") }
         review_ids = Comment.own_turn_message_ids(anchors).to_set

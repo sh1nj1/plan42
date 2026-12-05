@@ -1,60 +1,188 @@
-# Workflow rule editor
+# Workflow rules
 
-Workflow creatives own ordered routing rules. Their immediate children are rules;
-descendants of a rule are notes. The editor uses the same schema as the routing
-resolver and does not change routing mode when a rule is saved.
+There is no workflow creative type. A workflow is a set of rules
+(`data.kind = workflow_rule`) placed under an ordinary document. Rules are leaves:
+the resolver never descends below a rule, and descendants of a rule are notes.
+Saved rules route immediately; there is no shadow or opt-in mode.
 
-## Open and edit
+## Create and edit
 
-1. Create a creative and set `kind: workflow` in its existing metadata editor.
-2. Open that workflow's tree and follow the workflow editor link.
-3. Add a titled rule, choose an event and handler, and save. Agent handlers can
-   select several responders. Set an optional execution topic name; blank uses Main.
-   Human and none handlers both silence AI routing.
-4. Add optional conditions: source, whether the author is an agent, body phrases,
-   and Liquid under Advanced. All configured conditions must match; source and
+1. Under any ordinary document (not the root, an inbox or another rule), add a
+   childless creative and set its type to "⚡ Workflow rule" in the inline type
+   selector. This needs admin permission on the creative and on its parent. The
+   conversion is one-way: a rule cannot be turned back into another type.
+2. The rule's rich text is its instruction. Below it, the inline editor shows the
+   rule settings panel. A rule without settings first offers starting templates
+   (child item added, matching comment, PR monitor, block messages with secrets,
+   add context to every turn, blank) that fill in and save the panel.
+3. Basic settings are **When** (the event) and **Who**: Auto (empty `agent_ids`,
+   ordinary routing picks the responder) or one or more agents. **Advanced**
+   holds the handler type (agents, a person through the Inbox, or nobody), the
+   scope for `child_added` (directly under the linked item or anywhere in its
+   subtree), conditions (sources, whether the author is an agent, body phrases,
+   Liquid), the execution topic name (blank uses Main) with the option to branch
+   the new topic from Main (`topic_seed`), and run settings: repeat until done
+   with max runs and interval. All configured conditions must match; source and
    body phrase lists each match any item. Liquid has no `agent` binding.
-5. Reload to verify the saved rule. Use the existing tree to rename or reorder
-   rules. The first matching rule wins; a matched silent or ineligible handler
-   never falls through to another rule or the agent defaults.
+4. Each change saves immediately through `PATCH /creatives/:rule_id/workflow_rule`.
+   Parser errors are shown inline and nothing is saved; warnings are shown
+   without blocking. Users without admin on the rule and its document see the
+   settings read-only.
+5. Use the existing tree to rename or reorder rules. The first matching rule wins;
+   a matched silent or ineligible handler never falls through to another rule or
+   the agent defaults.
 
-Reading requires creative access; creating and updating rules require admin
-permission. A collaborator with write permission can inspect the panel but cannot save.
-New rules retain the workflow owner's ownership; creation history records the
-administrator who created them. Each rule's controls reflect its own permissions.
-Creation initializes inherited permissions before returning, so collaborators can
-continue editing while background permission jobs are queued. It then enqueues the
-standard creation broadcast for subscribed creative trees.
-Invalid rules show parser errors and cannot be saved until repaired. The editor
-checks Liquid syntax without rendering it; malformed conditions return 422 and
-leave the stored rule unchanged. Both shorthand conditions and full Liquid
-templates are supported. Advisory
-warnings, including unknown condition keys and unknown `emits`, do not block
-saving. The editor preserves fields outside its controls. Advanced rule data can repair
-malformed values that the structured fields cannot express; changes are applied
-explicitly before saving. Saving or previewing rules never executes them.
+Updating a rule requires admin permission on the rule and on the document that
+holds it: a rule applies wherever that document is connected as context, so admin
+on just the rule (for example a writer who owns a child) cannot repurpose a
+document others rely on. Invalid rules return parser errors and are not saved.
+Liquid syntax is checked without rendering it; malformed conditions return 422 and
+leave the stored rule unchanged. Advisory warnings, including unknown condition
+keys and unknown `emits`, do not block saving. Unrelated metadata is preserved.
+Saving rules never executes them.
 
-## Scope and rollout
+## Scope and order
 
-Pin the workflow as a creative context to apply it in that creative's subtree.
-Own pins precede inherited pins; disabled context pins remove the workflow from
-that scope. Agent permission hints in the editor refer to the workflow creative.
+Rules apply through the chat context bar. Connect a document holding rules (or a
+single rule) as a context of a creative; the connection is inherited by its
+subtree, and disabling an inherited context turns it off for that item.
+
+The resolver takes the context bar entries in display order (inherited entries in
+the ancestors' order, then this creative's own), skipping disabled entries and the
+creative itself, and resolves each to its effective origin. Each entry's subtree is
+walked depth-first in pre-order: a node, then its children by `sequence, id`, fully
+descending before the next sibling. Entries are walked one after another, so
+evaluation order is the top-to-bottom visual order. An entry that is itself a rule
+contributes just that rule. Links inside a subtree are not followed. A rule reached
+from several entries counts once, at its first position. The walk stops after 2,000
+nodes and keeps at most 200 valid rules; both limits log a warning.
+
+Rules and documents holding nothing but rules are configuration: they are never
+put into an AI prompt. A connected document whose active subtree consists only of
+rules is dropped entirely; a document that mixes rules with content keeps its
+content and omits the rules.
+
 Each actual target creative's permissions still decide whether an agent can
-respond; pinning a workflow grants no permissions.
+respond; connecting rules grants no permissions. A workflow miss retains topic
+assignment, then agent defaults. Routing precedence is review author → explicit
+mention → matching rule → topic primary agent → agent defaults. Session topics
+(with `session_id`) retain primary-agent routing before workflows: their immutable
+pin identifies the registered client. They skip workflow evaluation; explicit
+mentions and review routing retain their precedence. Matched human, none, or
+ineligible workflow handlers block ordinary topic assignment too. Durable workflow
+admissions retain this precedence when queued or resumed; current scope and
+permissions still gate execution.
 
-The matching policy defaults to `shadow`, which evaluates rules and logs a
-comparison while topic assignment and existing agent routing expressions determine dispatch. Review
-shadow differences before using the admin orchestration policy editor to enable
-`workflow_routing: "on"` at the intended creative or topic scope. Use quoted mode
-strings in YAML. `"off"` skips workflows; a workflow miss in `"on"` mode retains
-topic assignment, then agent defaults. Routing precedence is review author →
-explicit mention → matching enabled workflow → topic primary agent → agent defaults.
-Session topics (with `session_id`) retain primary-agent routing before workflows:
-their immutable pin identifies the registered client. They skip workflow evaluation
-in every mode; explicit mentions and review routing retain their precedence.
-Matched human, none, or ineligible workflow handlers block ordinary topic assignment too.
-Durable workflow admissions retain this precedence when queued or resumed;
-current scope, routing mode, and permissions still gate execution.
+### Auto responders
+
+An agent handler with empty `agent_ids` (shown as Auto) still owns the event: it
+posts the rule instruction, records the execution and counts toward the chain. The
+responders are chosen by ordinary routing for the triggering event — the topic
+primary agent, otherwise agents whose routing expressions match. This applies to
+`comment_created` and to `workflow_step_completed`, whose routing context is the
+reply that completed the previous step (its topic and creative). When ordinary
+routing finds nobody (for example an event without a topic and no agent with a
+matching routing expression), no instruction is posted and the execution is sealed
+with reason `no_eligible_agent`; the event does not fall through to another rule.
+
+## Hook rules
+
+Hook events act around an agent turn instead of routing it to a responder.
+They allow only their own handler types, and the routing options `emits`,
+`topic_name`, `topic_seed` and `run` are rejected on them (the panel hides
+those fields and the Handled by row):
+
+| Event | Runs | Allowed handlers |
+|---|---|---|
+| `post_response` | after an agent's final reply | `tool` |
+| `pre_dispatch` | before a turn is handed to an agent | `block`, `ask`, `context` |
+| routed events (`comment_created`, `workflow_step_completed`, `child_added`) | — | `agent`, `human`, `none` |
+
+Every matching hook rule runs; the first-match rule above applies to routed
+events only.
+
+### pre_dispatch
+
+A `pre_dispatch` rule decides whether, and with what extra context, a turn
+reaches its agent. Conditions are the usual `source`, `author_agent`,
+`body_contains`, `body_pattern`, `liquid`, `scope` and `judge`.
+`scope: direct` matches only turns on the creative whose context bar links the
+rule (not its children); `subtree` (the default) matches turns anywhere below
+it. The panel labels the scope options accordingly for this event.
+
+```yaml
+kind: workflow_rule
+workflow_rule:
+  on: pre_dispatch
+  when:
+    body_pattern: "(?:sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})"
+  handler:
+    type: block               # block | ask | context
+    reason: "Remove the secret and send again."
+```
+
+| Handler | Effect | Fields |
+|---|---|---|
+| `block` | The turn is not delivered; the sender is notified with the reason. | `reason` optional (Liquid, at most 500 characters) |
+| `ask` | The turn pauses until the agent's owner approves it. | `reason` optional (Liquid, at most 500 characters) |
+| `context` | The rendered content is appended to the agent's turn. | `content` required (Liquid, at most 4,000 characters); `reason` is not used |
+
+`content` is rejected on `block` and `ask`. When several rules match, the
+strictest outcome wins: `block` > `ask` > `context` > allow.
+
+In the panel, choosing **Before an agent receives a message** shows a **Then**
+selector (block, ask, add context) with the reason field or the context text
+area. Switching to this event starts as `context` with empty content, which the
+server rejects until content is written, so picking the event never blocks or
+pauses turns on its own. Server validation errors are shown inline.
+
+Rules run before the system prompt-injection screening stage and can only make
+dispatch stricter: no rule can skip, weaken or replace screening, and context a
+rule appends is screened together with the rest of the turn. Screening itself is
+configured only by admins (see [Prompt-injection screening](prompt_injection_screening.md))
+and is not shown in the rule panel.
+
+## Child-added rules (formerly Drop Trigger)
+
+`child_added` fires when a creative is created under, or moved into, a parent.
+Rules, inboxes and bulk imports never fire it. The rule runs on the new child:
+its instruction is posted in the child's execution topic, followed by a link to
+the added child. Only rules answer this event; without a matching rule nothing
+runs.
+
+- `when.scope: direct` matches only when the new child's parent is the creative
+  whose context bar links the rule (or the document holding it); `subtree`
+  (the default) matches anywhere below it.
+- An Auto handler (empty `agent_ids`) falls back to the parent's writable AI
+  agent when ordinary routing finds nobody.
+- `run: { mode: until_done, max:, cooldown: }` keeps the first responder working
+  through the repeat loop (`[STATUS: DONE/CONTINUE/BLOCKED]`, verification,
+  Pause/Resume/Restart in the chat header) instead of answering once. `max` is
+  1-1000 and `cooldown` 0-3600 seconds, like `/keep`.
+- `topic_seed: branch_main` creates a missing named execution topic as a branch
+  of the child's Main conversation.
+
+Drop Trigger, the former per-container "on child enter" toggle, is now exactly
+such a rule. To make a stage that processes everything dropped into it, add a
+rule under the stage, link it in the stage's context bar, and configure:
+
+```json
+{
+  "on": "child_added",
+  "when": { "scope": "direct" },
+  "handler": { "type": "agent", "agent_ids": [] },
+  "run": { "mode": "until_done", "max": 10, "cooldown": 10 },
+  "topic_name": "Drop Trigger",
+  "topic_seed": "branch_main"
+}
+```
+
+The upgrade converts every enabled Drop Trigger container this way: it adds the
+rule above under the container (owned by the container's owner, with a default
+instruction to process the added creative according to the stage's purpose),
+links it in the container's context bar and removes `data.trigger.on_child_enter`.
+Edit the rule's instruction to describe the stage. Loops that Drop Trigger
+already started keep running and can still be paused, resumed or restarted.
 
 ## Execution and recovery
 
@@ -88,7 +216,7 @@ the selected configuration; current reachability and permissions still gate admi
 The execution retains that instruction snapshot and stores its destination anchor
 in `context.invocation`. Admission, message, and outboxes commit atomically;
 redelivery reuses that message. Source and destination withdrawal stop pending
-work. Matching mode is checked at the source; scheduling uses destination policy.
+work. Scheduling uses destination policy.
 Cross-topic child events retain their persisted parent chain and its cumulative
 limits. Existing admissions without an invocation retain their original anchor.
 
@@ -102,7 +230,7 @@ Example rule data (the instruction itself is the rule creative's content):
 }
 ```
 
-In `on`, set `emits` in Advanced rule data to a registered event, such as
+Set `emits` in Advanced rule data to a registered event, such as
 `workflow_step_completed`. An agent rule publishes one child after every admitted
 responder completes with a usable public reply. The child preserves correlation,
 advances depth, and uses the reply from the lowest admitted agent ID as its anchor.
@@ -118,14 +246,14 @@ login replay or manual retry cannot reopen a sealed workflow; send a new message
 Each scope-local chain allows relative depth 8, absolute depth 64, 16 admitted
 agent tasks and 16 rule executions. A rule can run once per chain. Ordinary
 mentions, topic primary agents and expression fallback retain their existing
-routing and limits. Default `shadow`, `off`, and settings saves produce no workflow
-execution, child event or handoff notice.
+routing and limits. Settings saves produce no workflow execution, child event or
+handoff notice.
 
 Executions freeze their rule and admitted responders. Durable outboxes and a
 recurring workflow sweep recover scheduling/publication gaps with at most three
-attempts. Drop Trigger redelivery preserves its serialized job ID receipt; new
+attempts. `child_added` redelivery preserves its serialized job ID receipt; new
 jobs, cron invocations and deliberate restarts can create separate handoffs.
-Current scope, mode and permissions are rechecked. A topic move can stop pending
+Current scope and permissions are rechecked. A topic move can stop pending
 work without transferring its chain, and access restoration does not reopen it.
 
 Workflow push is best effort. The Inbox entry survives push failure. Only an
@@ -144,13 +272,15 @@ codes without copying message bodies.
 
 ## API
 
-- `GET /creatives/:workflow_id/workflow`: ordered visible active direct rules,
-  parser diagnostics, vocabulary options, agent options, and management state.
-- `POST /creatives/:workflow_id/workflow_rule`: `{ description, workflow_rule }`
-  creates one rule and returns 201.
+- `GET /creatives/:rule_id/workflow_rule`: the rule payload, diagnostics, warnings
+  and `can_manage`, plus `events` (name and sources) and the `agents` the user may
+  select. Needs read permission; a link row returns the rule it points to, whose
+  `id` is where settings are saved.
 - `PATCH /creatives/:rule_id/workflow_rule`: `{ workflow_rule }` replaces the
-  rule payload while retaining its title and unrelated metadata, returning 200.
+  rule payload while retaining its title and unrelated metadata, returning 200
+  with the payload, parser diagnostics, warnings and `can_manage`.
 
-Fatal validation returns 422; insufficient permissions return 403. Workflow
-links resolve to their origin. A direct linked child with its own rule metadata
-is interpreted and updated on that direct row, matching the routing resolver.
+Fatal validation returns 422; insufficient permissions return 403. A rule must be
+active and placed under an active document that is not an inbox or another rule.
+A direct linked child with its own rule metadata is interpreted and updated on that
+direct row, matching the routing resolver.

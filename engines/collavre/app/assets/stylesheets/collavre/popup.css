@@ -306,12 +306,6 @@ body.chat-fullscreen #topic-list-modal {
   margin-top: 1.25em;
 }
 
-#github-integration-modal .github-modal-list {
-  padding-left: 1.2em;
-  margin-bottom: 0.75em;
-  color: var(--text-primary);
-}
-
 #github-integration-modal .github-modal-list-box {
   border: 1px solid var(--border-color);
   padding: 0.5em;
@@ -421,18 +415,6 @@ a.popup-menu-item:hover {
   .popup-menu {
     min-width: min(220px, calc(100vw - 8px));
     max-width: min(320px, calc(100vw - 8px));
-  }
-
-  #mobile-more-menu button,
-  #mobile-more-menu a {
-    display: block;
-    min-width: 100%;
-    text-align: left;
-  }
-
-  #mobile-more-menu .progress-filter-group {
-    display: block;
-    min-width: 100%;
   }
 }
 

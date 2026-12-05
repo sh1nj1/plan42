@@ -12,7 +12,10 @@ module Collavre
       rescue ExceededError => error
         @streamer&.finalize
         result = Recovery.suspend!(@task, error, expected_generation: @quota_execution_generation)
-        raise CancelledError unless result
+        unless result
+          release_lost_suspension(@quota_execution_generation)
+          raise CancelledError
+        end
         @lifecycle_manager&.broadcast_status("idle")
         raise TaskSuspendedError
       end

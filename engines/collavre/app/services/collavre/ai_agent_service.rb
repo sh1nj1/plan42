@@ -7,7 +7,11 @@ module Collavre
   # - A2aDispatcher: agent-to-agent event dispatch
   class AiAgentService
     include AiAgent::WorkspaceAuthentication
+    include AiAgent::TurnScreening
+    include AiAgent::PreDispatch
+    include AiAgent::LostSuspensionRelease
     prepend Quota::AgentExecution
+    prepend AiAgent::GatewayInterruption
     # Compatibility alias for constants moved to AgentLifecycleManager
     CANCEL_CHECK_INTERVAL = AiAgent::AgentLifecycleManager::CANCEL_CHECK_INTERVAL
 
@@ -24,12 +28,7 @@ module Collavre
           execute_authorized_conversation
         end
       rescue ApprovalPendingError => e
-        summary = generate_approval_summary(e) unless e.is_a?(ApprovalGatePendingError)
-        AiAgent::ApprovalHandler.for(e).new(
-          task: @task, agent: @agent, context: @context,
-          creative: @creative, reply_comment: @reply_comment
-        ).handle(e, summary: summary)
-        raise
+        handle_approval_pending(e)
       end
     rescue TurnDeadlineError => e
       handle_cancelled(
@@ -50,32 +49,20 @@ module Collavre
 
     private
 
-    def delegate_to_claude_channel
-      log_action("start", { message: "Delegating to Claude Channel via MCP" })
-
-      AiAgent::ClaudeChannelAdapter.new(
-        agent: @agent,
-        context: @context,
-        task: @task
-      ).deliver
-
-      # Drive the chat typing indicator for this async dispatch (and surface a
-      # disconnect notice if no session is live). The dispatch above returns
-      # immediately; ClaudeChannelPresenceJob keeps agent_status alive until the
-      # reply lands or the session is gone — see the job for the full lifecycle.
-      ClaudeChannelPresenceJob.perform_later(@task.id) if @task
-
-      log_action("delegated", { message: "Message delivered to Claude Channel" })
-      nil
+    def handle_approval_pending(error)
+      summary = generate_approval_summary(error) unless error.is_a?(ApprovalGatePendingError)
+      AiAgent::ApprovalHandler.for(error).new(
+        task: @task, agent: @agent, context: @context,
+        creative: @creative, reply_comment: @reply_comment
+      ).handle(error, summary: summary)
+      raise error
     end
 
     def execute_llm_conversation
-      log_action("start", { message: "Starting agent execution" })
+      start_llm_turn!
+      messages_data = build_judged_messages
+      log_action("prompt_generated", messages_data.slice(:messages, :history_omitted, :history_truncated))
 
-      messages_data = build_messages
-      log_action("prompt_generated", { messages: messages_data[:messages] })
-
-      @creative = find_creative
       rendering_context = prepare_rendering_context
       system_prompt = render_system_prompt(rendering_context)
 
@@ -88,7 +75,7 @@ module Collavre
       # turn. Recorded off `resolved` — after the session filter — because a
       # session-backed agent is sent only its :trigger and swallows nothing.
       # Approval snapshots omit newly rebuilt history; those comments still need dispatch.
-      Orchestration::DeliveryRecord.record!(@task, resolved) unless AiAgent::ApprovalConversation.restoring_snapshot?(@task.pending_tool_call)
+      Orchestration::DeliveryRecord.record!(@task, resolved) unless restoring_approval_snapshot?
 
       @reply_comment = create_reply_comment_if_needed
 
@@ -146,16 +133,21 @@ module Collavre
       AiAgent::MessageBuilder.new(
         agent: @agent,
         context: @context,
-        original_comment: @original_comment, task: @task
+        original_comment: @original_comment, task: @task,
+        workflow_contexts: pre_dispatch_contexts, merged_trigger: pre_dispatch_hooks.merged_trigger
       ).build
     end
 
+    # Screened as resolved, so what was screened is what the provider gets.
     def resolve_session_context(messages_data, system_prompt)
       AiAgent::SessionContextResolver.new(
         agent: @agent,
         messages_data: messages_data,
         system_prompt: system_prompt
-      ).resolve
+      ).resolve.tap do |resolved|
+        check_screening_authorization!
+        screen_llm_turn!(resolved)
+      end
     end
 
     def find_creative
@@ -207,6 +199,7 @@ module Collavre
           task: @task,
           comment: @reply_comment || @original_comment,
           workspace_user: workspace_user,
+          screening_flagged: @screening_flagged,
           reasoning_effort: run_options&.reasoning_effort
         },
         request_timeout_seconds: @lifecycle_manager.method(:remaining_deadline_seconds),

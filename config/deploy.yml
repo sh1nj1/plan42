@@ -50,6 +50,8 @@ env:
     - TRANSLATION_LLM_MODEL
     - GEMINI_API_KEY
     - GEMINI_API_BASE
+    - TYPESAFE_API_KEY
+    - TYPESAFE_API_BASE
     - GITHUB_CLIENT_ID
     - GITHUB_CLIENT_SECRET
     - GOOGLE_CLIENT_ID
@@ -141,7 +143,7 @@ asset_path: /rails/public/assets
 
 # Configure the image builder.
 builder:
-  arch: arm64
+  arch: amd64
   dockerfile: Dockerfile
 
   # # Build image via remote server (useful for faster amd64 builds on arm64 computers)

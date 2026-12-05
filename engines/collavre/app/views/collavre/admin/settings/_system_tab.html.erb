@@ -1,22 +1,40 @@
 <section class="tab-panel active">
   <%= tag.div(flash[:alert], class: "flash-alert") if flash[:alert] %>
   <%= form_with url: collavre.admin_settings_path, method: :patch, local: true, html: { class: 'profile-form' } do |f| %>
-    <%# system tab %>
+    <fieldset>
+      <legend><%= t('admin.settings.screening') %></legend>
+      <%= f.label :screening_enabled do %>
+        <%= f.check_box :screening_enabled, checked: SystemSetting.screening_enabled? %>
+        <%= t('admin.settings.screening_enabled') %>
+      <% end %>
+      <%= f.label :screening_owner_turns do %>
+        <%= f.check_box :screening_owner_turns, checked: SystemSetting.screening_owner_turns? %>
+        <%= t('admin.settings.screening_owner_turns') %>
+      <% end %>
+      <div>
+        <%= f.label :screening_threshold, t('admin.settings.screening_threshold') %>
+        <%= f.number_field :screening_threshold, value: SystemSetting.screening_threshold, min: 0, max: 1, step: 'any', required: true %>
+      </div>
+      <div>
+        <%= f.label :screening_block_threshold, t('admin.settings.screening_block_threshold') %>
+        <%= f.number_field :screening_block_threshold, value: SystemSetting.screening_block_threshold, min: 0, max: 1, step: 'any', required: true %>
+      </div>
+      <div>
+        <%= f.label :screening_error_policy, t('admin.settings.screening_error_policy') %>
+        <%= f.select :screening_error_policy,
+              options_for_select(SystemSetting::SCREENING_ERROR_POLICIES.map { |policy| [ t("admin.settings.screening_error_policies.#{policy}"), policy ] },
+                                 SystemSetting.screening_error_policy) %>
+        <div class="help-text" style="font-size: 0.85em; color: var(--color-text-muted); margin-top: 0.25em;">
+          <%= t('admin.settings.screening_error_policy_hint') %>
+        </div>
+      </div>
+      <%= link_to t('admin.settings.screening_credentials'), collavre.admin_integrations_path %>
+    </fieldset>
     <div>
       <%= f.label :help_link, t('admin.settings.help_link') %>
       <%= f.text_field :help_link, value: @help_link, placeholder: "https://..." %>
       <div class="help-text" style="font-size: 0.85em; color: var(--color-text-muted); margin-top: 0.25em;">
         <%= t('admin.settings.help_link_hint') %>
-      </div>
-    </div>
-
-    <div style="margin-top: 1.5em;">
-      <label class="checkbox-label" style="display: flex; align-items: center; gap: 0.5em;">
-        <%= f.check_box :mcp_tool_approval, checked: @mcp_tool_approval %>
-        <span><%= t('admin.settings.mcp_tool_approval') %></span>
-      </label>
-      <div class="help-text" style="font-size: 0.85em; color: var(--color-text-muted); margin-top: 0.25em; margin-left: 1.8em;">
-        <%= t('admin.settings.mcp_tool_approval_hint') %>
       </div>
     </div>
 

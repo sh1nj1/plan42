@@ -3,6 +3,22 @@ require "test_helper"
 class CreativesHelperTest < ActionView::TestCase
   include Collavre::CreativesHelper
 
+  test "any_filter_active? is false without filter params" do
+    assert_not any_filter_active?
+  end
+
+  test "any_filter_active? is true when a filter param is present" do
+    params[:search] = "shirt"
+
+    assert any_filter_active?
+  end
+
+  test "any_filter_active? treats show_archived as a filter" do
+    params[:show_archived] = "1"
+
+    assert any_filter_active?
+  end
+
   test "render_cron_badge shows the count, schedules, and next run times" do
     task = Struct.new(:key, :schedule, :next_time, :arguments)
     first = task.new(
@@ -352,9 +368,9 @@ class CreativesHelperTest < ActionView::TestCase
     end
   end
 
-  test "workflow trees remain available to ordinary markdown exports" do
+  test "rule trees remain available to ordinary markdown exports" do
     user = users(:one)
-    workflow = Creative.create!(description: "Exported workflow", user: user, data: { "kind" => "workflow" })
+    workflow = Creative.create!(description: "Exported workflow", user: user)
     Creative.create!(description: "Exported rule", user: user, parent: workflow, data: { "kind" => "workflow_rule" })
 
     Current.set(user: user) do

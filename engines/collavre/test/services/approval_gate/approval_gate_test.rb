@@ -8,6 +8,7 @@ class ApprovalGateTest < ActiveSupport::TestCase
     ActiveJob::Base.queue_adapter = :test
     @user = users(:one)
     @agent = users(:ai_bot)
+    @agent.update!(endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
     @creative = creatives(:tshirt)
     @creative.update!(user: @user)
     @task = Collavre::Task.create!(name: "Approval", status: "running", agent: @agent,
@@ -217,6 +218,30 @@ class ApprovalGateTest < ActiveSupport::TestCase
     assert_equal "Already done", @chat.messages[1].content
     assert_equal [ "previous", "gate-1", "later" ], @chat.messages.filter_map(&:tool_call_id)
     assert_match "Not executed", @chat.messages.last.content
+  end
+
+  test "a snapshot restored after a later suspension tells the turn what it already did" do
+    comment = pause
+    Collavre::Comments::ApprovalGateDecision.new(comment, @user).call("approved")
+    @task.reload
+    resume_context = { "reason" => "gateway_restart", "attempt" => 1, "partial_reply" => "Deployed half" }
+    @task.update_columns(suspended_at: 1.second.from_now,
+                         trigger_event_payload: @task.trigger_event_payload.merge("resume_context" => resume_context))
+
+    assert @client.send(:restore_approval_gate)
+    assert_equal :user, @chat.messages.last.role
+    assert_includes @chat.messages.last.content, "Deployed half"
+  end
+
+  test "a suspension from before the approval pause adds no stale resume note" do
+    @task.update_columns(suspended_at: 1.minute.ago,
+                         trigger_event_payload: @task.trigger_event_payload.merge("resume_context" => { "reason" => "server_restart" }))
+    comment = pause
+    Collavre::Comments::ApprovalGateDecision.new(comment, @user).call("approved")
+    @task.reload
+
+    assert @client.send(:restore_approval_gate)
+    assert_equal :tool, @chat.messages.last.role
   end
 
   test "pending decision and cancellation cannot silently resume" do

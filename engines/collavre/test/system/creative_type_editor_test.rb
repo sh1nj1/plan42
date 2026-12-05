@@ -14,27 +14,20 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     sign_in_via_ui(@user, password: "password")
   end
 
-  test "search select workflow save body reopen and access rules" do
+  test "search selects workflow rule and the server enforces rule placement" do
     open_editor
-    field = find(".lexical-content-editable")
-    field.set("Edited body and type")
+    find(".lexical-content-editable").set("Edited body and type")
     fill_in "inline-creative-type", with: "Work"
     find("#inline-creative-type").send_keys(:enter)
-    assert_field "inline-creative-type", with: "Workflow"
+    assert_field "inline-creative-type", with: "⚡ #{I18n.t("collavre.creatives.types.workflow_rule")}"
     find("#inline-close").click
-    assert_no_selector "#inline-edit-form", visible: true
-    page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
-      assert @creative.reload.workflow?
-      assert_includes @creative.effective_description, "Edited body and type"
-    end
-    open_editor
-    assert_field "inline-creative-type", with: "Workflow"
-    click_link "Edit rules"
-    assert_current_path collavre.edit_creative_path(@creative)
-    assert_button I18n.t("collavre.workflow.editor.add_rule")
+    assert_selector "[role=alert]", text: I18n.t("collavre.creatives.types.errors.incompatible")
+    assert_selector ".lexical-content-editable", text: "Edited body and type"
+    assert_equal "", @creative.reload.creative_type
+    assert_no_link I18n.t("collavre.creatives.types.workflow_rule")
   end
 
-  test "custom addition cancellation and reload" do
+  test "custom addition saves immediately and reloads" do
     open_editor
     fill_in "inline-creative-type", with: "Project Plan"
     find("#inline-creative-type").send_keys(:escape)
@@ -43,10 +36,17 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     fill_in "inline-creative-type", with: "Project Plan"
     find("[role=option]", text: 'Add type "project plan"').click
     assert_field "inline-creative-type", with: "project plan"
+    assert_type_saved "project plan"
+    # The acknowledged type is the new baseline, so cancel has nothing to revert.
     click_button "Cancel type change"
+    assert_field "inline-creative-type", with: "project plan"
+    fill_in "inline-creative-type", with: "General"
+    find("#inline-creative-type").send_keys(:enter)
     assert_field "inline-creative-type", with: "General"
+    assert_type_saved ""
     fill_in "inline-creative-type", with: "Project Plan"
     find("#inline-creative-type").send_keys(:enter)
+    assert_type_saved "project plan"
     find("#inline-close").click
     assert_no_selector "#inline-edit-form", visible: true
     page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
@@ -73,7 +73,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
   end
 
   test "rejected reverse conversion retains body and type until repaired" do
-    @creative.update!(data: { "kind" => "workflow", "workflow" => { "mode" => "shadow" } })
+    @creative.update!(data: { "kind" => "project", "workflow_rule" => { "on" => "comment_created" } })
     open_editor
     find(".lexical-content-editable").set("Keep this draft")
     fill_in "inline-creative-type", with: "General"
@@ -82,7 +82,7 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
     assert_selector "[role=alert]", text: I18n.t("collavre.creatives.types.errors.data_present")
     assert_selector ".lexical-content-editable", text: "Keep this draft"
     assert_field "inline-creative-type", with: "General"
-    assert @creative.reload.workflow?
+    assert_equal "project", @creative.reload.creative_type
     click_button "Cancel type change"
     find("#inline-close").click
     assert_no_selector "#inline-edit-form", visible: true
@@ -121,6 +121,15 @@ class CreativeTypeEditorTest < ApplicationSystemTestCase
   end
 
   private
+
+  # Type selections save immediately; wait for the client acknowledgment so a
+  # following cancel compares against the saved baseline, not an in-flight one.
+  def assert_type_saved(value)
+    assert_selector "#inline-save-status[data-state=saved]"
+    page.document.synchronize(5, errors: [ Minitest::Assertion ]) do
+      assert_equal value, @creative.reload.creative_type
+    end
+  end
 
   def open_editor
     visit collavre.creatives_path

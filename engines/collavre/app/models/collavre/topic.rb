@@ -14,6 +14,7 @@ module Collavre
     # row blocks topic deletion (ActiveRecord::InvalidForeignKey -> 500). Once the
     # topic is gone the snapshot can no longer be restored into it, so :destroy.
     has_many :comment_snapshots, class_name: "Collavre::CommentSnapshot", dependent: :destroy
+    has_many :loop_runs, class_name: "Collavre::LoopRun", dependent: :delete_all
     has_many :branches, class_name: "Collavre::Topic", foreign_key: :source_topic_id, dependent: :nullify
     has_many :user_creative_preferences_as_last_topic, class_name: "Collavre::UserCreativePreference",
              foreign_key: :last_topic_id, dependent: :nullify, inverse_of: :last_topic
@@ -22,7 +23,7 @@ module Collavre
     # through the preference controller. Advance the ordering token first so a
     # client can distinguish that deletion from an older empty preference.
     before_destroy :advance_last_topic_preference_revisions, prepend: true
-    before_destroy :clear_keep_loop, prepend: true
+    before_destroy :clear_loop, prepend: true
 
     # --- Archive scopes ---
     scope :active, -> { where(archived_at: nil) }
@@ -111,16 +112,11 @@ module Collavre
 
     private
 
-    def clear_keep_loop
+    # The topic's loop ends with it (its runs are then deleted). Locks follow
+    # the loop writers' topic -> creative order.
+    def clear_loop
       lock!
-      creative.with_lock do
-        data = (creative.data || {}).deep_dup
-        config = data.dig("trigger", "loop")
-        next unless config && config["source"] == "keep" && config["trigger_topic_id"] == id
-
-        data["trigger"].delete("loop")
-        creative.update!(data: data)
-      end
+      LoopState.with_lock(creative, topic: self) { LoopState.clear!(creative, topic: self) }
     end
 
     def advance_last_topic_preference_revisions

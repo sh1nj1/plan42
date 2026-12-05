@@ -8,6 +8,8 @@ module Collavre
   # Created dynamically via the cron_create MCP tool.
   # topic_id can be nil for the main topic.
   class CronActionJob < ApplicationJob
+    include Crons::RecurringTaskArguments
+
     queue_as :default
 
     # Accept creation metadata from previously serialized jobs without using it.
@@ -65,7 +67,7 @@ module Collavre
     private
 
     def resolve_topic(creative, topic_id, agent, recurring_task_id)
-      return if recurring_task_id && !SolidQueue::RecurringTask.exists?(recurring_task_id)
+      return unless active_recurring_task?(recurring_task_id)
 
       return Topic.find_by(id: topic_id) if topic_id.present?
       cutoff = enqueued_at
@@ -73,6 +75,14 @@ module Collavre
 
       # Legacy queued occurrences must not recreate Main or target a replacement.
       creative.topics.where("created_at <= ?", cutoff).find_by(name: Creative::MAIN_TOPIC_NAME)
+    end
+
+    # An occurrence enqueued just before its cron was deleted or paused must not post.
+    def active_recurring_task?(recurring_task_id)
+      return true unless recurring_task_id
+
+      task = SolidQueue::RecurringTask.find_by(id: recurring_task_id)
+      task.present? && !recurring_task_paused?(task)
     end
 
     def usable_topic?(topic, topic_id)

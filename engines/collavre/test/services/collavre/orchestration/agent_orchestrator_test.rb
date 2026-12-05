@@ -11,7 +11,7 @@ module Collavre
         @creative = creatives(:tshirt)
 
         # Ensure AI agent has permission (searchable) for tests
-        @ai_agent.update!(searchable: true)
+        @ai_agent.update!(searchable: true, endpoint_health_status: :online, endpoint_health_checked_at: Time.current)
 
         # Grant feedback permission on the creative for AI agent
         # (searchable only affects discoverability, not response permission)
@@ -101,7 +101,9 @@ module Collavre
           password: "password",
           llm_vendor: "google",
           llm_model: "gemini-1.5-flash",
-          searchable: true
+          searchable: true,
+          endpoint_health_status: :online,
+          endpoint_health_checked_at: Time.current
         )
         context = { "creative" => { "id" => @creative.id } }
         selected_agent = @ai_agent
@@ -588,6 +590,47 @@ module Collavre
         assert_equal "cancelled", queued_task.reload.status
       end
 
+      test "dequeue_next_for_topic cancels an offline waiter and promotes the next online waiter" do
+        topic = @creative.topics.create!(name: "Offline waiter", user: @user)
+        offline_agent = build_agent
+        offline = queued_task_for(offline_agent, topic)
+        online = queued_task_for(@ai_agent, topic)
+        @creative.comments.create!(topic: topic, user: @user, content: "Waiting comment")
+        offline_agent.update!(endpoint_health_status: :offline)
+
+        AgentOrchestrator.dequeue_next_for_topic(topic.id)
+
+        assert_equal "cancelled", offline.reload.status
+        assert_not_equal "queued", online.reload.status
+      end
+
+      test "quota suspension preserves the next waiter and lets another agent take the topic" do
+        previous_adapter = ActiveJob::Base.queue_adapter
+        ActiveJob::Base.queue_adapter = :test
+        topic = @creative.topics.create!(name: "Quota-blocked waiter", user: @user)
+        blocked_agent = build_agent
+        @creative.comments.create!(topic: topic, user: @user, content: "Waiting comment", skip_dispatch: true)
+        running = queued_task_for(blocked_agent, topic)
+        running.update!(status: "running", creative: @creative)
+        waiter = queued_task_for(blocked_agent, topic)
+        successor = queued_task_for(@ai_agent, topic)
+        [ waiter, successor ].each { |task| task.update!(creative: @creative) }
+
+        assert_equal :suspended, Quota::Recovery.suspend!(running, Quota::ExceededError.new)
+        assert_not blocked_agent.reload.agent_online?
+        assert_equal "pending", waiter.reload.status
+
+        AiAgentJob.perform_now(waiter)
+
+        assert_equal "suspended", waiter.reload.status
+        assert_equal "quota", waiter.suspend_reason
+        assert_equal running.reload.resume_not_before, waiter.resume_not_before
+        assert_equal "pending", successor.reload.status
+        assert_equal :not_due, TaskResumer.resume!(waiter)
+      ensure
+        ActiveJob::Base.queue_adapter = previous_adapter
+      end
+
       test "dequeue_next_for_topic keeps a waiter that is the topic's primary agent" do
         topic = Topic.create!(name: "Assigned to the waiter", creative: @creative, user: @user)
         Comment.create!(creative: @creative, user: @user, content: "please help", topic: topic)
@@ -645,7 +688,9 @@ module Collavre
           email: "agent_#{SecureRandom.hex(4)}@example.com",
           password: "password",
           llm_vendor: "openai",
-          searchable: true
+          searchable: true,
+          endpoint_health_status: :online,
+          endpoint_health_checked_at: Time.current
         )
         share = CreativeShare.find_or_create_by!(creative: @creative, user: agent)
         share.update!(permission: "feedback")

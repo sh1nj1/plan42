@@ -5,28 +5,30 @@ require "test_helper"
 module Collavre
   module Topics
     class TopicDestroyTest < ActiveSupport::TestCase
-      test "deleting a keep topic clears its loop and preserves other trigger settings" do
+      test "deleting a topic ends its loop and preserves trigger settings" do
         source = creatives(:tshirt)
-        topic = source.topics.create!(name: "Keep", user: users(:one))
-        source.update!(data: { "trigger" => { "enabled" => true, "loop" => {
-          "source" => "keep", "state" => "running", "trigger_topic_id" => topic.id
-        } } })
+        source.update!(data: { "trigger" => { "enabled" => true } })
+        %w[keep drop_trigger].each do |kind|
+          topic = source.topics.create!(name: "Loop #{kind}", user: users(:one))
+          seed_loop!(source, { "source" => (kind if kind == "keep"), "state" => "running", "trigger_topic_id" => topic.id }.compact)
 
-        TopicDestroy.new(topic: topic, source_creative: source).call
+          TopicDestroy.new(topic: topic, source_creative: source).call
 
-        assert_nil source.reload.data.dig("trigger", "loop")
-        assert_equal true, source.data.dig("trigger", "enabled")
-        assert_not source.keep_loop?
+          assert_nil loop_config(source, topic: topic.id)
+          assert_equal 0, LoopRun.where(topic_id: topic.id).count
+          assert_equal({ "trigger" => { "enabled" => true } }, source.reload.data)
+          assert_not source.keep_loop?(topic: topic.id)
+        end
       end
 
       test "deleting another topic preserves keep and drop loops" do
         source = creatives(:tshirt)
         %w[keep drop].each do |kind|
+          loop_topic = source.topics.create!(name: "Loop #{kind}", user: users(:one))
           topic = source.topics.create!(name: "Delete #{kind}", user: users(:one))
-          config = { "source" => kind, "state" => "running", "trigger_topic_id" => kind == "keep" ? -1 : topic.id }
-          source.update!(data: { "trigger" => { "loop" => config } })
+          config = seed_loop!(source, { "source" => kind, "state" => "running", "trigger_topic_id" => loop_topic.id })
           TopicDestroy.new(topic: topic, source_creative: source).call
-          assert_equal config, source.reload.data.dig("trigger", "loop")
+          assert_equal config, loop_config(source, topic: loop_topic)
         end
       end
 

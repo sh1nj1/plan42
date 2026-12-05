@@ -7,7 +7,6 @@ module Collavre
 
       def index
         @help_link = SystemSetting.find_by(key: "help_menu_link")&.value
-        @mcp_tool_approval = SystemSetting.find_by(key: "mcp_tool_approval_required")&.value == "true"
         @creatives_login_required = SystemSetting.creatives_login_required?
         @home_page_path = SystemSetting.home_page_path
         @home_page_path_authenticated = SystemSetting.home_page_path_authenticated
@@ -91,6 +90,7 @@ module Collavre
           save_home_page_path("home_page_path_authenticated", params[:home_page_path_authenticated])
 
           save_auth_providers!
+          save_screening_settings! if params.key?(:screening_enabled)
         end
 
         redirect_to collavre.admin_settings_path, notice: t("admin.settings.updated")
@@ -102,6 +102,27 @@ module Collavre
 
       private
 
+      def save_screening_settings!
+        flagged = Float(params[:screening_threshold], exception: false)
+        blocked = Float(params[:screening_block_threshold], exception: false)
+        unless flagged && blocked && flagged.positive? && flagged <= blocked && blocked <= 1
+          setting = SystemSetting.new
+          setting.errors.add(:base, t("admin.settings.screening_invalid_thresholds"))
+          raise ActiveRecord::RecordInvalid, setting
+        end
+
+        {
+          screening_enabled: params[:screening_enabled] == "1",
+          screening_owner_turns: params[:screening_owner_turns] == "1",
+          screening_threshold: flagged,
+          screening_block_threshold: blocked,
+          screening_error_policy: params[:screening_error_policy].presence_in(SystemSetting::SCREENING_ERROR_POLICIES) ||
+            SystemSetting.screening_error_policy
+        }.each do |key, value|
+          SystemSetting.find_or_initialize_by(key: key).update!(value: value.to_s)
+        end
+      end
+
       def restore_form_state
         restore_access_form_state
         restore_security_form_state
@@ -111,7 +132,6 @@ module Collavre
 
       def restore_access_form_state
         @help_link = params[:help_link]
-        @mcp_tool_approval = params[:mcp_tool_approval] == "1"
         @creatives_login_required = params[:creatives_login_required] == "1"
         @home_page_path = params[:home_page_path]
         @home_page_path_authenticated = params[:home_page_path_authenticated]
@@ -158,7 +178,6 @@ module Collavre
       def settings_from_params
         {
           "help_menu_link" => params[:help_link].to_s.strip,
-          "mcp_tool_approval_required" => boolean_setting(:mcp_tool_approval),
           "creatives_login_required" => boolean_setting(:creatives_login_required),
           "max_login_attempts" => int_setting(:max_login_attempts, SystemSetting::DEFAULT_MAX_LOGIN_ATTEMPTS),
           "lockout_duration_minutes" => int_setting(:lockout_duration_minutes, SystemSetting::DEFAULT_LOCKOUT_DURATION_MINUTES),

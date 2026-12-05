@@ -1,63 +1,35 @@
 # frozen_string_literal: true
 
 module Collavre
+  # Saves a workflow rule's settings. Rules live under ordinary documents and
+  # apply wherever that document (or the rule) is connected as chat context,
+  # so editing needs admin on the rule and on the document that holds it.
   module WorkflowEditable
     extend ActiveSupport::Concern
 
-    included do
-      helper_method :workflow_editor_creative?
-    end
+    # Settings and vocabulary for the inline rule panel. A link row shows the
+    # rule it points to; the returned id is where settings are saved.
+    def workflow_rule
+      rule = @creative.workflow_rule? ? @creative : @creative.effective_origin(Set.new)
+      return unless workflow_access?(@creative, :read) && workflow_access?(rule, :read)
+      return workflow_error(:not_direct_rule) unless rule.workflow_rule?
 
-    def workflow_editor_creative?(creative)
-      return false unless creative && creative.archived_at.nil?
-
-      origin = creative.effective_origin(Set.new)
-      origin.workflow? && origin.archived_at.nil?
-    end
-
-    def workflow
-      return unless workflow_access?(@creative, :read)
-
-      creative = @creative.effective_origin(Set.new)
-      return unless active_workflow?(creative)
-
-      render json: Workflow::Editor.new(creative, Current.user, placement: @creative).as_json
-    end
-
-    def create_workflow_rule
-      return unless workflow_access?(@creative, :admin)
-
-      creative = @creative.effective_origin(Set.new)
-      return unless active_workflow?(creative)
-      if !params[:description].is_a?(String) || params[:description].blank?
-        return workflow_error(:title_required)
-      end
-
-      max_sequence = creative.children.maximum(:sequence)
-      rule = creative.children.build(user: creative.user, description: params[:description],
-                                     sequence: max_sequence ? max_sequence + 1 : 0,
-                                     data: { "kind" => "workflow_rule" })
-      save_workflow_rule(rule, creative, :created)
+      render json: Workflow::Editor.new(rule, Current.user).as_json
     end
 
     def update_workflow_rule
       return unless workflow_access?(@creative, :admin)
-      return workflow_error(:not_direct_rule) unless editable_workflow_rule?
+      return workflow_error(:not_direct_rule) unless Workflow::RuleSettings.new(@creative, Current.user).editable?
+      return unless workflow_access?(@creative.parent, :admin)
 
-      creative = @creative.parent
-      return unless workflow_access?(creative, :admin) && active_workflow?(creative)
-
-      save_workflow_rule(@creative, creative, :ok)
+      save_workflow_rule(@creative)
     end
 
     private
 
     def creative_edit_access?
       readable = Creatives::PermissionFilter.new(user: Current.user).readable_ids([ @creative.id ]).any?
-      if readable
-        return true if !params[:inline] && workflow_editor_creative?(@creative)
-        return true if @creative.has_permission?(Current.user, :write)
-      end
+      return true if readable && @creative.has_permission?(Current.user, :write)
 
       redirect_to @creative, alert: t("collavre.creatives.errors.no_permission")
       false
@@ -72,37 +44,17 @@ module Collavre
       false
     end
 
-    def active_workflow?(creative)
-      return true if creative.workflow? && creative.archived_at.nil? && @creative.archived_at.nil?
-
-      workflow_error(:not_workflow)
-      false
-    end
-
-    def editable_workflow_rule?
-      @creative.workflow_rule? && @creative.archived_at.nil? &&
-        @creative.parent.present?
-    end
-
-    def save_workflow_rule(rule, workflow, status)
+    def save_workflow_rule(rule)
       payload = params[:workflow_rule]
       payload = payload.to_unsafe_h if payload.is_a?(ActionController::Parameters)
-      rule.data = (rule.data || {}).merge("workflow_rule" => payload)
-      parsed, errors = Workflow::Rule.parse(rule, validate_liquid: true)
-      return render json: { errors: errors }, status: :unprocessable_entity unless parsed
+      errors = Workflow::RuleSettings.new(rule, Current.user).assign(payload)
+      return render json: { errors: errors }, status: :unprocessable_entity if errors.any?
 
       if rule.save
-        initialize_workflow_rule(rule) if status == :created
-        render json: Workflow::Editor.new(workflow, Current.user).rule_json(rule), status: status
+        render json: Workflow::Editor.new(rule, Current.user).rule_json, status: :ok
       else
         render json: { errors: rule.errors.full_messages }, status: :unprocessable_entity
       end
-    end
-
-    def initialize_workflow_rule(rule)
-      # Initialize inherited access before collaborators receive the new tree row.
-      Creatives::PermissionCacheBuilder.rebuild_for_creative(rule)
-      rule.broadcast_creative_created
     end
 
     def workflow_error(key)

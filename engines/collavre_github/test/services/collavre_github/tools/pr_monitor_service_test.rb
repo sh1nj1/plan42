@@ -12,6 +12,9 @@ module CollavreGithub
         @creative = creatives(:tshirt)
         @topic = Collavre::Topic.create!(name: "T", creative: @creative, user: @user)
         Collavre::Current.user = @user
+        # Tests that link a repository read the PR state through it; default
+        # to an open PR so they exercise attachment, not the open-only gate.
+        stub_github_pull_request("owner/repo", 77)
       end
 
       teardown do
@@ -112,16 +115,34 @@ module CollavreGithub
         assert_equal 1, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
-      test "denies attachment when current user lacks write permission on the topic's creative" do
-        outsider = users(:two)
-        Collavre::Current.user = outsider
+      test "allows a user with feedback permission to attach a PR monitor" do
+        commenter = users(:two)
+        @creative.creative_shares.create!(user: commenter, permission: :feedback)
+        Collavre::Current.user = commenter
 
-        assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
+        assert_not @creative.has_permission?(commenter, :write)
+        assert_difference -> { @creative.comments.where(topic_id: @topic.id).count }, 1 do
+          result = PrMonitorService.new.call(
+            topic_id: @topic.id,
+            pr_url: "https://github.com/owner/repo/pull/77"
+          )
+          assert result[:ok]
+        end
+        assert GithubPrChannel.find_by!(topic_id: @topic.id).active?
+      end
+
+      test "denies attachment with read-only permission" do
+        reader = users(:two)
+        @creative.creative_shares.create!(user: reader, permission: :read)
+        Collavre::Current.user = reader
+
+        error = assert_raises(CollavreGithub::Tools::PermissionDeniedError) do
           PrMonitorService.new.call(
             topic_id: @topic.id,
             pr_url: "https://github.com/owner/repo/pull/77"
           )
         end
+        assert_equal "No feedback permission on topic #{@topic.id}", error.message
         assert_equal 0, GithubPrChannel.where(topic_id: @topic.id).count
       end
 
@@ -412,7 +433,9 @@ module CollavreGithub
         end
 
         assert_equal [ :entered, :released ], lock_events
-        assert_equal 1, identity_requests
+        # One lookup verifies the account before reading the PR state; the
+        # provisioning lookup is the one that must run inside the lock.
+        assert_equal 2, identity_requests
         assert identity_verified_inside_lock,
           "repository identity must be verified inside the provisioning lock"
       end
@@ -657,6 +680,86 @@ module CollavreGithub
         # scoped link's. (WebhookProvisioner aligns the hook secret to the
         # primary link's webhook_secret.)
         assert_equal "primary-secret-1234", patched_body["config"]["secret"]
+      end
+      test "rejects a merged PR without creating a channel" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+
+        assert_no_difference -> { GithubPrChannel.count } do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert_not result[:ok]
+          assert_equal "merged", result[:pr_state]
+          assert_equal "owner/repo#77 is merged; only open PRs can be monitored.", result[:error]
+        end
+      end
+
+      test "rejects a PR closed without merge" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: false)
+
+        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+        assert_not result[:ok]
+        assert_equal "closed_without_merge", result[:pr_state]
+        assert_includes result[:error], "closed without merge"
+        assert_empty GithubPrChannel.where(topic_id: @topic.id)
+      end
+
+      test "does not reactivate a detached channel once the PR is merged" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+        channel = GithubPrChannel.create!(
+          topic_id: @topic.id,
+          config: { "repo_full_name" => "owner/repo", "pr_number" => 77, "pr_state" => "merged" },
+          state: :detached
+        )
+
+        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+        assert_not result[:ok]
+        assert channel.reload.detached?
+      end
+
+      test "attaches an open PR read through a verified repository link" do
+        link_verified_repository
+        WebhookProvisioner.stub(:ensure_for_links, ->(links:, **) { [ [ links.first, :updated ] ] }) do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert result[:ok]
+        end
+        assert_requested :get, "https://api.github.com/repos/owner/repo/pulls/77"
+      end
+
+      test "attaches when GitHub cannot report the PR state" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, status: 404)
+        WebhookProvisioner.stub(:ensure_for_links, ->(links:, **) { [ [ links.first, :updated ] ] }) do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+          assert result[:ok]
+        end
+        assert GithubPrChannel.where(topic_id: @topic.id).exists?
+      end
+
+      private
+
+      def link_verified_repository
+        account = CollavreGithub::Account.create!(
+          user: @user,
+          github_uid: "pr-monitor-open-only",
+          login: "owner",
+          name: @user.name,
+          token: "ghp-test-token-open-only"
+        )
+        CollavreGithub::RepositoryLink.create!(
+          creative: @creative,
+          github_account: account,
+          repository_full_name: "owner/repo",
+          repository_id: 101,
+          webhook_secret: "secret-open-only"
+        )
+        stub_github_repository("owner/repo", id: 101)
       end
     end
   end

@@ -37,9 +37,8 @@ module Collavre
         config.openai_api_key = api_key.presence || ("local-gateway" if base_url)
         config.openai_api_base = base_url if base_url
         gateway = @cli_proxy_identity&.fetch(:gateway)
-        if gateway && !gateway.owner.system_admin? && !gateway.desktop_loopback?
-          config.faraday_adapter = Collavre::CliProxy::SafeNetHttpAdapter
-        end
+        adapter = Collavre::CliProxy::Transport.for(gateway).faraday_adapter if gateway
+        config.faraday_adapter = adapter if adapter
       end
 
       def cli_proxy_credentials

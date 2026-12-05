@@ -27,7 +27,7 @@ ko:
         active_tasks: 이 토픽에서 에이전트 작업이 진행 중입니다. 작업이 끝날 때까지 기다리거나 취소한 뒤 토픽을 이동하세요.
         pending_deliveries: 이 토픽에는 아직 복구 중인 에이전트 메시지가 있습니다. 복구가 끝난 뒤 토픽을 이동하세요.
         recurring_tasks: 이 토픽을 대상으로 하는 반복 크론 작업이 있습니다. cron_cancel로 취소하고 토픽을 이동한 뒤 다시 생성하세요.
-        trigger_loop: 이 토픽은 Drop Trigger loop의 제어 토픽이므로 loop 설정이 참조하는 동안 이동할 수 없습니다.
+        trigger_loop: 이 토픽은 반복 루프의 제어 토픽이므로 루프 설정이 참조하는 동안 이동할 수 없습니다.
         duplicate_name: "'%{name}' 토픽이 대상 크리에이티브에 이미 존재합니다."
         session_topic_locked: 이 토픽은 실행 중인 에이전트 세션에 속해 있어 이동할 수 없습니다.
         primary_agent_released: '@%{agent}은(는) "%{creative}"에 피드백 권한이 없어 Primary Agent 지정이 해제되었습니다. 계속 담당하게 하려면 해당 크리에이티브를 에이전트와 공유한 뒤 다시 지정하세요.'
@@ -44,9 +44,6 @@ ko:
             other: 멤버 %{count}명을 추가했습니다.
           partial: "%{added}명 추가, %{failed}명 실패."
           failed: 멤버를 추가하지 못했습니다. 다시 시도해 주세요.
-    github_auth:
-      login_first: 먼저 로그인해주세요.
-      connected: Github 계정이 연동되었습니다.
     comments:
       creative_progress: Creative 진행률
       agent_model:
@@ -333,7 +330,7 @@ ko:
             description: 다른 Creative를 컨텍스트로 연결하면 에이전트가 참고할 수 있어요.
           automation_trigger:
             title: 자동화 트리거
-            description: 드롭 트리거·에이전트 트리거가 새 메시지에 자동으로 반응하게 할 수 있어요.
+            description: 워크플로 규칙·에이전트 트리거가 새 항목과 메시지에 자동으로 반응하게 할 수 있어요.
           topic_management:
             title: 토픽 관리
             description: 대화를 토픽으로 나누어 정리할 수 있어요.
@@ -361,21 +358,8 @@ ko:
         reconnect: 구글 캘린더 인증이 만료되었습니다. 구글 계정을 다시 연동해주세요.
         network: 구글 캘린더에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.
     inbox:
-      mark_read: 읽음
-      mark_unread: 안읽음
-      delete: 삭제
-      show_read: 읽은 메세지 포함
-      no_messages: 메세지가 없습니다
-      comment_added: '%{user} 가 "%{comment}" 를 "%{creative}" 에 추가했습니다.'
-      creative_shared: '%{user} 가 "%{short_title}" 을 공유했습니다.'
-      user_mentioned: '%{user} 님이 "%{creative}" 에서 당신을 언급했습니다: "%{comment}"'
-      permission_requested: '%{user} 이 크리에이티브 "%{short_title}" 에 대한 권한 요청을 했습니다.'
       write_permission_requested: '%{user} 이 크리에이티브 "%{short_title}" 에 대한 쓰기 권한 요청을 했습니다.'
-      comment_deleted_by_admin: '%{admin_name} 님이 "%{creative_snippet}" 에서 당신의 댓글을
-        삭제했습니다: %{comment_content}'
-      comment_content_unavailable: "(삭제된 댓글 내용을 표시할 수 없습니다)"
       tool_approval_needed: 도구 '%{tool_name}'가 감지/업데이트되었습니다. 활성화하려면 승인해주세요.
-      approval_requested: '%{user}님이 "%{creative}"에서 도구 "%{tool_name}" 실행 승인을 요청했습니다.'
       approval_gate_requested: '%{user}님이 "%{creative}"에서 판단을 요청했습니다.'
     emails:
       index_title: 이메일
@@ -383,7 +367,6 @@ ko:
         title:
           to: 받는 사람
           event: 이벤트
-          subject: 제목
           sent_at: 보낸 시간
       event:
         invitation: 초대

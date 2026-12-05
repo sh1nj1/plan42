@@ -6,6 +6,9 @@ module Collavre
     # invokes a tool that requires human approval.
     class ApprovalHandler
       def self.for(error)
+        return ScreeningApprovalHandler if error.is_a?(ScreeningPendingError)
+        return PreDispatchApprovalHandler if error.is_a?(PreDispatchPendingError)
+
         error.is_a?(ApprovalGatePendingError) ? ApprovalGateHandler : self
       end
 
@@ -80,7 +83,7 @@ module Collavre
       def create_approval_comment(error, summary: nil)
         return unless @creative
 
-        approver = @creative.user || User.find_by(id: @context.dig("comment", "user_id"))
+        approver = error.approver || @creative.user || User.find_by(id: @context.dig("comment", "user_id"))
         return unless approver
 
         action_payload = {

@@ -17,11 +17,11 @@ module Collavre
       return unless task
 
       child_creative = task.creative
-      parent_creative = child_creative.trigger_loop_context
-      return unless child_creative.trigger_loop_enabled?
+      parent_creative = child_creative.trigger_loop_context(topic: loop_topic_id)
+      return unless child_creative.trigger_loop_enabled?(topic: loop_topic_id)
 
       # Loop state is stored on the child creative (each child has its own loop)
-      loop_config = child_creative.data&.dig("trigger", "loop")
+      loop_config = LoopState.read(child_creative, topic: task.topic_id)
       return unless loop_config && loop_config["state"] == "running"
 
       topic = trigger_completion_topic(task, loop_config)
@@ -46,8 +46,8 @@ module Collavre
           iteration: loop_config["current_iteration"]
         ))
       when :continue
-        iteration = (loop_config["current_iteration"] || 0) + 1
-        max = loop_config["max_iterations"] || 10
+        iteration = LoopState.iteration(loop_config) + 1
+        max = LoopState.max_iterations(loop_config)
 
         if iteration >= max
           update_loop_data(child_creative, state: "max_reached", infra_retry_count: 0)
@@ -75,6 +75,7 @@ module Collavre
       return if task.trigger_event_payload&.dig(KeepLoop::CONTINUED_KEY)
 
       @loop_task_id = task.id
+      @loop_topic_id = task.topic_id
       task
     end
 
@@ -123,6 +124,12 @@ module Collavre
       /\b50[234]\b.*(?:error|gateway|unavailable)/i
     ].freeze
 
+    # Reverse-tunnel gateway failures, worded as GatewayTunnel reports them.
+    # Matched only on the "⚠️ AI Error:" line so a reply that merely discusses
+    # a gateway failure (e.g. a fix summary) is not retried as one.
+    GATEWAY_ERROR_BANNER_PATTERN =
+      /Gateway error: |gateway shutting down|Gateway stopped responding|Gateway lost the request/
+
     class << self
       def registered_infrastructure_error_patterns
         @registered_infrastructure_error_patterns ||= []
@@ -150,20 +157,26 @@ module Collavre
     ].freeze
 
     def prompt_too_large_error?(comment)
-      error_line = comment.content.to_s[/⚠️ AI Error:.*/]
+      error_line = ai_error_line(comment)
       error_line.present? && PROMPT_TOO_LARGE_PATTERNS.any? { |pattern| error_line.match?(pattern) }
     end
 
     def infrastructure_error?(comment)
       content = comment.content.to_s
-      self.class.infrastructure_error_patterns.any? { |pattern| content.match?(pattern) }
+      return true if self.class.infrastructure_error_patterns.any? { |pattern| content.match?(pattern) }
+
+      ai_error_line(comment).to_s.match?(GATEWAY_ERROR_BANNER_PATTERN)
+    end
+
+    def ai_error_line(comment)
+      comment.content.to_s[/⚠️ AI Error:.*/]
     end
 
     # Retry without consuming an iteration — the agent never actually worked.
     # Safety net: after MAX_INFRA_RETRIES consecutive infra errors, transition to stuck.
     def handle_infra_error(child_creative, topic, parent_creative, loop_config, task)
-      max = loop_config["max_iterations"] || 10
-      iteration = loop_config["current_iteration"] || 0
+      max = LoopState.max_iterations(loop_config)
+      iteration = LoopState.iteration(loop_config)
       infra_retries = (loop_config["infra_retry_count"] || 0) + 1
 
       if infra_retries >= MAX_INFRA_RETRIES
@@ -215,7 +228,7 @@ module Collavre
 
     def post_continue_instruction(child_creative, topic, parent_creative, iteration, max)
       agent = continuation_agent(child_creative, topic)
-      return if !agent && !child_creative.keep_loop?
+      return if !agent && !child_creative.keep_loop?(topic: loop_topic_id)
 
       content = "#{"@#{agent.name}: " if agent}#{I18n.t(
         'collavre.trigger_loop.continue',
@@ -233,7 +246,7 @@ module Collavre
 
     def post_retry_instruction(child_creative, topic, parent_creative, iteration, max)
       agent = continuation_agent(child_creative, topic)
-      return if !agent && !child_creative.keep_loop?
+      return if !agent && !child_creative.keep_loop?(topic: loop_topic_id)
 
       content = "#{"@#{agent.name}: " if agent}#{I18n.t(
         'collavre.trigger_loop.retry',
@@ -308,7 +321,7 @@ module Collavre
       return decision_agent(ai_agents) if ai_agents.any?
 
       # Prefer task write agents before the independently authorized keep task agent.
-      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?
+      task_agent = User.find_by(id: task_agent_id) if child_creative.keep_loop?(topic: loop_topic_id)
       (child_creative.all_shared_users(:write).map(&:user) + [ task_agent ]).compact.uniq(&:id)
               .find { |agent| decision_capable?(agent, child_creative) }
     end

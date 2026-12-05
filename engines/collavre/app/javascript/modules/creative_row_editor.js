@@ -1,4 +1,4 @@
-import { updateRemovalButtons, destroyedIdsForRemoval, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
+import { updateRemovalButtons, destroyedEventDetail, promotesChildrenToRoot as removalPromotesChildren, shouldRefreshRemovalParent } from './creative_removal'
 import { needsCreativeReconciliation, fetchReconciledCreative } from '../lib/api/queue_reconciliation'
 import { queuedCreativePosition, rememberAcknowledgedPosition } from './recovered_creative_position'
 import { recoverFailedCreative, retryFailedCreativeBeforeSave, needsCreativeSaveRetry } from './failed_creative_save'
@@ -17,7 +17,7 @@ import { renderCreativeTree, dispatchCreativeTreeUpdated } from '../creatives/tr
 import { isProgressComplete, progressBaselineValueFrom, progressValueChangedFrom } from './creative_progress'
 import { renderMarkdown } from '../lib/utils/markdown'
 import { restoreRowDraggable } from '../components/creative_tree_row_document_view'
-import { CreativeSaveQueue } from './creative_save_queue'
+import { CreativeSaveQueue, isFailedSaveResult } from './creative_save_queue'
 import { isHtmlEmpty } from './html_content_empty'
 import {
   applyCreativeSaveResponse, captureDirectCreativeSaveSnapshot, captureQueuedCreativeSaveSnapshot,
@@ -431,7 +431,7 @@ function setupEditorSession() {
       if (descriptionInput) descriptionInput.value = renderMarkdown(md);
     }
 
-    const typeEditor = new CreativeTypeEditor(form, scheduleSave, () => saveQueue.saving);
+    const typeEditor = new CreativeTypeEditor(form, () => scheduleSave({ immediate: typeEditor.value !== undefined }), () => saveQueue.saving);
 
     function applyCreativeData(data, tree) {
       const creativeId = data?.id;
@@ -940,19 +940,10 @@ function setupEditorSession() {
       document.dispatchEvent(new CustomEvent('creative-editing:stop', { detail: { creativeId: null } }));
       return trackCreate(tree, postNewCreative(tree, request, { afterId: afterInput.value, beforeId: beforeInput.value }, {
         save: creativesApi.save,
-        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); },
+        // The open row's level-down may depend on the id this row just got.
+        created: (data) => { adoptCreatedTree(tree, data, parentId, null); restoreRowDraggable(tree); refreshRow(tree); request.deletedIds.forEach(deleteAttachment); if (currentTree) updateActionButtonStates(); },
         failed: () => form.dataset.saveFailedMessage && alertDialog(form.dataset.saveFailedMessage),
       }));
-    }
-
-    // The save request resolves with the raw Response (see creativesApi.save),
-    // so an HTTP error arrives on the *fulfilled* path with `ok === false` — it
-    // is just as much a failure as a rejection. Everything else that reaches
-    // here is a success: performSave returns null for empty content and
-    // finalizeHide substitutes Promise.resolve() when no save was needed, both
-    // of which settle as undefined.
-    function isFailedSaveResult(result) {
-      return !!result && typeof result === 'object' && result.ok === false;
     }
 
     // Resolved by hideCurrent() when the flush-on-close save failed and the
@@ -1083,14 +1074,13 @@ function setupEditorSession() {
     const discardEmptiedDraft = (tree) => { [...takeRetryDeletedIds(tree), ...(lexicalEditor.getDeletedAttachments?.() || [])].forEach(deleteAttachment); removeTreeElement(tree); };
 
     function flushOnClose(tree, parentId, editCreativeId, waitForServer) {
-      if (!typeEditor.needsFlush(pendingSave, saveQueue.saving)) return apiQueue.waitFor(waitForServer ? `creative_${editCreativeId}` : null);
+      if (!typeEditor.needsFlush(pendingSave, !!saveQueue.inFlight)) return apiQueue.waitFor(waitForServer ? `creative_${editCreativeId}` : null);
       // The buffer is what is being saved, so show it now instead of waiting on the server.
       revealCreativeRow(tree, captureBufferSnapshot());
       const flushBuffer = () => typeEditor.flush(() => waitForServer ? saveForm(tree, parentId) : requestSave(tree, parentId));
-      if (!saveQueue.saving) return flushBuffer();
       // An in-flight save swallows the next request without sending it, so let it
       // settle first and then save the edits made since.
-      return saveQueue.promise.then((result) => isFailedSaveResult(result) || !typeEditor.needsFlush(isDirty || pendingSave, false) ? result : flushBuffer());
+      return saveQueue.inFlight?.then(result => isFailedSaveResult(result) || !typeEditor.needsFlush(isDirty || pendingSave, false) ? result : flushBuffer()) ?? flushBuffer();
     }
 
     // Tears the session down for a row that is already gone from the DOM, so
@@ -1499,8 +1489,11 @@ function setupEditorSession() {
       const previousTree = findPreviousTree(currentTree);
       if (!previousTree) return;
       const previousId = previousTree.dataset?.id;
-      if (!previousId || previousId === currentTree.dataset?.id) return;
-      if (currentTree.dataset?.parentId === previousId) return;
+      // A row above still being created: level down once it has its id, unless
+      // another edit request (open, close, add, ...) came in meanwhile or the
+      // open row was moved (level up, move up/down) from right below it.
+      if (!previousId) return editTickets.afterCreate(previousTree, () => findPreviousTree(currentTree) === previousTree && levelDown());
+      if (previousId === currentTree.dataset?.id || currentTree.dataset?.parentId === previousId) return;
       const targetContainer = ensureChildrenContainer(previousTree);
       if (!targetContainer) return;
       expandChildrenContainer(targetContainer);
@@ -1639,13 +1632,12 @@ function setupEditorSession() {
         apiQueue.removeByDedupeKey(`creative_${id}`);
       }
 
-      creativesApi.destroy(id, withChildren).then(() => {
-        const destroyedIds = destroyedIdsForRemoval(id, withChildren);
-        document.dispatchEvent(new CustomEvent('creative-destroyed', {
-          detail: { creativeIds: destroyedIds }
-        }));
+      creativesApi.destroy(id, withChildren).then((response) => {
         const parentTree = parentId ? document.getElementById(`creative-${parentId}`) : null;
         const childrenTree = document.getElementById("creative-children-" + id)
+        const hasChildren = rowFlagHasChildren(treeRowElement(tree));
+        // removesSubtree lets the workspace sidebar drop the server-confirmed nodes in place.
+        document.dispatchEvent(new CustomEvent('creative-destroyed', { detail: destroyedEventDetail(response, id, { isLink, withChildren, hasChildren, childrenTree }) }));
         // "Delete only this" does not delete the children: DestroyService#reparent_children
         // promotes them to the deleted creative's parent. When there is a parent row we
         // refetch it below and the promoted children come back under it. When there is
@@ -1662,8 +1654,7 @@ function setupEditorSession() {
         // container would say "no children" for every tree the user never opened.
         // The container is still consulted as well, because a child inserted
         // client-side is in the DOM before any flag round-trips.
-        const promotesChildrenToRoot = removalPromotesChildren({ isLink, withChildren, parentTree,
-          hasChildren: rowFlagHasChildren(treeRowElement(tree)), childrenTree });
+        const promotesChildrenToRoot = removalPromotesChildren({ isLink, withChildren, parentTree, hasChildren, childrenTree });
         if (shouldRefreshRemovalParent(isLink, withChildren, childrenTree, parentTree)) {
           refreshChildren(parentTree).then(() => {
             if (parentTree) refreshRow(parentTree);
@@ -1834,7 +1825,7 @@ function setupEditorSession() {
       return performStart();
     }
 
-    function scheduleSave() {
+    function scheduleSave({ immediate = false } = {}) {
       editorRevision += 1;
       // Skip scheduling save for already-destroyed creatives
       const creativeId = form.dataset?.creativeId;
@@ -1849,7 +1840,12 @@ function setupEditorSession() {
       // up/down, reorder) schedule a save without setting isDirty, and must not
       // keep showing the previous "saved" label.
       setSaveStatus('pending');
-      saveQueue.schedule(function () { requestSave(); });
+      if (!immediate) return saveQueue.schedule(() => requestSave());
+      const tree = currentTree;
+      saveQueue.runImmediately(
+        // The earlier save can acknowledge the type while the body stays dirty.
+        () => tree === currentTree && (typeEditor.value !== undefined || isDirty) && requestSave(tree),
+        () => { if (tree === currentTree) setSaveStatus('error'); });
     }
 
     function onLexicalChange(payload) {

@@ -1,6 +1,9 @@
 require "test_helper"
+require_relative "../support/gateway_tunnel_test_helper"
 
 class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
+  include GatewayTunnelTestHelper
+
   FakeProxyClient = Struct.new(:result, :error, keyword_init: true) do
     def engines
       raise error if error
@@ -403,13 +406,124 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
     get collavre.edit_agent_gateway_path(@gateway)
 
     assert_select "fieldset.gateway-form__section > legend", count: 3
-    assert_select ".gateway-form__mode input[type='radio']", count: Collavre::AgentGateway.workspace_modes.size
+    assert_select ".gateway-form__mode input[name='agent_gateway[workspace_mode]']", count: Collavre::AgentGateway.workspace_modes.size
+    assert_select ".gateway-form__mode input[name='agent_gateway[connection_mode]']", count: Collavre::AgentGateway.connection_modes.size
     assert_select ".gateway-actions input[type='submit'].btn-primary"
     %w[admin_key completion_key identity_secret].each do |key|
       assert_select "input[name='agent_gateway[#{key}]']" do |inputs|
         assert inputs.all? { |input| input["value"].blank? }
       end
     end
+  end
+
+  test "creating a reverse gateway shows a one-time registration token" do
+    sign_in_as(@owner, password: "password")
+
+    post collavre.agent_gateways_path, params: {
+      agent_gateway: { name: "Office", connection_mode: "reverse", base_url: "", admin_key: "admin", tenant_id: "collavre" }
+    }
+
+    assert_response :success
+    gateway = @owner.owned_agent_gateways.find_by!(name: "Office")
+    token = css_select("[data-testid='registration-token']").text
+    assert token.start_with?("cgr_")
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_includes response.body, "COLLAVRE_REGISTRATION_TOKEN=#{token}"
+    assert_equal gateway, Collavre::AgentGateway.register_tunnel(token, name: nil, version: nil)&.first
+  end
+
+  test "a reverse gateway can be created with blank keys" do
+    sign_in_as(@owner, password: "password")
+    get collavre.new_agent_gateway_path
+    assert_select "input[name='agent_gateway[admin_key]'][required]", count: 0
+    assert_select ".gateway-form__reverse-only", text: I18n.t("collavre.agent_gateways.tunnel.generated_secrets_help")
+
+    post collavre.agent_gateways_path, params: {
+      agent_gateway: { name: "Blank keys", connection_mode: "reverse", admin_key: "", completion_key: "",
+                       identity_secret: "", tenant_id: "collavre" }
+    }
+
+    assert_response :success
+    gateway = @owner.owned_agent_gateways.find_by!(name: "Blank keys")
+    assert gateway.slice(:admin_key, :completion_key, :identity_secret).values.all?(&:present?)
+    assert_not_includes response.body, gateway.admin_key
+  end
+
+  test "clearing a reverse gateway's completion key rotates it" do
+    sign_in_as(@owner, password: "password")
+    gateway = create_reverse_gateway(owner: @owner, connected: false)
+
+    patch collavre.agent_gateway_path(gateway), params: {
+      agent_gateway: { name: gateway.name, connection_mode: "reverse", admin_key: "", completion_key: "",
+                       clear_completion_key: "1", identity_secret: "", tenant_id: gateway.tenant_id }
+    }
+
+    assert_redirected_to collavre.agent_gateways_path
+    assert_equal "admin", gateway.reload.admin_key
+    assert_predicate gateway.completion_key, :present?
+    assert_not_equal "completion", gateway.completion_key
+  end
+
+  test "owners reissue tokens and revoke credentials for reverse gateways only" do
+    sign_in_as(@owner, password: "password")
+    gateway = create_reverse_gateway(owner: @owner)
+
+    post collavre.registration_token_agent_gateway_path(gateway)
+    assert_response :success
+    assert_predicate gateway.reload, :tunnel_registration_pending?
+    assert_predicate gateway, :tunnel_registered?, "reissuing keeps the connected proxy"
+
+    post collavre.revoke_tunnel_agent_gateway_path(gateway)
+    assert_redirected_to collavre.agent_gateways_path
+    assert_not gateway.reload.tunnel_registered?
+    assert_not gateway.tunnel_registration_pending?
+
+    post collavre.registration_token_agent_gateway_path(@gateway)
+    assert_redirected_to collavre.agent_gateways_path
+    assert_equal I18n.t("collavre.agent_gateways.tunnel.direct_only"), flash[:alert]
+
+    sign_out
+    sign_in_as(@other, password: "password")
+    post collavre.revoke_tunnel_agent_gateway_path(gateway)
+    assert_response :not_found
+  end
+
+  test "Turbo form posts receive the one-time token as a stream" do
+    sign_in_as(@owner, password: "password")
+    gateway = create_reverse_gateway(owner: @owner)
+
+    post collavre.registration_token_agent_gateway_path(gateway), as: :turbo_stream
+
+    assert_response :success
+    assert_equal "text/vnd.turbo-stream.html", response.media_type
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_select "turbo-stream[action='replace'][targets='.gateway-settings'] template [data-testid='registration-token']",
+                  text: /\Acgr_/
+    assert_select "template section[data-turbo-temporary] [data-testid='registration-token']"
+  end
+
+  test "the gateway list shows each reverse gateway's tunnel state" do
+    sign_in_as(@owner, password: "password")
+    connected = create_reverse_gateway(owner: @owner, name: "Connected")
+    stale = create_reverse_gateway(owner: @owner, name: "Stale")
+    stale.update_columns(tunnel_last_seen_at: 2.hours.ago)
+    never = create_reverse_gateway(owner: @owner, name: "Never seen")
+    never.update_columns(tunnel_last_seen_at: nil)
+    pending = create_reverse_gateway(owner: @owner, name: "Pending", connected: false)
+    pending.issue_tunnel_registration_token!
+    create_reverse_gateway(owner: @owner, name: "Unregistered", connected: false)
+
+    get collavre.agent_gateways_path
+
+    assert_response :success
+    body = response.body
+    assert_includes body, I18n.t("collavre.agent_gateways.tunnel.status.connected", client: "office-1", time: "less than a minute")
+    assert_includes body, I18n.t("collavre.agent_gateways.tunnel.status.disconnected", time: "about 2 hours")
+    assert_includes body, I18n.t("collavre.agent_gateways.tunnel.status.disconnected", time: "-")
+    assert_includes body, I18n.t("collavre.agent_gateways.tunnel.status.awaiting_registration")
+    assert_includes body, I18n.t("collavre.agent_gateways.tunnel.status.unregistered")
+    assert_select "form[action=?]", collavre.revoke_tunnel_agent_gateway_path(connected)
+    assert_select "form[action=?]", collavre.registration_token_agent_gateway_path(connected)
   end
 
   private

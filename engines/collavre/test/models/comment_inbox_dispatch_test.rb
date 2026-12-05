@@ -102,6 +102,7 @@ module Collavre
 
     test "human comment in a registered Claude session topic dispatches to orchestration" do
       topic = @inbox.topics.create!(name: "Claude session-x", user: @user, session_id: "sess-x")
+      AgentSubscription.create!(agent: @agent, token: "inbox-dispatch", session_id: topic.session_id)
       topic.set_primary_agent!(@agent)
 
       assert_enqueued_with(job: Collavre::AiAgentJob) do
@@ -143,6 +144,7 @@ module Collavre
         password: "password",
         llm_vendor: "anthropic",
         llm_model: "claude-3-5-sonnet",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         routing_expression: "true",
         created_by_id: @user.id
       )
@@ -170,6 +172,7 @@ module Collavre
         password: "password",
         llm_vendor: "anthropic",
         llm_model: "claude-3-5-sonnet",
+        endpoint_health_status: :online, endpoint_health_checked_at: Time.current,
         routing_expression: "true",
         created_by_id: @user.id
       )

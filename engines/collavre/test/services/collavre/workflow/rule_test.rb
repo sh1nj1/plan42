@@ -31,7 +31,7 @@ module Collavre
         assert rule.handler_type.frozen?
         assert rule.agent_ids.frozen?
         assert rule.emits.frozen?
-        assert_equal %w[agent human none], Rule::HANDLER_TYPES
+        assert_equal %w[agent human none tool block ask context], Rule::HANDLER_TYPES
       end
 
       test "returns nil without errors for a creative that is not a rule" do
@@ -79,17 +79,31 @@ module Collavre
         end
       end
 
-      test "agent handler requires a nonempty integer ID list" do
+      test "agent handler without agent IDs is a valid auto responder" do
         [ {}, { "agent_ids" => [] } ].each do |attributes|
           rule, errors = Rule.parse(creative_with(
             "on" => "comment_created",
             "handler" => { "type" => "agent" }.merge(attributes)
           ))
 
-          assert_nil rule
-          assert_equal [ I18n.t("collavre.workflow.rule.errors.no_agent") ], errors
+          assert_empty errors
+          assert_equal [], rule.agent_ids
+          assert rule.responder?
+          assert rule.auto?
         end
+      end
 
+      test "only agent handlers without agent IDs are auto" do
+        explicit, = Rule.parse(creative_with(
+          "on" => "comment_created", "handler" => { "type" => "agent", "agent_ids" => [ 17 ] }
+        ))
+        silent, = Rule.parse(creative_with("on" => "comment_created", "handler" => { "type" => "none" }))
+
+        assert_not explicit.auto?
+        assert_not silent.auto?
+      end
+
+      test "agent handler IDs must be positive integers" do
         [ nil, [ "17" ], [ 17, nil ] ].each do |agent_ids|
           rule, errors = Rule.parse(creative_with(
             "on" => "comment_created",
@@ -185,6 +199,46 @@ module Collavre
           assert_nil rule
           assert_not_empty errors
         end
+      end
+
+      test "run, topic_seed and scope settings are validated" do
+        valid = [
+          { "run" => { "mode" => "until_done", "max" => 1000, "cooldown" => 0 } },
+          { "run" => { "mode" => "once" } },
+          { "run" => {} },
+          { "topic_seed" => "branch_main" },
+          { "when" => { "scope" => "direct" } },
+          { "when" => { "scope" => "subtree" } }
+        ]
+        invalid = [
+          { "run" => "until_done" },
+          { "run" => { "mode" => "forever" } },
+          { "run" => { "mode" => "until_done", "max" => 0 } },
+          { "run" => { "max" => 1001 } },
+          { "run" => { "max" => "10" } },
+          { "run" => { "cooldown" => -1 } },
+          { "run" => { "cooldown" => 3601 } },
+          { "topic_seed" => "copy_all" },
+          { "topic_seed" => nil },
+          { "when" => { "scope" => "children" } }
+        ]
+
+        valid.each { |extra| assert Rule.parse(raw_creative(rule_payload(extra))).first, extra.inspect }
+        invalid.each do |extra|
+          rule, errors = Rule.parse(raw_creative(rule_payload(extra)))
+          assert_nil rule, extra.inspect
+          assert_equal [ I18n.t("collavre.workflow.rule.errors.invalid_structure") ], errors
+        end
+      end
+
+      test "until_done rules cannot emit a next step" do
+        payload = rule_payload("handler" => { "type" => "agent" }, "emits" => "workflow_step_completed",
+          "run" => { "mode" => "until_done" })
+        rule, errors = Rule.parse(raw_creative(payload))
+
+        assert_nil rule
+        assert_equal [ I18n.t("collavre.workflow.rule.errors.until_done_emits") ], errors
+        assert Rule.parse(raw_creative(payload.merge("run" => { "mode" => "once" }))).first
       end
 
       %i[en ko].each do |locale|

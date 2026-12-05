@@ -46,3 +46,31 @@ describe('bindPersistedTree', () => {
     expect(tree.querySelectorAll('.creative-row')).toHaveLength(1)
   })
 })
+
+describe('bindPersistedTree with the create response markup', () => {
+  test('shows the server progress markup, chat button included, on the new row', () => {
+    const rowComponent = document.createElement('creative-tree-row')
+    rowComponent.progressHtml = ''
+    rowComponent.dataset.progressHtml = ''
+    const tree = treeInside(rowComponent)
+    const html = '<div class="creative-row-end"><button name="show-comments-btn" data-creative-id="9"></button></div>'
+
+    bindPersistedTree(tree, { id: 9, progress_html: html }, '', null)
+
+    expect(rowComponent.progressHtml).toBe(html)
+    expect(rowComponent.dataset.progressHtml).toBe(html)
+  })
+
+  test('leaves the row markup alone when the response has none', () => {
+    const rowComponent = document.createElement('creative-tree-row')
+    rowComponent.progressHtml = '<span>kept</span>'
+    rowComponent.dataset.progressHtml = '<span>kept</span>'
+    const tree = treeInside(rowComponent)
+
+    bindPersistedTree(tree, { id: 9, progress_html: '' }, '', null)
+    bindPersistedTree(tree, { id: 9 }, '', null)
+
+    expect(rowComponent.progressHtml).toBe('<span>kept</span>')
+    expect(rowComponent.dataset.progressHtml).toBe('<span>kept</span>')
+  })
+})

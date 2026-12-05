@@ -2,9 +2,9 @@
 
 Vendor health checks are optional extensions registered through
 `Collavre::AgentHealth.register(vendor, checker)`. A missing checker means
-Collavre has no liveness evidence for that vendor; it does not block or skip an
-agent call. Checker results are cached on the agent row and are read only for
-status presentation.
+Collavre has no endpoint liveness evidence for that vendor. Routing and status
+presentation use cached checker results, live Claude Channel subscriptions, or
+CLI proxy gateway readiness to establish that an agent is online.
 
 A checker implements `initialize(agent:)` and `call`, returning an
 `AgentHealth::Result` with `online`, `offline`, or `unknown`. It may be supplied
@@ -27,7 +27,7 @@ Collavre::AgentHealth.register("vendor_name", VendorEndpointChecker)
 
 The probe owns `check_error`; a checker should raise when its own implementation
 cannot produce a valid verdict. The probe contains that exception, records the
-error state, and never changes dispatch behavior.
+error state, and leaves the agent without a positive endpoint verdict.
 
 Core registers the same HTTP checker for all direct RubyLLM vendors: `openai`,
 `google`, `gemini`, and `anthropic`. Once a minute, OpenAI sends
@@ -150,8 +150,8 @@ JSON response is recorded as `unreachable`.
 
 ## From gateway status to one agent's dot
 
-`User#agent_online?` is `claude_channel_online? || gateway_online?`, and
-`gateway_online?` asks `AgentGateway#health_serves_engine?` for the engine this
+`User#agent_online?` uses Claude Channel presence, gateway readiness, or a fresh
+positive endpoint verdict. `gateway_online?` asks `AgentGateway#health_serves_engine?` for the engine this
 agent's model spends (`CliProxy::AdapterEngine`).
 
 - `down` and `unreachable` take every agent on the gateway offline.
@@ -185,3 +185,13 @@ clears or closes the chat, and invalidates the workspace tree.
 
 Agents for a vendor with no registered checker publish no liveness evidence
 either way and are shown as unknown rather than asserted online or offline.
+
+## Routing
+
+Review, mention, workflow, primary-agent, and expression routing all require
+online evidence. An offline primary produces an empty result when its tier is
+selected. A review, explicit mention, or enabled matching workflow retains
+its existing priority. Dispatch reads cached results and presence without
+probing external endpoints inline. Waiting and delayed tasks recheck liveness
+before execution. Existing Claude Channel session tasks retain their reconnect
+behavior.

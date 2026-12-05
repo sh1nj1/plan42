@@ -82,6 +82,57 @@ module Collavre
       ensure
         static_task&.destroy
       end
+
+      test "pauses and resumes a job while preserving its arguments" do
+        result = CronUpdateService.new.call(key: @task.key, paused: true)
+        assert result[:success]
+        assert_equal true, result[:paused]
+        args = @task.reload.arguments.first.stringify_keys
+        assert_equal true, args["paused"]
+        assert_equal "original message", args["message"]
+
+        result = CronUpdateService.new.call(key: @task.key, message: "edited while paused")
+        assert_equal true, result[:paused]
+        assert_equal true, @task.reload.arguments.first.stringify_keys["paused"]
+
+        result = CronUpdateService.new.call(key: @task.key, paused: false)
+        assert_equal false, result[:paused]
+        args = @task.reload.arguments.first.stringify_keys
+        assert_not args.key?("paused")
+        assert_equal "edited while paused", args["message"]
+      end
+
+      test "leaves arguments untouched when neither message nor paused changes" do
+        CronUpdateService.new.call(key: @task.key, paused: false)
+
+        assert_equal "original message", @task.reload.arguments.first.stringify_keys["message"]
+        assert_not @task.arguments.first.stringify_keys.key?("paused")
+      end
+
+      test "merges a message edit into arguments committed after the task was loaded" do
+        stale = SolidQueue::RecurringTask.find(@task.id)
+        @task.update!(arguments: [ @task.arguments.first.merge("paused" => true) ])
+
+        result = SolidQueue::RecurringTask.stub(:find_by, stale) do
+          CronUpdateService.new.call(key: @task.key, message: "edited concurrently")
+        end
+
+        assert_equal true, result[:paused]
+        args = @task.reload.arguments.first.stringify_keys
+        assert_equal true, args["paused"]
+        assert_equal "edited concurrently", args["message"]
+      end
+
+      test "returns validation errors when the task cannot be saved" do
+        task = SolidQueue::RecurringTask.find(@task.id)
+        result = task.stub(:save, false) do
+          SolidQueue::RecurringTask.stub(:find_by, task) do
+            CronUpdateService.new.call(key: @task.key, message: "never saved")
+          end
+        end
+
+        assert_equal "Failed to update cron job", result[:error]
+      end
     end
   end
 end

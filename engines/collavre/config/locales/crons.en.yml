@@ -13,4 +13,9 @@ en:
       delete_error: Could not delete the scheduled job. Please try again.
       update_error: Could not update the scheduled message. Please try again.
       message_required: Enter a message for the scheduled job.
+      paused_invalid: Paused must be true or false.
       not_available: Not available
+      pause: Pause
+      resume: Resume
+      paused: Paused
+      pause_error: Could not change the scheduled job state. Please try again.

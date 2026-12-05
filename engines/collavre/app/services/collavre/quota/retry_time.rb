@@ -21,22 +21,45 @@ module Collavre
         nil
       end
 
-      # The Claude five-hour window reports a local clock and its timezone.
-      def self.parse_claude_clock(value, now: Time.current)
-        match = /\A(0?[1-9]|1[0-2]):([0-5]\d)\s*(am|pm)\s+\(([A-Za-z_]+(?:\/[A-Za-z_+-]+)+)\)\.?\z/i.match(value)
-        return unless match && (zone = ActiveSupport::TimeZone[match[4]])
+      CLAUDE_RESET = /
+        \A(?:(?<month>[a-z]{3})\s+(?<day>\d{1,2})\s+at\s+)?
+        (?<hour>0?[1-9]|1[0-2])(?::(?<minute>[0-5]\d))?\s*(?<period>am|pm)\s+
+        \((?<zone>[A-Za-z_]+(?:\/[A-Za-z_+-]+)+)\)(?:\.(?:\s[^\n]*)?)?\z
+      /ix
 
-        hour = match[1].to_i % 12
-        hour += 12 if match[3].casecmp?("pm")
-        minute = match[2].to_i
-        date = now.in_time_zone(zone).to_date
+      def self.parse_claude_clock(value, now: Time.current)
+        match = CLAUDE_RESET.match(value)
+        return unless match && (zone = ActiveSupport::TimeZone[match[:zone]])
+
+        today = now.in_time_zone(zone).to_date
+        month = match[:month]
+        date = month ? claude_reset_date(today, match) : today
+        return unless date
+
+        hour = match[:hour].to_i % 12
+        hour += 12 if match[:period].casecmp?("pm")
+        minute = match[:minute].to_i
         reset = zone.local(date.year, date.month, date.day, hour, minute)
-        if reset < now.beginning_of_minute
+        if !month && reset < now.beginning_of_minute
           tomorrow = date.tomorrow
           reset = zone.local(tomorrow.year, tomorrow.month, tomorrow.day, hour, minute)
         end
-        [ reset, now ].max if reset <= now + 5.hours
+        max_delay = month ? MAX_DELAY : 5.hours
+        [ reset, now ].max if reset.between?(now.beginning_of_minute, now + max_delay)
       end
+
+      def self.claude_reset_date(today, match)
+        month = Date::ABBR_MONTHNAMES.index { |name| name&.casecmp?(match[:month]) }
+        return unless month
+
+        day = match[:day].to_i
+        year = today.year
+        year += 1 if ([ month, day ] <=> [ today.month, today.day ]).negative?
+        Date.new(year, month, day)
+      rescue Date::Error
+        nil
+      end
+      private_class_method :claude_reset_date
     end
   end
 end

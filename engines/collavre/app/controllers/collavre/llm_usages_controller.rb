@@ -43,7 +43,9 @@ module Collavre
     def group_names
       return {} if @report.group == "model"
 
-      User.where(id: @rows.filter_map { |row| row[:group] }).pluck(:id, :name).to_h.transform_keys(&:to_s)
+      ids = @rows.filter_map { |row| row[:group] }
+      names = @report.task_group? ? Task.where(id: ids) : User.where(id: ids)
+      names.pluck(:id, :name).to_h.transform_keys(&:to_s)
     end
   end
 end
