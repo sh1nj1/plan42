@@ -22,7 +22,7 @@ module Collavre
         @app.call(env)
       rescue Error => e
         raise Faraday::TimeoutError, e.message if e.code == "tunnel_timeout"
-        raise Interrupted, e.message if e.code == "tunnel_gateway_error"
+        raise Interrupted, e.message if e.code == "tunnel_gateway_interrupted"
 
         raise Faraday::ConnectionFailed, e.message
       end

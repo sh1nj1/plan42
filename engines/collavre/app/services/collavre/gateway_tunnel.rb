@@ -21,6 +21,22 @@ module Collavre
     CALLER_TIMEOUT = 30.seconds
     CALLER_TOUCH_INTERVAL = 5.seconds
 
+    # The job failures a gateway restart or hiccup causes, so a turn they end
+    # can be resumed once the gateway is back: it never picked the request up,
+    # lost it after delivery, went silent mid-run or said it is shutting down.
+    # A revoked credential, a local request failure or any other error event is
+    # not a restart and still fails the turn.
+    NOT_ACCEPTED = "Gateway did not accept the request"
+    NOT_CONNECTED = "Reverse tunnel gateway is not connected"
+    LOST = "Gateway lost the request"
+    STOPPED_RESPONDING = "Gateway stopped responding"
+    SHUT_DOWN = "Gateway error: gateway shutting down"
+    INTERRUPTIONS = [ NOT_ACCEPTED, NOT_CONNECTED, LOST, STOPPED_RESPONDING, SHUT_DOWN ].freeze
+
+    def self.interruption?(error_message)
+      INTERRUPTIONS.include?(error_message)
+    end
+
     class Error < StandardError
       attr_reader :code
 
@@ -30,8 +46,8 @@ module Collavre
       end
     end
 
-    # The gateway, not the provider behind it, ended the request: it shut down
-    # or restarted, stopped heartbeating, lost the job or never picked it up.
+    # The gateway, not the provider behind it, ended the request in one of the
+    # INTERRUPTIONS ways.
     # A Faraday::ConnectionFailed so RubyLLM treats it like any dropped
     # connection, and recognisable through RubyLLM's wrapping (as the cause of
     # its ConnectionError) so AiClient can suspend the turn instead of ending

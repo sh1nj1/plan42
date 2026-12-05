@@ -109,7 +109,14 @@ module Collavre
         return @head if job.completed? && @head
 
         raise Error.new(job.error_message.presence || "Reverse tunnel request ended without a response",
-                        code: job.cancelled? ? "tunnel_cancelled" : "tunnel_gateway_error")
+                        code: failure_code(job))
+      end
+
+      def failure_code(job)
+        return "tunnel_cancelled" if job.cancelled?
+        return "tunnel_gateway_interrupted" if GatewayTunnel.interruption?(job.error_message)
+
+        "tunnel_gateway_error"
       end
 
       def pause(seconds)

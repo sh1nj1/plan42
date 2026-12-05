@@ -104,7 +104,7 @@ module Collavre
       case state
       when "queued" then pickup_expiry(created_at, now)
       when "leased" then lease_expiry(now)
-      when "running" then "Gateway stopped responding" if last_event_at < now - GatewayTunnel::LIVENESS
+      when "running" then GatewayTunnel::STOPPED_RESPONDING if last_event_at < now - GatewayTunnel::LIVENESS
       end
     end
 
@@ -115,16 +115,16 @@ module Collavre
 
     def lease_expiry(now)
       return if lease_expires_at > now
-      return "Gateway lost the request" if delivery_count >= GatewayTunnel::MAX_DELIVERIES
+      return GatewayTunnel::LOST if delivery_count >= GatewayTunnel::MAX_DELIVERIES
 
       pickup_expiry(lease_expires_at, now)
     end
 
     def pickup_expiry(since, now)
       if agent_gateway.tunnel_connected?(now)
-        "Gateway did not accept the request" if since < now - GatewayTunnel::PICKUP_TIMEOUT
+        GatewayTunnel::NOT_ACCEPTED if since < now - GatewayTunnel::PICKUP_TIMEOUT
       elsif since < now - GatewayTunnel::NOT_CONNECTED_TIMEOUT
-        "Reverse tunnel gateway is not connected"
+        GatewayTunnel::NOT_CONNECTED
       end
     end
   end
