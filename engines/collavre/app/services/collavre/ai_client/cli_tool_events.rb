@@ -34,12 +34,16 @@ module Collavre
         # with_provider_options replaces rather than merges, so the run's reasoning effort
         # rides on this one call.
         effort = cli_reasoning_effort
+        fast_mode = cli_codex_fast_mode
         @cli_run_options = {
           reasoning_effort: effort,
           reasoning_source: effort ? "request" : "local_default",
-          codex_fast_mode_configured: !!(context&.dig(:user)&.codex_fast_mode? && CliProxy::RunOptions.fast_mode_supported?(model))
+          codex_fast_mode_configured: fast_mode == true
         }
-        chat.with_provider_options(**REQUEST_PARAMS, **(effort ? { reasoning_effort: effort } : {}))
+        params = REQUEST_PARAMS.dup
+        params[:reasoning_effort] = effort if effort
+        params[:service_tier] = fast_mode ? "priority" : "default" unless fast_mode.nil?
+        chat.with_provider_options(**params)
         # Non-streaming responses (#ask) carry their events on the final message.
         # A streamed message is rebuilt by RubyLLM without them, so the events
         # seen per chunk are never dispatched twice.
@@ -50,6 +54,18 @@ module Collavre
         candidates = [ context&.dig(:reasoning_effort), context&.dig(:user)&.reasoning_effort ]
         allowed = CliProxy::RunOptions.efforts_for(model)
         candidates.map { |value| value.to_s.strip }.find { |value| allowed.include?(value) }
+      end
+
+      # Codex Fast mode rides on each codex_local request as the OpenAI
+      # service_tier, so agents sharing one gateway never inherit each other's
+      # setting through the workspace manifest. A codex_local model without
+      # Fast support sends false ("default") for the same reason. nil (no agent,
+      # or another adapter) omits the field.
+      def cli_codex_fast_mode
+        agent = context&.dig(:user)
+        return nil unless agent && CliProxy::RunOptions::FAST_MODE_ADAPTERS.include?(CliProxy::RunOptions.adapter_for(model))
+
+        agent.codex_fast_mode? && CliProxy::RunOptions.fast_mode_supported?(model)
       end
 
       def observe_chunk(chunk)
