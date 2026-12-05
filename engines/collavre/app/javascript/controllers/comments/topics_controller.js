@@ -9,6 +9,7 @@ import { alertDialog, confirmDialog } from "../../lib/utils/dialog"
 import { invalidateCreativeTree } from '../../lib/creative_tree_invalidation'
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import TopicSelectionRestoreState from './topics/selection_restore_state'
+import ReloadTopicSelection from './topics/reload_topic_selection'
 import LastTopicSave from './topics/last_topic_save'
 import LastTopicSaveOrderState, { LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX } from './topics/save_order_state'
 import LastTopicSelfEchoState from './topics/self_echo_state'
@@ -84,6 +85,7 @@ export default class extends Controller {
     }
 
     connect() {
+        this.reloadTopicSelection = new ReloadTopicSelection(this)
         this._registerDragDrop()
         this.topics = []
         this.canManageTopics = false
@@ -366,11 +368,9 @@ export default class extends Controller {
                 // fail the lookup in restoreSelection(), drop the user on Main
                 // and then persist Main as the new creative's saved topic.
                 const skipLastTopicReconciliation = staleLastTopicSnapshot || deferLastTopicReconciliation
-                const pickWon = !skipLastTopicReconciliation && !this.pendingPickWasSupersededWhileClosed(
-                    effectiveCreativeId,
-                    snapshotTopicId,
-                    snapshotTopicRevision
-                ) && this.pickOutranks(selectionEpoch, creativeId, topics, this.archivedTopics)
+                const pickWon = !skipLastTopicReconciliation && this.reloadTopicSelection.reconcile(
+                    creativeId, effectiveCreativeId, selectionEpoch, { topicId: snapshotTopicId, revision: snapshotTopicRevision }
+                )
                 let keepEmptySelection = false
                 if (skipLastTopicReconciliation) {
                     // The GET has a server ordering token, but this save has neither
@@ -843,21 +843,10 @@ export default class extends Controller {
             if (response.ok) {
                 if (String(this.currentTopicId) === String(topicId)) {
                     this._topicScrollInterrupted = false
-                    // Archiving the topic in view switches to All Messages, but
-                    // the preference save is debounced 500ms and both this
-                    // reload and the "archived" broadcast's own reload can beat
-                    // it. restoreSelection() accepts archived ids now, so the
-                    // stale last_topic_id would drop the user straight back into
-                    // the topic they just archived out of. Flag it instead of
-                    // flushing the save: the broadcast reload cannot be ordered
-                    // behind the flush, only ignored.
+                    // Either reload (the local one or the archive broadcast's) can beat
+                    // the debounced fallback save and report the old topic as selected.
                     this.archivedAwayTopicId = String(topicId)
-                    // Both sources that outrank serverLastTopicId in the
-                    // currentTopicId getter have to go too, or the archived
-                    // topic stays the effective selection no matter what the
-                    // preference says: overrideTopicId (deep link) and the
-                    // ?topic_id= query parameter.
-                    this.releaseDeepLinkSelection(topicId)
+                    this.reloadTopicSelection.clear(this.creativeId, String(topicId))
                     this.currentTopicId = ""
                     this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
                 }
@@ -1172,6 +1161,7 @@ export default class extends Controller {
         }
         if (reveal) this.revealArchivedTopic(id)
         this.updateSelectionUI(id, { pick, persist, pending: pick, userInitiated })
+        if (userInitiated && pick && persist) this.reloadTopicSelection.remember(id)
         if (id) {
             this.clearNewMessageBadge(id)
         }
@@ -1409,11 +1399,7 @@ export default class extends Controller {
 
             if (response.ok) {
                 const topic = await response.json()
-                this._topicScrollInterrupted = false
-                this.currentTopicId = topic.id
-                // Flush save immediately so loadTopics gets the correct value from server
-                await this.flushSaveLastTopic(topic.id)
-                await this.loadTopics()
+                await this.selectCreatedTopic(topic.id)
                 // Dispatch change event manually since we skipped the click handler
                 this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
             } else {
@@ -1424,6 +1410,15 @@ export default class extends Controller {
         } finally {
             this.creating = false
         }
+    }
+
+    async selectCreatedTopic(id) {
+        this._topicScrollInterrupted = false
+        this.applySelection(id, { pending: true })
+        this.reloadTopicSelection.remember(id)
+        // Flush before loading topics so the response can include the new preference.
+        await this.flushSaveLastTopic(id)
+        await this.loadTopics()
     }
 
     // Priority: overrideTopicId (one-shot, set by deep-link) → URL topic_id → serverLastTopicId.
@@ -2219,6 +2214,11 @@ export default class extends Controller {
         if (!preservePendingSelfEchoes) this.dropPendingSelfEchoes()
     }
 
+    followBroadcastTopic(id, orphanedSelfEcho) {
+        this.reloadTopicSelection.clear(this.creativeId)
+        this.selectTopic(id, orphanedSelfEcho ? { pick: false, persist: false } : undefined)
+    }
+
     handleTopicMessage(data) {
         if (!data) return
 
@@ -2253,8 +2253,7 @@ export default class extends Controller {
             )
             const consumedSelfEcho = this.consumeSelfEcho(data.client_id, lastTopicRevision)
             const orphanedSelfEcho = !consumedSelfEcho && this.isLastTopicSaveFromThisTab(data.client_id)
-            const hasNewerPendingPick = this._pendingPick &&
-                String(this.effectiveCreativeIdFor(this._pendingPick.creativeId)) === String(claimedEffectiveCreativeId)
+            const hasNewerPendingPick = this.reloadTopicSelection.hasPendingPickFor(claimedEffectiveCreativeId)
             if (consumedSelfEcho || (orphanedSelfEcho && hasNewerPendingPick)) {
                 if (isCurrentRevision) {
                     this.setLastKnownRemoteTopicId(claimedEffectiveCreativeId, newTopicId)
@@ -2293,10 +2292,7 @@ export default class extends Controller {
                     // The save belonged to the controller Turbo replaced, not to a
                     // new pick in this one. Reflect its committed preference without
                     // creating another pending pick or writing it back to the server.
-                    this.selectTopic(
-                        newTopicId,
-                        orphanedSelfEcho ? { pick: false, persist: false } : undefined
-                    )
+                    this.followBroadcastTopic(newTopicId, orphanedSelfEcho)
                 }
             }
             return
@@ -2353,6 +2349,7 @@ export default class extends Controller {
         // Auto-select the new topic if created by the current user
         const currentUserId = document.body.dataset.currentUserId
         if (data.user_id && currentUserId && String(data.user_id) === String(currentUserId)) {
+            this.reloadTopicSelection.remember(data.topic.id)
             this.selectTopic(String(data.topic.id))
         } else {
             this.restoreSelection()
@@ -2443,10 +2440,7 @@ export default class extends Controller {
 
         const result = await createTopicWithComments(this.creativeId, name, commentIds)
         if (result.ok) {
-            this._topicScrollInterrupted = false
-            this.currentTopicId = result.topic.id
-            await this.flushSaveLastTopic(result.topic.id)
-            await this.loadTopics()
+            await this.selectCreatedTopic(result.topic.id)
             this.dispatch("change", { detail: { topicId: result.topic.id, mainTopicId: this.mainTopicId } })
 
             // Clear selection in list controller
@@ -2548,10 +2542,7 @@ export default class extends Controller {
 
             if (response.ok) {
                 const topic = await response.json()
-                this._topicScrollInterrupted = false
-                this.currentTopicId = topic.id
-                await this.flushSaveLastTopic(topic.id)
-                await this.loadTopics()
+                await this.selectCreatedTopic(topic.id)
                 this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
             } else {
                 // Dropping an agent that has no feedback access here is now

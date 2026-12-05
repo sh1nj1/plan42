@@ -113,6 +113,9 @@ export default class LastTopicSave {
 			context.creativeId,
 			outcome.topicId,
 		)
+		if (pendingPickMatches && outcome.saveResult !== null) {
+			topics.reloadTopicSelection.clear(context.creativeId, outcome.topicId)
+		}
 		if (outcome.stale && pendingPickMatches) topics.selectionState.clearPendingPick()
 		if (outcome.saveResult !== null) {
 			topics.retryDeferredLastTopicReconciliation(context.effectiveCreativeId)

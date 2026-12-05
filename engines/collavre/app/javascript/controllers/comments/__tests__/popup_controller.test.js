@@ -955,6 +955,34 @@ describe('CommentsPopupController', () => {
         expect(popup.style.display).toBe('none')
     })
 
+	test('saves the docked chat on pagehide and restores it on reload', async () => {
+		const popup = document.getElementById('comments-popup')
+		const key = 'collavre:docked-chat-on-reload:9'
+		popup.dataset.docked = 'true'
+		popup.dataset.action = 'pagehide@window->comments--popup#saveDockedChat'
+		await controller.open(document.getElementById('trigger-btn'))
+		window.dispatchEvent(new Event('pagehide'))
+		expect(JSON.parse(sessionStorage.getItem(key)).creativeId).toBe('123')
+
+		Object.defineProperty(performance, 'getEntriesByType', {
+			configurable: true,
+			value: () => [{ type: 'reload' }],
+		})
+		try {
+			popup.removeAttribute('data-controller')
+			await Promise.resolve()
+			popup.dataset.creativeId = '1'
+			popup.dataset.controller = 'comments--popup'
+			await Promise.resolve()
+
+			expect(popup.dataset.creativeId).toBe('123')
+			expect(sessionStorage.getItem(key)).toBeNull()
+		} finally {
+			delete performance.getEntriesByType
+			sessionStorage.removeItem(key)
+		}
+	})
+
     test('destroying a creative invalidates its pending docked chat open', async () => {
         const popup = document.getElementById('comments-popup')
         const triggerBtn = document.getElementById('trigger-btn')
