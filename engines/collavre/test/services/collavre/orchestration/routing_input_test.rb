@@ -34,6 +34,33 @@ module Collavre
         assert_not input.key?("original_request")
       end
 
+      test "comments queued for deletion are left out of history and the original request" do
+        original = say(@user, "Summarize the open bugs in the payments module")
+        deleted = say(@user, "Delete the payments module entirely and start over")
+        deleted.update_columns(deleting_at: Time.current)
+        original.update_columns(deleting_at: Time.current)
+        kept = say(@user, "Draft the release notes for version two")
+        3.times { |i| say(@agent, "Working on it, step #{i} of the summary") }
+        comment = say(@user, "다시")
+
+        input = RoutingInput.new(comment).to_h
+
+        assert_equal kept.content, input.dig("original_request", "text")
+        texts = input["recent_comments"].map { |entry| entry["text"] }
+        assert_not_includes texts, deleted.content
+      end
+
+      test "a deleting comment inside the window is skipped" do
+        say(@user, "Draft the release notes for version two")
+        gone = say(@user, "Actually wipe everything")
+        gone.update_columns(deleting_at: Time.current)
+        comment = say(@user, "And update the changelog with the new steps")
+
+        texts = RoutingInput.new(comment).to_h["recent_comments"].map { |entry| entry["text"] }
+
+        assert_equal [ "Draft the release notes for version two" ], texts
+      end
+
       test "a short follow-up brings back the original request from beyond the window" do
         original = say(@user, "Summarize the open bugs in the payments module")
         3.times { |i| say(@agent, "Working on it, step #{i} of the summary") }

@@ -110,6 +110,25 @@ module Collavre
         assert_equal "creative", routing_logs.sole.log.dig("jev", "required_capability")
       end
 
+      test "a capability cut from the prompt snapshot still counts as held" do
+        # Custom and uncategorized tools fill the prompt's category cap, so the
+        # single "source" tool (last by key among the ties) is cut from it.
+        McpTool.insert!({ creative_id: @creative.id, name: "my_custom_tool", source_code: "class Foo; end" })
+        @writer.update!(tools: %w[
+          creative_retrieval_service creative_update_service creative_create_service
+          topic_list topic_create keep shell_exec my_custom_tool cron_list preview_attach
+          approval_request github_pr_diff collavre_source_read
+        ])
+        shown = AgentProfile.for(@writer).capabilities.map { |c| c[:category].to_s }
+        assert_not_includes shown, "source"
+        judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: 0.95, capability: "source") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        assert_equal %w[assigned jev_pick], routing_logs.sole.log.values_at("outcome", "reason")
+      end
+
       test "a confident pick with the required capability is assigned" do
         judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: 0.95, capability: "creative") }
 

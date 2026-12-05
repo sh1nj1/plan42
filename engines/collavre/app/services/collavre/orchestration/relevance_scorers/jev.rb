@@ -29,9 +29,10 @@ module Collavre
           candidates.index_with { |agent| @decision.score_for(agent) }
         end
 
-        # Registered tool categories the agent's tools fall in, as strings.
+        # Registered tool categories the agent's tools fall in, as strings: the
+        # complete set, not the truncated list shown to the judge.
         def self.categories_for(agent)
-          AgentProfile.for(agent).capabilities.map { |capability| capability[:category].to_s } - UNOFFERED_CATEGORIES
+          AgentProfile.for(agent).categories - UNOFFERED_CATEGORIES
         end
 
         private

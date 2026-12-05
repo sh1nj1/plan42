@@ -16,7 +16,7 @@ module Collavre
     # when one of the agent's turns finishes, so recent work shows up at the
     # next routing decision. Routing only ever reads.
     class AgentProfile
-      CACHE_VERSION = 1
+      CACHE_VERSION = 2
       CACHE_TTL = 1.hour
       NAME_LIMIT = 60
       ROLE_SUMMARY_LIMIT = 300
@@ -27,7 +27,7 @@ module Collavre
       PATH_LIMIT = 120
       TASK_NAME_LIMIT = 80
 
-      Snapshot = Data.define(:agent_id, :name, :role_summary, :capabilities, :tool_stats, :recent_tasks, :tier) do
+      Snapshot = Data.define(:agent_id, :name, :role_summary, :capabilities, :categories, :tool_stats, :recent_tasks, :tier) do
         # The structure fed to the judge: string keys, plain values, nothing
         # that was not built and truncated by the server.
         def as_judge_option
@@ -89,6 +89,7 @@ module Collavre
           name: @agent.name.to_s.squish.truncate(NAME_LIMIT),
           role_summary: @agent.system_prompt.to_s.squish.truncate(ROLE_SUMMARY_LIMIT),
           capabilities: capabilities,
+          categories: categories,
           tool_stats: tool_stats,
           recent_tasks: recent_tasks,
           tier: LlmTier.for(@agent.llm_model)
@@ -97,11 +98,23 @@ module Collavre
 
       private
 
+      # Prompt-sized view: the MAX_CATEGORIES categories with the most tools.
       def capabilities
-        names = Array(@agent.tools).compact_blank.map(&:to_s).uniq
-        categories = categorize(names)
-        counts = names.map { |name| categories[name] }.tally
-        top_categories(counts).map { |category, count| { category: category, tools: count } }
+        top_categories(category_counts).map { |category, count| { category: category, tools: count } }
+      end
+
+      # Every category the agent has a tool in, untruncated, so eligibility
+      # checks never mistake a category cut from the prompt for a missing one.
+      def categories
+        category_counts.keys.map(&:to_s).sort
+      end
+
+      def category_counts
+        @category_counts ||= begin
+          names = Array(@agent.tools).compact_blank.map(&:to_s).uniq
+          categories = categorize(names)
+          names.map { |name| categories[name] }.tally
+        end
       end
 
       def tool_stats

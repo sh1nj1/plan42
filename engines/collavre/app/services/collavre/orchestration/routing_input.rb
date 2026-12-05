@@ -77,7 +77,9 @@ module Collavre
       end
 
       def earlier
-        Comment.where(creative_id: @comment.creative_id, topic_id: @comment.topic_id, private: false)
+        # public_only also drops comments queued for deletion (deleting_at),
+        # matching what AiAgent::MessageBuilder hands the agent.
+        Comment.public_only.where(creative_id: @comment.creative_id, topic_id: @comment.topic_id)
                .where(id: ...@comment.id).includes(:user).order(id: :desc)
       end
 

@@ -43,6 +43,23 @@ module Collavre
         assert_equal %i[approval cron custom github other preview], capabilities.drop(2).map { |c| c[:category] }
       end
 
+      test "categories list every tool category, including those cut from capabilities" do
+        insert_custom_tool("my_custom_tool")
+        @agent.update!(tools: %w[
+          creative_retrieval_service creative_update_service creative_create_service
+          topic_list topic_create cron_list collavre_source_read preview_attach
+          approval_request github_pr_diff keep my_custom_tool
+        ])
+
+        profile = AgentProfile.for(@agent)
+        shown = profile.capabilities.map { |c| c[:category].to_s }
+
+        assert_operator profile.categories.size, :>, AgentProfile::MAX_CATEGORIES
+        assert_equal profile.categories.sort, profile.categories
+        assert_empty shown - profile.categories
+        assert_not_empty profile.categories - shown
+      end
+
       test "an agent without tools has no capabilities" do
         @agent.update!(tools: [])
 
