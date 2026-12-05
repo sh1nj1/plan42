@@ -253,8 +253,8 @@ module Collavre
       # and the canonical markdown_source, which stores consecutive rich-editor lines one-per-line
       # rather than separated by a blank line.
       #
-      # syntax_highlighter: nil disables comrak's built-in syntect highlighter, which otherwise
-      # bakes a fixed base16-ocean.dark theme into the stored HTML as inline `style=` attributes
+      # Keep the built-in syntect highlighter disabled to avoid baking a fixed
+      # base16-ocean.dark theme into the stored HTML as inline `style=` attributes
       # (e.g. `<pre style="background-color:#2b303b"><span style="color:#bf616a">`). Those inline
       # styles override our theme-aware code_highlight.css palette and are blind to light/dark mode.
       # Disabling it emits a plain `<pre lang="ruby"><code>…</code></pre>`; the client re-tokenizes
@@ -271,10 +271,10 @@ module Collavre
       def render_commonmark(input)
         html = Commonmarker.to_html(input, options: {
           parse: { smart: true },
-          render: { unsafe: true, hardbreaks: true },
+          render: { unsafe: true, hardbreaks: true, github_pre_lang: true, escaped_char_spans: true },
           extension: {
             table: true, strikethrough: true, autolink: true, tasklist: true, tagfilter: true,
-            header_ids: nil
+            shortcodes: true, header_ids: nil
           }
         }, plugins: { syntax_highlighter: nil })
 

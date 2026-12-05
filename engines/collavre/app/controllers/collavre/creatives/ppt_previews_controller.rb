@@ -5,6 +5,14 @@ module Collavre
       before_action :resume_session
       before_action :enforce_creatives_login_policy
 
+      MARKDOWN_PREVIEW = Commonmarker.new(
+        options: {
+          render: { hardbreaks: true, github_pre_lang: true, escaped_char_spans: true },
+          extension: { strikethrough: true, table: true, autolink: true, tasklist: true, shortcodes: true, header_ids: "" }
+        },
+        plugins: { syntax_highlighter: { theme: "base16-ocean.dark" } }
+      )
+
       def show
         @blob = preview_blob
         return if performed?
@@ -28,7 +36,7 @@ module Collavre
           raise PptRenderer::InvalidArchive if @blob.byte_size > 10.megabytes
 
           source = @blob.download.force_encoding(Encoding::UTF_8).scrub
-          @document = @blob.filename.extension.downcase == "md" ? Commonmarker.to_html(source) : source
+          @document = @blob.filename.extension.downcase == "md" ? MARKDOWN_PREVIEW.to_html(source) : source
         end
       end
 
