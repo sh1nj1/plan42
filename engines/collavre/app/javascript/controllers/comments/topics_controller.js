@@ -9,6 +9,7 @@ import { alertDialog, confirmDialog } from "../../lib/utils/dialog"
 import { invalidateCreativeTree } from '../../lib/creative_tree_invalidation'
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import TopicSelectionRestoreState from './topics/selection_restore_state'
+import ReloadTopicSelection from './topics/reload_topic_selection'
 import LastTopicSave from './topics/last_topic_save'
 import LastTopicSaveOrderState, { LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX } from './topics/save_order_state'
 import LastTopicSelfEchoState from './topics/self_echo_state'
@@ -84,7 +85,7 @@ export default class extends Controller {
     }
 
     connect() {
-		this.reloadTopicPick = this.readReloadTopicPick()
+        this.reloadTopicSelection = new ReloadTopicSelection(this)
         this._registerDragDrop()
         this.topics = []
         this.canManageTopics = false
@@ -367,14 +368,9 @@ export default class extends Controller {
                 // fail the lookup in restoreSelection(), drop the user on Main
                 // and then persist Main as the new creative's saved topic.
                 const skipLastTopicReconciliation = staleLastTopicSnapshot || deferLastTopicReconciliation
-				if (!skipLastTopicReconciliation) {
-					this.restoreReloadTopicPick(creativeId, selectionEpoch)
-				}
-                const pickWon = !skipLastTopicReconciliation && !this.pendingPickWasSupersededWhileClosed(
-                    effectiveCreativeId,
-                    snapshotTopicId,
-                    snapshotTopicRevision
-                ) && this.pickOutranks(selectionEpoch, creativeId, topics, this.archivedTopics)
+                const pickWon = !skipLastTopicReconciliation && this.reloadTopicSelection.reconcile(
+                    creativeId, effectiveCreativeId, selectionEpoch, { topicId: snapshotTopicId, revision: snapshotTopicRevision }
+                )
                 let keepEmptySelection = false
                 if (skipLastTopicReconciliation) {
                     // The GET has a server ordering token, but this save has neither
@@ -1176,7 +1172,7 @@ export default class extends Controller {
         }
         if (reveal) this.revealArchivedTopic(id)
         this.updateSelectionUI(id, { pick, persist, pending: pick, userInitiated })
-		if (userInitiated && pick && persist) this.rememberReloadTopicPick(id)
+        if (userInitiated && pick && persist) this.reloadTopicSelection.remember(id)
         if (id) {
             this.clearNewMessageBadge(id)
         }
@@ -1430,7 +1426,7 @@ export default class extends Controller {
     async selectCreatedTopic(id) {
         this._topicScrollInterrupted = false
         this.applySelection(id, { pending: true })
-        this.rememberReloadTopicPick(id)
+        this.reloadTopicSelection.remember(id)
         // Flush before loading topics so the response can include the new preference.
         await this.flushSaveLastTopic(id)
         await this.loadTopics()
@@ -1583,61 +1579,6 @@ export default class extends Controller {
             this.clearUrlTopicId(urlTopicId)
         }
     }
-
-	// Keep a pending pick in this tab until the debounced preference save settles.
-	get reloadTopicPickKey() {
-		const userId = document.body.dataset.currentUserId
-		return userId && `collavre:pending-topic-pick:${userId}`
-	}
-
-	readReloadTopicPick() {
-		try {
-			return JSON.parse(this.reloadTopicPickKey && sessionStorage.getItem(this.reloadTopicPickKey) || 'null')
-		} catch {
-			return null
-		}
-	}
-
-	rememberReloadTopicPick(id) {
-		const key = this.reloadTopicPickKey
-		const creativeId = String(this.creativeId)
-		if (!key || creativeId !== String(this._renderedCreativeId)) return
-
-		this.reloadTopicPick = undefined
-		try {
-			sessionStorage.setItem(key, JSON.stringify({ creativeId, topicId: id ? String(id) : "" }))
-		} catch {
-			// The server preference still saves when session storage is unavailable.
-		}
-	}
-
-	restoreReloadTopicPick(creativeId, selectionEpoch) {
-		const pick = this.reloadTopicPick
-		if (!pick || pick.creativeId !== String(creativeId)) return
-
-		this.reloadTopicPick = undefined
-		const validTopic = pick.topicId === "" || [...this.topics, ...this.archivedTopics]
-			.some(topic => String(topic.id) === pick.topicId)
-		if (!validTopic || this.hasDeepLinkSelection || this.selectionEpoch !== selectionEpoch || this._pendingPick) {
-			this.clearReloadTopicPick(pick.creativeId, pick.topicId)
-			return
-		}
-
-		this.selectionState.recordPick(creativeId, pick.topicId, { pending: true })
-	}
-
-	clearReloadTopicPick(creativeId, topicId) {
-		const matches = pick => pick?.creativeId === String(creativeId) &&
-			(topicId === undefined || pick.topicId === topicId)
-		if (matches(this.reloadTopicPick)) this.reloadTopicPick = undefined
-		if (!matches(this.readReloadTopicPick())) return
-
-		try {
-			sessionStorage.removeItem(this.reloadTopicPickKey)
-		} catch {
-			// Storage may become unavailable while the save is in flight.
-		}
-	}
 
     debounceSaveLastTopic(id) {
         this.cancelPendingSaveLastTopic()
@@ -2284,6 +2225,11 @@ export default class extends Controller {
         if (!preservePendingSelfEchoes) this.dropPendingSelfEchoes()
     }
 
+    followBroadcastTopic(id, orphanedSelfEcho) {
+        this.reloadTopicSelection.clear(this.creativeId)
+        this.selectTopic(id, orphanedSelfEcho ? { pick: false, persist: false } : undefined)
+    }
+
     handleTopicMessage(data) {
         if (!data) return
 
@@ -2355,14 +2301,10 @@ export default class extends Controller {
                 // the debounce with the broadcast's own value, so only the path
                 // that does not follow has anything to cancel.
                 if (!this.hasDeepLinkSelection) {
-					this.clearReloadTopicPick(this.creativeId)
                     // The save belonged to the controller Turbo replaced, not to a
                     // new pick in this one. Reflect its committed preference without
                     // creating another pending pick or writing it back to the server.
-                    this.selectTopic(
-                        newTopicId,
-                        orphanedSelfEcho ? { pick: false, persist: false } : undefined
-                    )
+                    this.followBroadcastTopic(newTopicId, orphanedSelfEcho)
                 }
             }
             return

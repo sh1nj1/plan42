@@ -40,12 +40,12 @@ describe('TopicsController user-created topic scrolling', () => {
     controller.creativeIdValue = '42'
     controller._renderedCreativeId = '42'
     document.body.dataset.currentUserId = '7'
-    controller.rememberReloadTopicPick('3')
+    controller.reloadTopicSelection.remember('3')
     controller._topicScrollInterrupted = true
     controller.debounceSaveLastTopic = jest.fn()
     reloadPickAtSave = null
     saveLastTopic.mockImplementation(async () => {
-      reloadPickAtSave = controller.readReloadTopicPick()
+      reloadPickAtSave = controller.reloadTopicSelection.read()
       return true
     })
     interruptionStatesAtLoad = []
@@ -74,7 +74,7 @@ describe('TopicsController user-created topic scrolling', () => {
     await controller.createTopic('New topic')
 
     expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '9' })
-    expect(controller.readReloadTopicPick()).toBeNull()
+    expect(controller.reloadTopicSelection.read()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })
@@ -88,7 +88,7 @@ describe('TopicsController user-created topic scrolling', () => {
     await controller.createTopicAndMoveComments(['comment-1'], 'Moved comments')
 
     expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '10' })
-    expect(controller.readReloadTopicPick()).toBeNull()
+    expect(controller.reloadTopicSelection.read()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })
@@ -102,7 +102,7 @@ describe('TopicsController user-created topic scrolling', () => {
     await controller.createTopicWithAgent({ id: 5, name: 'Reviewer' })
 
     expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '11' })
-    expect(controller.readReloadTopicPick()).toBeNull()
+    expect(controller.reloadTopicSelection.read()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })

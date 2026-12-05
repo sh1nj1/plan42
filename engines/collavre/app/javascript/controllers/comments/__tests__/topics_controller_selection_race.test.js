@@ -78,7 +78,7 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     controller.selectTopic(pick, { userInitiated: true })
     controller.cancelPendingSaveLastTopic()
     expect(saveLastTopic).not.toHaveBeenCalled()
-    expect(controller.readReloadTopicPick()).toEqual({ creativeId: '42', topicId: pick })
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: pick })
 
     const replacement = controller.element.cloneNode(true)
     controller.element.replaceWith(replacement)
@@ -98,13 +98,13 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     if (creative === '42' && !query && pick === expected) {
       await controller.flushSaveLastTopic(pick)
       expect(saveLastTopic).toHaveBeenCalledWith('42', pick || null, expect.any(String), expect.anything())
-      expect(controller.readReloadTopicPick()).toBeNull()
+      expect(controller.reloadTopicSelection.read()).toBeNull()
     }
   })
 
   test('restores the server preference when the stored browser selection is malformed', async () => {
     document.body.dataset.currentUserId = '7'
-    sessionStorage.setItem(controller.reloadTopicPickKey, '{')
+    sessionStorage.setItem(controller.reloadTopicSelection.storageKey, '{')
 
     const replacement = controller.element.cloneNode(true)
     controller.element.replaceWith(replacement)
@@ -123,15 +123,37 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
     expect(saveLastTopic).not.toHaveBeenCalled()
   })
 
+  test('a broadcast supersedes a reload selection before the topic list loads', async () => {
+    document.body.dataset.currentUserId = '7'
+    controller.selectTopic('3', { userInitiated: true })
+    controller.cancelPendingSaveLastTopic()
+
+    const replacement = controller.element.cloneNode(true)
+    controller.element.replaceWith(replacement)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    controller = application.getControllerForElementAndIdentifier(replacement, 'comments--topics')
+    controller.creativeIdValue = '42'
+    controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2 })
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ topics: TOPICS, last_topic_id: 2, main_topic_id: 1 }),
+    })
+
+    await controller.loadTopics()
+
+    expect(controller.currentTopicId).toBe('2')
+    expect(controller.reloadTopicSelection.read()).toBeNull()
+  })
+
   test('a newer selection from another tab supersedes the pending reload selection', () => {
     document.body.dataset.currentUserId = '7'
     controller.selectTopic('3', { userInitiated: true })
-    expect(controller.readReloadTopicPick()).toEqual({ creativeId: '42', topicId: '3' })
+    expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '3' })
 
     controller.handleTopicMessage({ action: 'last_topic_changed', last_topic_id: 2 })
 
     expect(controller.currentTopicId).toBe('2')
-    expect(controller.readReloadTopicPick()).toBeNull()
+    expect(controller.reloadTopicSelection.read()).toBeNull()
     expect(saveLastTopic).not.toHaveBeenCalled()
   })
 
