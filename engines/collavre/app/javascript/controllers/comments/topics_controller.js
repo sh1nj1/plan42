@@ -2349,6 +2349,7 @@ export default class extends Controller {
         // Auto-select the new topic if created by the current user
         const currentUserId = document.body.dataset.currentUserId
         if (data.user_id && currentUserId && String(data.user_id) === String(currentUserId)) {
+            this.reloadTopicSelection.remember(data.topic.id)
             this.selectTopic(String(data.topic.id))
         } else {
             this.restoreSelection()

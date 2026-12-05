@@ -993,6 +993,18 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
       expect(saveLastTopic).toHaveBeenLastCalledWith('42', '2', expect.any(String), expect.anything())
     })
 
+    test('replaces a pending reload selection with a topic created in another tab', async () => {
+      document.body.dataset.currentUserId = '7'
+      controller.selectTopic('3', { userInitiated: true })
+
+      broadcastCreate('7')
+
+      expect(controller.currentTopicId).toBe('4')
+      expect(controller.reloadTopicSelection.read()).toEqual({ creativeId: '42', topicId: '4' })
+      await controller.flushSaveLastTopic('4')
+      expect(controller.reloadTopicSelection.read()).toBeNull()
+    })
+
     // The same broadcast for a topic this user created elsewhere auto-selects
     // it, and that is intent — it still has to outrank the landing answer.
     test('the auto-select of the user\'s own new topic still outranks the response', async () => {
