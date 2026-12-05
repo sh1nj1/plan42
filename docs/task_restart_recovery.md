@@ -85,6 +85,11 @@ The implementation targets the installed Solid Queue 1.7.0 behavior:
   so a still-unwinding earlier thread finds itself superseded: its error path
   (`fail_turn!`) is locked and fenced like its other writes and neither marks
   the recovered turn `failed` nor records a failed execution for the job.
+  Its `ensure` (`settle_attempt!`) likewise checks the fence and releases the
+  agent slot under that task lock. The slot is keyed by task ID, so a release
+  decided on an unlocked read could erase the reservation the resumed attempt
+  just made; locked, the release either lands before the attempt is retired
+  or is skipped as superseded.
   A re-run that finds its turn already ended (`done`/`failed`/`cancelled`/
   `escalated`) releases the agent slot and drains the topic queue: Stop may
   have cancelled it after the claim was released and before this run claimed

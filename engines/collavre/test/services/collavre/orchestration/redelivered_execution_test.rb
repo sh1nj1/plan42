@@ -114,6 +114,49 @@ module Collavre
         assert_equal "suspended", @task.reload.status
       end
 
+      test "the earlier worker's ensure does not release the slot of the attempt resumed under it" do
+        old_generation = ExecutionFence.generation(@task)
+        tracker = ResourceTracker.for(@agent)
+        tracker.reset!
+        # The earlier worker read its row, then stalled before settling.
+        stale_row = Task.find(@task.id)
+
+        redeliver
+        # The resumed attempt reserves the same task-keyed slot.
+        tracker.reserve!(@task.id)
+
+        Task.stub(:find_by, stale_row) do
+          AiAgentJob.new.send(:settle_attempt!, @task, old_generation, tracker)
+        end
+        assert_equal 1, tracker.active_jobs
+      ensure
+        tracker&.reset!
+      end
+
+      test "the current attempt's ensure still releases its slot" do
+        tracker = ResourceTracker.for(@agent)
+        tracker.reset!
+        tracker.reserve!(@task.id)
+
+        AiAgentJob.new.send(:settle_attempt!, @task, ExecutionFence.generation(@task), tracker)
+        assert_equal 0, tracker.active_jobs
+      ensure
+        tracker&.reset!
+      end
+
+      test "an attempt whose task is gone still releases its slot" do
+        tracker = ResourceTracker.for(@agent)
+        tracker.reset!
+        tracker.reserve!(@task.id)
+        generation = ExecutionFence.generation(@task)
+        @task.delete
+
+        AiAgentJob.new.send(:settle_attempt!, @task, generation, tracker)
+        assert_equal 0, tracker.active_jobs
+      ensure
+        tracker&.reset!
+      end
+
       test "an error on the current attempt still fails the turn and re-raises" do
         error = StandardError.new("provider error")
         raised = assert_raises(StandardError) do
