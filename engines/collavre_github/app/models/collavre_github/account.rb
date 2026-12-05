@@ -27,9 +27,15 @@ module CollavreGithub
     # not revoked. GitHub may keep the previous token valid alongside the new
     # one, so a previous token that was lent is retired: TokenRotation revokes
     # it once the lease it was lent under (plus grace) has run out.
+    # GitHub may also return the token it already issued; that value is still
+    # out on its lease, so its lease tracking is kept for TokenRotation.
     def assign_fresh_token(new_token)
-      retire_lent_token unless token == new_token
-      assign_attributes(token: new_token, token_leased_until: nil, token_lent_at: nil, token_revoked_at: nil)
+      if token == new_token
+        assign_attributes(token_revoked_at: nil)
+      else
+        retire_lent_token
+        assign_attributes(token: new_token, token_leased_until: nil, token_lent_at: nil, token_revoked_at: nil)
+      end
     end
 
     # Replaces the retired tokens still waiting for revocation (entries with

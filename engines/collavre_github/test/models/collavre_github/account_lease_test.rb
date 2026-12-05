@@ -69,6 +69,18 @@ module CollavreGithub
       assert_nil @account.retired_tokens
     end
 
+    test "the same token from GitHub keeps its lease so it is still rotated on time" do
+      lent_at = 1.hour.ago.change(usec: 0)
+      leased_until = 1.minute.from_now.change(usec: 0)
+      @account.update!(token: "gho_lent", token_lent_at: lent_at, token_leased_until: leased_until,
+                       token_revoked_at: 1.minute.ago)
+
+      @account.assign_fresh_token("gho_lent")
+
+      assert_equal [ "gho_lent", lent_at, leased_until, nil ],
+                   [ @account.token, @account.token_lent_at, @account.token_leased_until, @account.token_revoked_at ]
+    end
+
     test "rotation is due ROTATION_GRACE after the lease ends" do
       now = Time.current.change(usec: 0)
       @account.update!(token_leased_until: now - Account::ROTATION_GRACE)

@@ -74,8 +74,11 @@ module CollavreGithub
 
     # Everything that TokenRotation may change, or the owner may switch off,
     # since the checks above is checked again under the row lock.
-    def lend(account, now = Time.current)
+    # The clock is read after the lock is acquired: waiting on a rotation
+    # must not let a stale time slip past the MAX_LEASE_SPAN cap.
+    def lend(account)
       result = account.with_lock do
+        now = Time.current
         refuse!(:reconnect_required) if account.reconnect_required?
         refuse!(:agent_access_disabled) if @agent && !account.agent_access_enabled?
         next :revoked if account.lease_exhausted?(now) && renew_token(account, now) == :revoked

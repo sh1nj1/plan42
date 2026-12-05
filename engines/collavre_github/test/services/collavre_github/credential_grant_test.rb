@@ -64,6 +64,24 @@ module CollavreGithub
       end
     end
 
+    test "the lease cap is judged by the clock after the lock, not before it" do
+      now = Time.current.change(usec: 0)
+      @account.update!(token_lent_at: now - Account::MAX_LEASE_SPAN + 1.minute, token_leased_until: now + 1.minute)
+      stub_reset(status: 200, body: { token: "gho_renewed" })
+      waiting = CollavreGithub::Account.find(@account.id)
+      # The lock is acquired only after the cap has passed (e.g. behind a rotation).
+      test_case = self
+      waiting.define_singleton_method(:with_lock) do |*args, &block|
+        test_case.travel(2.minutes)
+        super(*args, &block)
+      end
+
+      travel_to(now) do
+        lease = CollavreGithub::Account.stub(:find_by, waiting) { with_app_settings { grant } }
+        assert_equal "gho_renewed", lease.token
+      end
+    end
+
     test "a token GitHub dropped while renewing is refused and marked for reconnect" do
       @account.update!(token_lent_at: 3.hours.ago, token_leased_until: 1.hour.ago)
       stub_reset(status: 404, body: { message: "Not Found" })
