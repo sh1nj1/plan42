@@ -10,6 +10,8 @@ module Collavre
     # - primary_first: Primary agent responds, others only if primary unavailable
     # - round_robin: Rotate between agents for each message
     # - bid: Select agent based on relevance score (RelevanceScorer.default)
+    # - jev_bid: The Jev routing judge picks the responder or nobody, falling
+    #   back to bid when unsure or unavailable (see JevBid)
     #
     class Arbiter
       # Default confidence threshold for bid strategy
@@ -97,6 +99,8 @@ module Collavre
           strategy_round_robin(candidates)
         when "bid"
           strategy_bid(candidates)
+        when "jev_bid"
+          JevBid.new(@context, policy_resolver: @policy_resolver, fallback: method(:strategy_bid)).call(candidates)
         else
           # Unknown strategy, default to all
           Rails.logger.warn("[Arbiter] Unknown strategy '#{strategy}', falling back to 'all'")
@@ -182,8 +186,8 @@ module Collavre
 
         scored = scorer.score_all(candidates).map { |agent, score| { agent: agent, score: score } }
 
-        # Sort by score descending
-        scored.sort_by! { |s| -s[:score] }
+        # Sort by score descending; equal scores keep the candidates' order
+        scored.sort_by!.with_index { |s, index| [ -s[:score], index ] }
 
         # Return highest scoring agent if above threshold
         best = scored.first

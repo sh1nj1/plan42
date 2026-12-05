@@ -25,6 +25,13 @@ module Collavre
   #     "primary_agent_id": 123
   #   }
   #
+  #   Arbitration policy (jev_bid, e.g. as a Creative-scoped override to try
+  #   AI routing on one workspace):
+  #   {
+  #     "strategy": "jev_bid",
+  #     "confidence_threshold": 0.3
+  #   }
+  #
   #   Arbitration policy (round_robin):
   #   {
   #     "strategy": "round_robin",
@@ -44,7 +51,7 @@ module Collavre
     POLICY_TYPES = %w[matching arbitration scheduling stuck_detection collaboration].freeze
 
     # Arbitration strategies
-    ARBITRATION_STRATEGIES = %w[all primary_first round_robin bid].freeze
+    ARBITRATION_STRATEGIES = %w[all primary_first round_robin bid jev_bid].freeze
 
     # Validations
     validates :policy_type, presence: true, inclusion: { in: POLICY_TYPES }

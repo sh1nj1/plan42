@@ -84,6 +84,51 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
     assert_equal 10, override.priority
   end
 
+  test "lists jev_bid among the arbitration strategies" do
+    get collavre.admin_orchestration_path
+
+    assert_select "code", "jev_bid"
+    assert_includes response.body, I18n.t("admin.orchestration.strategy_jev_bid")
+  end
+
+  test "accepts jev_bid as a creative-scoped arbitration override" do
+    yaml = <<~YAML
+      arbitration:
+        global:
+          strategy: bid
+        overrides:
+          - scope_type: Creative
+            scope_id: 77
+            config:
+              strategy: jev_bid
+    YAML
+
+    patch collavre.admin_orchestration_path, params: { policies_yaml: yaml }
+
+    assert_redirected_to collavre.admin_orchestration_path
+    assert_equal "jev_bid", Collavre::OrchestratorPolicy.find_by(scope_type: "Creative", scope_id: 77).arbitration_strategy
+  end
+
+  test "rejects an unknown arbitration strategy" do
+    yaml = <<~YAML
+      arbitration:
+        global:
+          strategy: all
+        overrides:
+          - scope_type: Topic
+            scope_id: 5
+            config:
+              strategy: telepathy
+    YAML
+
+    patch collavre.admin_orchestration_path, params: { policies_yaml: yaml }
+
+    assert_response :unprocessable_entity
+    assert_includes flash[:alert], "telepathy"
+    assert_includes flash[:alert], "jev_bid"
+    assert_equal 0, Collavre::OrchestratorPolicy.count
+  end
+
   test "should reject invalid yaml syntax" do
     invalid_yaml = "arbitration:\n  global: [invalid yaml"
 

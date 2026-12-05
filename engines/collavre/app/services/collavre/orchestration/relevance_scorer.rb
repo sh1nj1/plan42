@@ -41,6 +41,8 @@ module Collavre
       end
 
       register DEFAULT_KEY, "Collavre::Orchestration::RelevanceScorers::Heuristic"
+      # One Jev judge call for every candidate; backs the "jev_bid" strategy.
+      register :jev, "Collavre::Orchestration::RelevanceScorers::Jev"
 
       def initialize(context, policy_resolver: nil)
         @context = context
