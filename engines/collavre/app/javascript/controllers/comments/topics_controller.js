@@ -1414,11 +1414,7 @@ export default class extends Controller {
 
             if (response.ok) {
                 const topic = await response.json()
-                this._topicScrollInterrupted = false
-                this.currentTopicId = topic.id
-                // Flush save immediately so loadTopics gets the correct value from server
-                await this.flushSaveLastTopic(topic.id)
-                await this.loadTopics()
+                await this.selectCreatedTopic(topic.id)
                 // Dispatch change event manually since we skipped the click handler
                 this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
             } else {
@@ -1429,6 +1425,15 @@ export default class extends Controller {
         } finally {
             this.creating = false
         }
+    }
+
+    async selectCreatedTopic(id) {
+        this._topicScrollInterrupted = false
+        this.applySelection(id, { pending: true })
+        this.rememberReloadTopicPick(id)
+        // Flush before loading topics so the response can include the new preference.
+        await this.flushSaveLastTopic(id)
+        await this.loadTopics()
     }
 
     // Priority: overrideTopicId (one-shot, set by deep-link) → URL topic_id → serverLastTopicId.
@@ -2504,10 +2509,7 @@ export default class extends Controller {
 
         const result = await createTopicWithComments(this.creativeId, name, commentIds)
         if (result.ok) {
-            this._topicScrollInterrupted = false
-            this.currentTopicId = result.topic.id
-            await this.flushSaveLastTopic(result.topic.id)
-            await this.loadTopics()
+            await this.selectCreatedTopic(result.topic.id)
             this.dispatch("change", { detail: { topicId: result.topic.id, mainTopicId: this.mainTopicId } })
 
             // Clear selection in list controller
@@ -2609,10 +2611,7 @@ export default class extends Controller {
 
             if (response.ok) {
                 const topic = await response.json()
-                this._topicScrollInterrupted = false
-                this.currentTopicId = topic.id
-                await this.flushSaveLastTopic(topic.id)
-                await this.loadTopics()
+                await this.selectCreatedTopic(topic.id)
                 this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
             } else {
                 // Dropping an agent that has no feedback access here is now

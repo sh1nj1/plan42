@@ -5,11 +5,12 @@
 import { jest } from '@jest/globals'
 
 const createTopicWithComments = jest.fn()
+const saveLastTopic = jest.fn()
 
 jest.unstable_mockModule('../../../lib/api/topics', () => ({
   fetchNextTopicName: jest.fn(),
   createTopicWithComments,
-  saveLastTopic: jest.fn(),
+  saveLastTopic,
 }))
 
 const { Application } = await import('@hotwired/stimulus')
@@ -18,6 +19,7 @@ const TopicsController = (await import('../topics_controller')).default
 describe('TopicsController user-created topic scrolling', () => {
   let application
   let controller
+  let reloadPickAtSave
   let interruptionStatesAtLoad
 
   beforeEach(async () => {
@@ -36,9 +38,16 @@ describe('TopicsController user-created topic scrolling', () => {
       document.getElementById('topics'), 'comments--topics'
     )
     controller.creativeIdValue = '42'
+    controller._renderedCreativeId = '42'
+    document.body.dataset.currentUserId = '7'
+    controller.rememberReloadTopicPick('3')
     controller._topicScrollInterrupted = true
     controller.debounceSaveLastTopic = jest.fn()
-    controller.flushSaveLastTopic = jest.fn().mockResolvedValue()
+    reloadPickAtSave = null
+    saveLastTopic.mockImplementation(async () => {
+      reloadPickAtSave = controller.readReloadTopicPick()
+      return true
+    })
     interruptionStatesAtLoad = []
     controller.loadTopics = jest.fn(async () => {
       interruptionStatesAtLoad.push(controller._topicScrollInterrupted)
@@ -50,6 +59,8 @@ describe('TopicsController user-created topic scrolling', () => {
     application.stop()
     document.head.innerHTML = ''
     document.body.innerHTML = ''
+    delete document.body.dataset.currentUserId
+    sessionStorage.clear()
     jest.clearAllMocks()
     delete global.fetch
   })
@@ -62,6 +73,8 @@ describe('TopicsController user-created topic scrolling', () => {
 
     await controller.createTopic('New topic')
 
+    expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '9' })
+    expect(controller.readReloadTopicPick()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })
@@ -74,6 +87,8 @@ describe('TopicsController user-created topic scrolling', () => {
 
     await controller.createTopicAndMoveComments(['comment-1'], 'Moved comments')
 
+    expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '10' })
+    expect(controller.readReloadTopicPick()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })
@@ -86,6 +101,8 @@ describe('TopicsController user-created topic scrolling', () => {
 
     await controller.createTopicWithAgent({ id: 5, name: 'Reviewer' })
 
+    expect(reloadPickAtSave).toEqual({ creativeId: '42', topicId: '11' })
+    expect(controller.readReloadTopicPick()).toBeNull()
     expect(controller.loadTopics).toHaveBeenCalledTimes(1)
     expect(interruptionStatesAtLoad).toEqual([false])
   })
