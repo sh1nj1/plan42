@@ -24,6 +24,10 @@ module Collavre
     end
     # A delivered job must show a heartbeat or event within this window, or it
     # is offered again: the proxy may have restarted mid-poll.
+    # Known limit: LIVENESS only applies once the first event arrives. Before
+    # that, the first heartbeat lands HEARTBEAT_INTERVAL after the claim, so a
+    # stall of about LEASE - HEARTBEAT_INTERVAL can redeliver a live job. The
+    # same proxy ignores it; a restarted or second proxy may run the CLI twice.
     LEASE = 30.seconds
     # Polls arrive at least every 25 s while the proxy runs.
     CONNECTED_WINDOW = 45.seconds
