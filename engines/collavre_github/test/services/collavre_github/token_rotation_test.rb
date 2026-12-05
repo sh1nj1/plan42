@@ -71,7 +71,51 @@ module CollavreGithub
       assert_not_requested :patch, RESET_URL
     end
 
+    test "revokes retired tokens whose lease ran out and keeps the rest" do
+      @account.assign_retired_tokens([
+        { "token" => "gho_due", "revoke_after" => (@now - 1.minute).iso8601 },
+        { "token" => "gho_gone", "revoke_after" => @now.iso8601 },
+        { "token" => "gho_flaky", "revoke_after" => @now.iso8601 },
+        { "token" => "gho_later", "revoke_after" => (@now + 5.minutes).iso8601 }
+      ])
+      @account.save!
+      due = stub_delete("gho_due", 204)
+      stub_delete("gho_gone", 404)
+      stub_delete("gho_flaky", 500)
+
+      assert_equal 2, revoke_retired
+
+      assert_requested due
+      @account.reload
+      assert_equal %w[gho_flaky gho_later], @account.retired_tokens.map { |entry| entry["token"] }
+      assert_equal @now, @account.retired_tokens_due_at
+      assert_equal "gho_old", @account.token
+    end
+
+    test "clears the retired tokens once all are revoked" do
+      @account.assign_retired_tokens([ { "token" => "gho_due", "revoke_after" => @now.iso8601 } ])
+      @account.save!
+      stub_delete("gho_due", 204)
+
+      assert_equal 0, revoke_retired
+
+      @account.reload
+      assert_equal [ nil, nil ], [ @account.retired_tokens, @account.retired_tokens_due_at ]
+    end
+
     private
+
+    def stub_delete(token, status)
+      stub_request(:delete, RESET_URL).with(basic_auth: [ "client-123", "secret-456" ], body: { access_token: token }.to_json)
+        .to_return(status: status, body: status == 204 ? "" : { message: "x" }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+    end
+
+    def revoke_retired
+      Collavre::IntegrationSettings::Resolver.stub(:get, ->(key) { @settings[key] }) do
+        TokenRotation.revoke_retired(@account, now: @now)
+      end
+    end
 
     def rotate
       Collavre::IntegrationSettings::Resolver.stub(:get, ->(key) { @settings[key] }) do

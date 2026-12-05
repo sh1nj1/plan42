@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_000002) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -507,6 +507,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
     t.string "github_uid", null: false
     t.string "login", null: false
     t.string "name"
+    t.text "retired_tokens"
+    t.datetime "retired_tokens_due_at"
     t.string "token", null: false
     t.datetime "token_expires_at"
     t.datetime "token_leased_until"
@@ -516,6 +518,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["github_uid"], name: "index_github_accounts_on_github_uid", unique: true
+    t.index ["retired_tokens_due_at"], name: "index_github_accounts_on_retired_tokens_due_at"
     t.index ["token_leased_until"], name: "index_github_accounts_on_token_leased_until"
     t.index ["user_id"], name: "index_github_accounts_on_user_id", unique: true
   end

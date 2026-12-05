@@ -41,6 +41,34 @@ module CollavreGithub
                    [ @account.token, @account.token_lent_at, @account.token_leased_until, @account.token_revoked_at ]
     end
 
+    test "a fresh token retires the lent token until its lease and grace run out" do
+      now = Time.current.change(usec: 0)
+      @account.update!(token: "gho_lent", token_lent_at: now - 1.hour, token_leased_until: now + 5.minutes)
+
+      @account.assign_fresh_token("gho_fresh")
+      @account.save!
+
+      due_at = now + 5.minutes + Account::ROTATION_GRACE
+      assert_equal [ { "token" => "gho_lent", "revoke_after" => due_at.iso8601 } ], @account.reload.retired_tokens
+      assert_equal due_at, @account.retired_tokens_due_at
+      assert_equal [ @account ], Account.retirement_due(due_at).to_a
+      assert_empty Account.retirement_due(due_at - 1.second)
+
+      @account.update!(token_lent_at: now, token_leased_until: now + Account::LEASE_DURATION)
+      @account.assign_fresh_token("gho_second")
+      assert_equal %w[gho_lent gho_fresh], @account.retired_tokens.map { |entry| entry["token"] }
+      assert_equal due_at, @account.retired_tokens_due_at
+    end
+
+    test "a fresh token retires nothing when the old one was never lent or is the same" do
+      @account.assign_fresh_token("gho_fresh")
+      assert_nil @account.retired_tokens
+
+      @account.update!(token_lent_at: Time.current, token_leased_until: 1.minute.from_now)
+      @account.assign_fresh_token("gho_fresh")
+      assert_nil @account.retired_tokens
+    end
+
     test "rotation is due ROTATION_GRACE after the lease ends" do
       now = Time.current.change(usec: 0)
       @account.update!(token_leased_until: now - Account::ROTATION_GRACE)

@@ -16,6 +16,10 @@ module CollavreGithub
       new(account, now).call
     end
 
+    def self.revoke_retired(account, now: Time.current)
+      new(account, now).revoke_retired
+    end
+
     def initialize(account, now)
       @account = account
       @now = now
@@ -41,7 +45,31 @@ module CollavreGithub
       :revoked
     end
 
+    # Revokes the retired tokens (Account#assign_fresh_token) whose lease has
+    # run out. A token GitHub no longer knows (404) counts as revoked; on any
+    # other failure the token stays for the next run. Returns how many remain.
+    def revoke_retired
+      @account.with_lock do
+        remaining = Array(@account.retired_tokens).reject { |entry| revoke_due?(entry) }
+        @account.assign_retired_tokens(remaining)
+        @account.save!
+        remaining.size
+      end
+    end
+
     private
+
+    def revoke_due?(entry)
+      return false if Time.zone.parse(entry["revoke_after"]) > @now
+
+      # Octokit returns false for a 404 (the token is already gone); either way
+      # the token no longer works.
+      app_client.delete_app_token(entry["token"])
+      true
+    rescue Octokit::Error, Faraday::Error => e
+      Rails.logger.warn("[CollavreGithub::TokenRotation] account=#{@account.id} retired token revoke failed: #{e.class}")
+      false
+    end
 
     def app_client
       options = { client_id: setting(:github_client_id), client_secret: setting(:github_client_secret),

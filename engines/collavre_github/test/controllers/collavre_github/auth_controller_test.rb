@@ -141,6 +141,7 @@ module CollavreGithub
         name: "Old Name",
         token: "ghp-old-token",
         avatar_url: "https://old.avatar",
+        token_lent_at: 10.minutes.ago,
         token_leased_until: 1.minute.from_now,
         token_revoked_at: 1.minute.ago
       )
@@ -168,6 +169,7 @@ module CollavreGithub
       assert_equal "https://new.avatar", existing.avatar_url
       assert_nil existing.token_leased_until
       assert_not existing.reconnect_required?
+      assert_equal [ "ghp-old-token" ], existing.retired_tokens.map { |entry| entry["token"] }
     ensure
       OmniAuth.config.test_mode = false
       OmniAuth.config.mock_auth[:github] = nil

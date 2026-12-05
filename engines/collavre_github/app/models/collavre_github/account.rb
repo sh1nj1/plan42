@@ -16,14 +16,27 @@ module CollavreGithub
     has_many :repository_links, class_name: "CollavreGithub::RepositoryLink",
              foreign_key: :github_account_id, dependent: :destroy
 
+    serialize :retired_tokens, coder: JSON
     encrypts :token, deterministic: false
+    encrypts :retired_tokens, deterministic: false
 
     scope :rotation_due, ->(now = Time.current) { where(token_leased_until: ..(now - ROTATION_GRACE)) }
+    scope :retirement_due, ->(now = Time.current) { where(retired_tokens_due_at: ..now) }
 
     # A token just issued by GitHub (OAuth callback): not lent anywhere yet and
-    # not revoked.
+    # not revoked. GitHub may keep the previous token valid alongside the new
+    # one, so a previous token that was lent is retired: TokenRotation revokes
+    # it once the lease it was lent under (plus grace) has run out.
     def assign_fresh_token(new_token)
+      retire_lent_token unless token == new_token
       assign_attributes(token: new_token, token_leased_until: nil, token_lent_at: nil, token_revoked_at: nil)
+    end
+
+    # Replaces the retired tokens still waiting for revocation (entries with
+    # "token" and "revoke_after").
+    def assign_retired_tokens(entries)
+      due_at = entries.map { |entry| Time.zone.parse(entry["revoke_after"]) }.min
+      assign_attributes(retired_tokens: entries.presence, retired_tokens_due_at: due_at)
     end
 
     def reconnect_required?
@@ -50,6 +63,15 @@ module CollavreGithub
       lent_at = token_lent_at || now
       leased_until = [ [ token_leased_until, now + LEASE_DURATION ].compact.max, lent_at + MAX_LEASE_SPAN ].min
       update!(token_lent_at: lent_at, token_leased_until: leased_until)
+    end
+
+    private
+
+    def retire_lent_token
+      return unless token_lent_at && token.present?
+
+      revoke_after = (token_leased_until || Time.current) + ROTATION_GRACE
+      assign_retired_tokens(Array(retired_tokens) + [ { "token" => token, "revoke_after" => revoke_after.iso8601 } ])
     end
   end
 end
