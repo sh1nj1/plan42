@@ -22,7 +22,7 @@ class LoopStatusButtonTest < ApplicationSystemTestCase
   end
 
   test "the popup shows the creative loop with its control hint" do
-    visit collavre.creatives_path(id: @task.id)
+    visit collavre.creatives_path(id: @task.id, open_comments: true)
 
     assert_selector "#comments-popup", wait: 10
     assert_selector "[data-comments--loop-status-target='button'][title='Paused (2/5) — click to resume']", wait: 10
