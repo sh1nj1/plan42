@@ -14,6 +14,21 @@ module Collavre
       assert_equal expected, MarkdownConverter.html_to_markdown(input)
     end
 
+    test "html_to_markdown keeps backslash sequences inside restored tables" do
+      html = "<table><tr><th>re</th></tr><tr><td>a\\1b</td></tr></table>"
+
+      # The cell escaper doubles the backslash; restoring the placeholder must
+      # keep that output verbatim rather than treating it as a replacement
+      # pattern (which collapsed it back to a single backslash).
+      assert_includes MarkdownConverter.html_to_markdown(html), "| a\\\\1b |"
+    end
+
+    test "rewrite_data_uri_images keeps backslash sequences inside protected code" do
+      source = "`gsub(/(x)/, '\\1')` and `\\0`"
+
+      assert_equal source, MarkdownConverter.rewrite_data_uri_images(source)
+    end
+
     test "markdown_to_html handles nil" do
       assert_equal "", MarkdownConverter.markdown_to_html(nil)
     end

@@ -13,7 +13,10 @@ module Collavre
     def verify_cloudfront_origin!
       return if skip_cloudfront_verification?
 
-      unless request.headers["X-Origin-Secret"] == Collavre::IntegrationSettings.fetch(:origin_shared_secret)
+      unless ActiveSupport::SecurityUtils.secure_compare(
+        request.headers["X-Origin-Secret"].to_s,
+        Collavre::IntegrationSettings.fetch(:origin_shared_secret).to_s
+      )
         head :forbidden
       end
     end

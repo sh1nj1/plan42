@@ -81,8 +81,9 @@ module Collavre
               new_topic_id || target_origin.main_topic.id,
               destination_creative: target_origin
             )
+            source_creative = comment.creative
             comment.update!(creative: target_origin, topic_id: new_topic_id)
-            broadcast_move_removal(comment, comment.creative)
+            broadcast_move_removal(comment, source_creative)
           end
           moved_count += 1
         end
