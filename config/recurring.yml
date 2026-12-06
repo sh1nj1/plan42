@@ -50,6 +50,10 @@ production: &production
     class: CollavreGithub::PrBlockerSweepJob
     queue: default
     schedule: every 5 minutes
+  github_markdown_poll_sync:
+    class: CollavreGithub::MarkdownPollSweepJob
+    queue: default
+    schedule: every 5 minutes
   github_token_rotation:
     class: CollavreGithub::RotateLeasedTokensJob
     queue: default
@@ -115,6 +119,10 @@ desktop:
     class: CollavreGithub::PrBlockerSweepJob
     queue: default
     schedule: every 5 minutes
+  github_markdown_poll_sync:
+    class: CollavreGithub::MarkdownPollSweepJob
+    queue: default
+    schedule: every 5 minutes
   github_token_rotation:
     class: CollavreGithub::RotateLeasedTokensJob
     queue: default
@@ -178,6 +186,10 @@ development:
     schedule: every 5 minutes
   github_pr_blocker_sweep:
     class: CollavreGithub::PrBlockerSweepJob
+    queue: default
+    schedule: every 5 minutes
+  github_markdown_poll_sync:
+    class: CollavreGithub::MarkdownPollSweepJob
     queue: default
     schedule: every 5 minutes
   github_token_rotation:

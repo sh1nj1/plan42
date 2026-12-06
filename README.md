@@ -122,9 +122,10 @@ docker compose up -d
    save your repositories.
 
 Collavre skips webhook registration when `DEFAULT_URL_HOST` is `localhost` or
-`127.0.0.1`. Active PR monitoring channels can receive updates through periodic
-polling. Features triggered by webhooks, such as Markdown sync on push, require a
-publicly reachable webhook endpoint.
+`127.0.0.1`. Without a webhook, Collavre polls GitHub every 5 minutes instead:
+active PR monitoring channels pick up new comments and reviews, and Markdown sync
+applies files added, changed, or removed on the sync branch. Updates can take up
+to 5 minutes to appear.
 
 ## Quick start from source
 

@@ -103,6 +103,15 @@ export GITHUB_WEBHOOK_SECRET=your_webhook_secret  # optional
 
 When you link a repository in the integration modal, Collavre automatically creates a webhook via the GitHub API pointing to `/github/webhooks` with a per-repository secret. No manual setup required.
 
+### Without a Webhook (Polling)
+
+Collavre skips hook registration when `DEFAULT_URL_HOST` is `localhost` or `127.0.0.1`, because GitHub cannot reach that address. A link without a registered hook (`webhook_hook_id` is `NULL`) is polled instead:
+
+- `PrBlockerSweepJob` (every 5 minutes) fetches new comments and reviews for active PR channels.
+- `MarkdownPollSweepJob` (every 5 minutes) compares the sync branch's tree with the blob SHA stored on each synced file and applies the added, modified, and removed `.md` files through the same incremental sync used for push events. It runs one tree request per link when nothing changed. Because it compares current state, a missed poll or a force push is corrected on the next run.
+
+Import, push, and poll syncs for one link share a Solid Queue concurrency group, so they never run at the same time.
+
 ### One Hook Per Repository
 
 When an instance creates a hook it records the GitHub hook id on every `RepositoryLink` for the repository (`webhook_hook_id`). Another instance recognises that hook as its own deployment's and reuses it instead of adding a second one.

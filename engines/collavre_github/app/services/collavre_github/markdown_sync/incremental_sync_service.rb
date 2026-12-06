@@ -1,9 +1,30 @@
 module CollavreGithub
   module MarkdownSync
     class IncrementalSyncService
-      def initialize(repository_link:, push_payload:)
+      # Load all synced creatives for a repository link, indexed by path.
+      #
+      # The `->`/`->>` JSON operators are portable: both PostgreSQL and modern
+      # SQLite (bundled by the `sqlite3` gem used here) support them, so a
+      # single expression works on both adapters without an
+      # `adapter_name == "PostgreSQL"` branch. Wrapping in `CAST(... AS
+      # INTEGER)` (ANSI SQL, supported by both) avoids relying on Postgres's
+      # `::integer` cast syntax, which SQLite doesn't understand.
+      def self.synced_creatives_for(link)
+        scope = Collavre::Creative
+          .where(archived_at: nil)
+          .where("CAST(data -> 'source' ->> 'repository_link_id' AS INTEGER) = ?", link.id)
+
+        scope.each_with_object({}) do |c, h|
+          h[c.data.dig("source", "path")] = c unless ContentCreative.content?(c)
+        end
+      end
+
+      # `tree` lets a caller that already fetched the branch tree (the polling
+      # sync) skip a second GitHub API call.
+      def initialize(repository_link:, push_payload:, tree: nil)
         @link = repository_link
         @payload = push_payload
+        @tree = tree
         @client = CollavreGithub::Client.new(repository_link.github_account)
         @repo = repository_link.repository_full_name
         @user = repository_link.creative.user
@@ -42,9 +63,7 @@ module CollavreGithub
         branch = @link.markdown_sync_branch
 
         # Pre-fetch tree once for SHA lookups (avoid per-file API calls)
-        @tree_cache = @client.tree(@repo, branch).each_with_object({}) do |entry, h|
-          h[entry.path] = entry.sha
-        end
+        @tree_cache = blob_shas(branch)
 
         @synced_creatives = load_synced_creatives
         processor = ContentProcessor.new(
@@ -130,22 +149,14 @@ module CollavreGithub
         branch == @link.markdown_sync_branch
       end
 
-      # Load all synced creatives for this repository link, indexed by path.
-      #
-      # The `->`/`->>` JSON operators are portable: both PostgreSQL and modern
-      # SQLite (bundled by the `sqlite3` gem used here) support them, so a
-      # single expression works on both adapters without an
-      # `adapter_name == "PostgreSQL"` branch. Wrapping in `CAST(... AS
-      # INTEGER)` (ANSI SQL, supported by both) avoids relying on Postgres's
-      # `::integer` cast syntax, which SQLite doesn't understand.
-      def load_synced_creatives
-        scope = Collavre::Creative
-          .where(archived_at: nil)
-          .where("CAST(data -> 'source' ->> 'repository_link_id' AS INTEGER) = ?", @link.id)
-
-        scope.each_with_object({}) do |c, h|
-          h[c.data.dig("source", "path")] = c unless ContentCreative.content?(c)
+      def blob_shas(branch)
+        (@tree || @client.tree(@repo, branch)).each_with_object({}) do |entry, h|
+          h[entry.path] = entry.sha
         end
+      end
+
+      def load_synced_creatives
+        self.class.synced_creatives_for(@link)
       end
 
       def resequence_affected_parents(new_creatives)
