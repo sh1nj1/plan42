@@ -43,7 +43,8 @@ app/javascript/
 ```
 app/assets/stylesheets/collavre/
 ├── creatives.css            # Main creative tree styles
-├── comments_popup.css       # Comment panel styles
+├── comments_popup.css       # Comment panel manifest (@imports comments_popup/*)
+├── comments_popup/          # Comment panel partials, in cascade order
 ├── dark_mode.css            # Dark theme
 ├── mention_menu.css         # @mention dropdown
 ├── popup.css                # Common popup styles
