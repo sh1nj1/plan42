@@ -11,11 +11,6 @@ module CollavreOpenclaw
       root.join("app/javascript")
     end
 
-    # Path to engine's stylesheet sources
-    def self.stylesheet_path
-      root.join("app/assets/stylesheets")
-    end
-
     # Load locale files
     config.i18n.load_path += Dir[root.join("config", "locales", "*.yml")]
 
@@ -23,13 +18,6 @@ module CollavreOpenclaw
     initializer "collavre_openclaw.routes", before: :add_routing_paths do |app|
       app.routes.append do
         mount CollavreOpenclaw::Engine => "/openclaw", as: :openclaw_engine
-      end
-    end
-
-    # Add engine stylesheets to asset paths for Propshaft
-    initializer "collavre_openclaw.assets" do |app|
-      if app.config.respond_to?(:assets) && app.config.assets.respond_to?(:paths)
-        app.config.assets.paths << root.join("app/assets/stylesheets")
       end
     end
 

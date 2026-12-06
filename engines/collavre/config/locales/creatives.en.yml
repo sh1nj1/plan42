@@ -16,10 +16,7 @@ en:
       index:
         new_creative: Add
         new_creative_shortcut: Add (Enter)
-        new_sub_creative: New sub-creative
         edit: Edit
-        append_as_parent_creative: New upper-creative
-        append_below_creative: Add below
         remove_link: "Remove link"
         are_you_sure_remove_link: "Remove this link? The original creative and its children will be preserved."
         delete: Delete
@@ -185,8 +182,3 @@ en:
         go_to_creative: Go to Creative
     inbox:
       default_name: Inbox
-    creative_mailer:
-      in_stock:
-        subject: Good news!
-        message_html: "%{creative} is back in stock."
-        unsubscribe: Unsubscribe

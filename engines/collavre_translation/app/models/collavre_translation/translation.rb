@@ -2,9 +2,10 @@ module CollavreTranslation
   class Translation < Collavre::ApplicationRecord
     CLAIM_TIMEOUT = 5.minutes
     RETRY_COOLDOWN = 1.minute
+    SUPPORTED_LOCALES = %w[en ko].freeze
 
     belongs_to :translatable, polymorphic: true
-    validates :target_locale, inclusion: { in: %w[en ko] }
+    validates :target_locale, inclusion: { in: SUPPORTED_LOCALES }
     validates :status, inclusion: { in: %w[pending processing translating completed skipped failed] }
     validates :source_digest, presence: true
 

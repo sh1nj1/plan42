@@ -6,6 +6,9 @@ module Collavre
       PERIODS = %w[day week month].freeze
       GROUPS = %w[owner requester agent model task].freeze
       FILTERS = %w[owner_id requester_id agent_id model].freeze
+      # Reporting zone. The SQLite bucket below hardcodes its UTC offset; keep
+      # the two in sync.
+      TIME_ZONE = "Asia/Seoul"
       attr_reader :period, :group, :from, :to
 
       def initialize(user:, params: {})
@@ -13,8 +16,8 @@ module Collavre
         @params = params.to_h.stringify_keys
         @period = @params.fetch("period", "day")
         @group = @params.fetch("group", "agent")
-        @from = date("from", Time.current.in_time_zone("Asia/Seoul").to_date.beginning_of_month)
-        @to = date("to", Time.current.in_time_zone("Asia/Seoul").to_date)
+        @from = date("from", Time.current.in_time_zone(TIME_ZONE).to_date.beginning_of_month)
+        @to = date("to", Time.current.in_time_zone(TIME_ZONE).to_date)
         raise ArgumentError unless PERIODS.include?(period) && GROUPS.include?(group)
         raise ArgumentError unless to >= from && (to - from).to_i <= 366
       end
@@ -31,7 +34,7 @@ module Collavre
       end
 
       def range
-        zone = ActiveSupport::TimeZone["Asia/Seoul"]
+        zone = ActiveSupport::TimeZone[TIME_ZONE]
         zone.local(from.year, from.month, from.day)...zone.local(to.year, to.month, to.day).advance(days: 1)
       end
 
@@ -79,7 +82,7 @@ module Collavre
 
       def bucket
         if LlmUsage.connection.adapter_name == "PostgreSQL"
-          "date_trunc('#{period}', occurred_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Seoul')::date"
+          "date_trunc('#{period}', occurred_at AT TIME ZONE 'UTC' AT TIME ZONE '#{TIME_ZONE}')::date"
         else
           sqlite_bucket
         end

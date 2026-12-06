@@ -92,14 +92,6 @@ ko:
         author: "작성자"
         action: "작업"
         description: "설명"
-      issue_comment:
-        title: "GitHub: Issue #%{number}에 댓글 %{action}"
-        repository: "저장소"
-        issue: "이슈"
-        comment_by: "댓글 작성자"
-        link: "링크"
-        view_comment: "댓글 보기"
-        comment: "댓글"
       generic:
         title: "GitHub: %{event}"
         repository: "저장소"
@@ -116,7 +108,6 @@ ko:
     channel:
       pr:
         label: "PR #%{number}"
-        label_with_state: "%{label} (%{state})"
         state_merged: "머지됨"
         state_closed: "닫힘"
         comment_message: "**@%{author}**님이 %{label}에 댓글을 남겼습니다:\n\n%{body}"

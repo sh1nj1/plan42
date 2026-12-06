@@ -4,7 +4,7 @@ This document explains how to create integration extensions for Collavre using t
 
 ## Overview
 
-Collavre provides an extension system that allows external Rails engines to register themselves as integrations. This enables third-party integrations (Slack, GitHub, Notion, etc.) to appear in the Collavre UI without modifying the core collavre engine.
+Collavre provides an extension system that allows external Rails engines to register themselves as integrations. This enables third-party integrations (Slack, GitHub, etc.) to appear in the Collavre UI without modifying the core collavre engine.
 
 ## How It Works
 

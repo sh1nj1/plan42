@@ -124,6 +124,18 @@ module CollavreSlack
       assert_nil data["connected"]
     end
 
+    test "index and badge reject users without read permission" do
+      outsider = create_user(email: "outsider@example.com", name: "Outsider")
+      sign_in_as(outsider)
+      helpers = CollavreSlack::Engine.routes.url_helpers
+
+      get helpers.creative_slack_integrations_path(@creative), headers: { "Accept" => "application/json" }
+      assert_response :forbidden
+
+      get helpers.badge_creative_slack_integrations_path(@creative), headers: { "Accept" => "application/json" }
+      assert_response :forbidden
+    end
+
     test "badge returns empty links when no channel is linked" do
       sign_in_as(@user)
 

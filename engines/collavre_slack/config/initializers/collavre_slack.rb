@@ -18,10 +18,3 @@ Rails.application.config.to_prepare do
     )
   end
 end
-
-# Scopes still come from ENV (not registered as a managed integration setting
-# in Phase 1). OAuth credentials are now resolved lazily by Configuration via
-# the Resolver, so they are no longer assigned here.
-CollavreSlack.configure do |config|
-  config.scopes = ENV.fetch("SLACK_SCOPES", config.scopes)
-end

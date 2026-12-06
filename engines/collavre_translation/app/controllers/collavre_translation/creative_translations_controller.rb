@@ -23,7 +23,7 @@ module CollavreTranslation
       return head :service_unavailable unless CollavreTranslation.enabled?
       return head :forbidden unless manual_request? || ContentTranslationPolicy.enabled?(@creative.effective_origin, Current.user)
 
-      head :unprocessable_entity unless %w[en ko].include?(target_locale)
+      head :unprocessable_entity unless Translation::SUPPORTED_LOCALES.include?(target_locale)
     end
 
     # Readers who turned automatic translation off can still ask for one explicitly.

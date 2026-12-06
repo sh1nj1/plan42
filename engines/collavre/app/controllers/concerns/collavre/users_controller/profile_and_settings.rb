@@ -62,8 +62,10 @@ module Collavre
 
     def update_password
       @user = Collavre::User.find(params[:id])
+      return head :forbidden unless @user == Current.user
+
       if @user.authenticate(params[:user][:current_password])
-        if @user.update(user_params)
+        if @user.update(password_params)
           redirect_to user_path(@user), notice: I18n.t("collavre.users.password_updated")
         else
           flash.now[:alert] = I18n.t("collavre.users.password_update_failed")
@@ -78,8 +80,8 @@ module Collavre
 
     private
 
-    def user_params
-      params.require(:user).permit(:email, :password, :password_confirmation, :name)
+    def password_params
+      params.require(:user).permit(:password, :password_confirmation)
     end
 
     def profile_params

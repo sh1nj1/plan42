@@ -127,4 +127,25 @@ class Comments::ActivityLogsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :forbidden
   end
+
+  test "hides activity logs of another user's private comment" do
+    other = users(:two)
+    Collavre::CreativeShare.create!(creative: @creative, user: other, permission: :read)
+    @comment.update!(private: true)
+    @comment.activity_logs.create!(activity: "llm_query", log: { messages: "secret" })
+    sign_out
+    sign_in_as(other, password: "password")
+
+    get creative_comment_activity_log_path(@creative, @comment), params: { locale: :en }
+
+    assert_response :not_found
+  end
+
+  test "rejects a comment requested through an unrelated creative" do
+    other_creative = Collavre::Creative.create!(user: @user, description: "Elsewhere")
+
+    get creative_comment_activity_log_path(other_creative, @comment), params: { locale: :en }
+
+    assert_response :not_found
+  end
 end

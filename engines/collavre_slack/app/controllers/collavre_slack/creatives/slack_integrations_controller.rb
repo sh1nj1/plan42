@@ -6,6 +6,7 @@ module CollavreSlack
 
       before_action :set_creative
       before_action :set_origin
+      before_action :ensure_read_permission, only: %i[index badge]
 
       def index
         @links = SlackChannelLink.where(creative: @origin)

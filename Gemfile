@@ -17,8 +17,6 @@ gem "jsbundling-rails"
 gem "turbo-rails"
 # Hotwire's modest JavaScript framework [https://stimulus.hotwired.dev]
 gem "stimulus-rails"
-# Build JSON APIs with ease [https://github.com/rails/jbuilder]
-gem "jbuilder"
 gem "view_component"
 
 # Use Active Model has_secure_password [https://guides.rubyonrails.org/active_model_basics.html#securepassword]
@@ -69,7 +67,6 @@ gem "googleauth"
 gem "omniauth-google-oauth2"
 gem "omniauth-rails_csrf_protection"
 gem "omniauth-github"
-gem "httparty"
 gem "octokit"
 gem "ruby_llm", "~> 2.2.3"
 gem "liquid"
@@ -129,9 +126,9 @@ if ENV["USE_COLLAVRE_GEM"] == "true"
   gem "collavre", "0.2.4"
 end
 
-# MockOpenclawGateway (WebSocket integration tests) 전용.
-# Ruby 3.4에서 "literal string will be frozen in the future" 경고가 나오지만
-# em-websocket 내부 이슈이며 동작에 영향 없음. https://github.com/igrigorik/em-websocket/issues
+# Used only by MockOpenclawGateway (WebSocket integration tests).
+# Ruby 3.4 emits "literal string will be frozen in the future" warnings from
+# em-websocket internals; they are harmless. https://github.com/igrigorik/em-websocket/issues
 gem "em-websocket", "~> 0.5.3", groups: [ :development, :test ]
 
 gem "commonmarker", "~> 3.0"

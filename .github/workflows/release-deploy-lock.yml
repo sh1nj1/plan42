@@ -3,6 +3,9 @@ name: Release Deploy Lock
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-24.04
@@ -33,4 +36,4 @@ jobs:
           bundler-cache: true
 
       - name: Deploy with Kamal
-        run: GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }} SERVER_VRERV1=${{ secrets.SERVER_VRERV1 }} ./bin/kamal lock release
+        run: COLLAVRE_SERVER=${{ secrets.SERVER_VRERV1 }} ./bin/kamal lock release

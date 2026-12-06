@@ -188,14 +188,6 @@ module CollavreGithub
       nil
     end
 
-    # Compare two commits and return changed files
-    def compare(repo_full_name, base, head)
-      client.compare(repo_full_name, base, head)
-    rescue Octokit::Error, Faraday::Error => e
-      Rails.logger.warn("GitHub compare failed: #{e.message}")
-      nil
-    end
-
     private
 
     attr_reader :client

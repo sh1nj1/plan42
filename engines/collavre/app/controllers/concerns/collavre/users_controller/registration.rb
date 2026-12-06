@@ -4,7 +4,7 @@ module Collavre
     include Collavre::LoopbackRequest
 
     included do
-      allow_unauthenticated_access only: %i[new create exists]
+      allow_unauthenticated_access only: %i[new create]
       before_action -> { enforce_auth_provider!(:email) }, only: [ :new, :create ]
       rate_limit(**Rails.configuration.x.sessions_create_rate_limit,
                  only: :create,
@@ -74,9 +74,6 @@ module Collavre
         else
           render :new, status: :unprocessable_entity
         end
-      rescue ActiveSupport::MessageVerifier::InvalidSignature
-        flash.now[:alert] = I18n.t("collavre.invites.invalid")
-        render :new, status: :unprocessable_entity
       end
     end
 

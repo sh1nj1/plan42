@@ -40,7 +40,7 @@ module CollavreTranslation
     end
 
     def validate_locale
-      head :unprocessable_entity unless %w[en ko].include?(target_locale)
+      head :unprocessable_entity unless Translation::SUPPORTED_LOCALES.include?(target_locale)
     end
 
     def render_translation(record)

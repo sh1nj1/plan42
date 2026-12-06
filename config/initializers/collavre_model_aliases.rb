@@ -54,7 +54,6 @@ Rails.application.config.to_prepare do
   set_alias(Object, :InvitationMailer, Collavre::InvitationMailer)
   set_alias(Object, :PasswordsMailer, Collavre::PasswordsMailer)
   set_alias(Object, :EmailVerificationMailer, Collavre::EmailVerificationMailer)
-  set_alias(Object, :CreativeMailer, Collavre::CreativeMailer)
 
   # Service modules - ensure module exists first
   Object.const_set(:Creatives, Module.new) unless Object.const_defined?(:Creatives, false)

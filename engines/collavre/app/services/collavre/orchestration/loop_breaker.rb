@@ -100,7 +100,7 @@ module Collavre
       def reset_for_creative(creative_id)
         # Clear all related cache keys
         Rails.cache.delete_matched("#{CACHE_PREFIX}:creative:#{creative_id}:*")
-        Rails.cache.delete_matched("#{CACHE_PREFIX}:ping_pong:*:#{creative_id}")
+        Rails.cache.delete("#{CACHE_PREFIX}:ping_pong_history:#{creative_id}")
       end
 
       private
@@ -262,12 +262,6 @@ module Collavre
         Result.new(should_break: false, reason: nil, details: {})
       end
 
-      # Cache keys
-      def ping_pong_key(agent1_id, agent2_id, creative_id)
-        # Normalize key so A-B and B-A use same key
-        sorted = [ agent1_id, agent2_id ].sort
-        "#{CACHE_PREFIX}:ping_pong:#{sorted[0]}-#{sorted[1]}:#{creative_id}"
-      end
 
       def topic_tasks_key(creative_id, topic_id)
         "#{CACHE_PREFIX}:creative:#{creative_id}:topic:#{topic_id || "main"}:tasks"

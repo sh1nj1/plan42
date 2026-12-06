@@ -13,7 +13,7 @@ module Collavre
         tasks << TaskResumer.reclaimed_task(job.active_job_id)
         tasks.compact.uniq.each do |task|
           task.with_lock do
-            next unless task.pending? && task.trigger_event_payload["execution_job_id"] == job.active_job_id
+            next unless task.pending? && task.trigger_event_payload[ExecutionFence::JOB_KEY] == job.active_job_id
             next if ExecutionFence.generation(task).present?
 
             task.update!(trigger_event_payload: task.trigger_event_payload.merge(RETRY_FAILURE_KEY => failure_id))

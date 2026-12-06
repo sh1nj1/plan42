@@ -15,6 +15,40 @@ module Oauth
       assert_response :success
     end
 
+    test "should get edit for own application" do
+      get edit_oauth_application_url(@application)
+      assert_response :success
+    end
+
+    test "should update own application" do
+      patch oauth_application_url(@application), params: { doorkeeper_application: { name: "Renamed App" } }
+      assert_redirected_to oauth_application_url(@application)
+      assert_equal "Renamed App", @application.reload.name
+    end
+
+    test "should destroy own application" do
+      assert_difference("Doorkeeper::Application.count", -1) do
+        delete oauth_application_url(@application)
+      end
+      assert_redirected_to oauth_applications_url
+    end
+
+    test "should not edit, update or destroy another user's application" do
+      other_app = Doorkeeper::Application.create!(name: "Other App", redirect_uri: "urn:ietf:wg:oauth:2.0:oob", owner: users(:two))
+
+      get edit_oauth_application_url(other_app)
+      assert_response :not_found
+
+      patch oauth_application_url(other_app), params: { doorkeeper_application: { name: "Hijacked" } }
+      assert_response :not_found
+      assert_equal "Other App", other_app.reload.name
+
+      assert_no_difference("Doorkeeper::Application.count") do
+        delete oauth_application_url(other_app)
+      end
+      assert_response :not_found
+    end
+
 
 
     test "should create access token with default expiration" do

@@ -12,7 +12,7 @@ module Collavre
       @filters = filter_options
       respond_to do |format|
         format.html
-        format.json { render json: { timezone: "Asia/Seoul", period: @report.period, group: @report.group, rows: @rows, tools: @tool_rows } }
+        format.json { render json: { timezone: LlmUsage::Report::TIME_ZONE, period: @report.period, group: @report.group, rows: @rows, tools: @tool_rows } }
       end
     rescue ArgumentError
       render plain: I18n.t("collavre.llm_usages.invalid_range"), status: :unprocessable_entity

@@ -5,6 +5,10 @@ on:
   push:
     branches: [ main ]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   scan_ruby:
     runs-on: ubuntu-24.04
@@ -67,7 +71,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: Scan for security vulnerabilities in JavaScript dependencies
-        run: npm audit --production
+        run: npm audit --omit=dev
 
   lint:
     runs-on: ubuntu-24.04
@@ -219,7 +223,7 @@ jobs:
     #    options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git pkg-config libvips libvips-dev google-chrome-stable
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git pkg-config libvips libvips-dev
 
       - name: Checkout code
         uses: actions/checkout@v7

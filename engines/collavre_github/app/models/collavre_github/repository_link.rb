@@ -19,7 +19,6 @@ module CollavreGithub
 
     before_validation :ensure_webhook_secret
 
-    scope :markdown_sync, -> { where(markdown_sync_enabled: true) }
 
     # Every link for one GitHub repository, matched by its stable id plus
     # unbackfilled name-only siblings.

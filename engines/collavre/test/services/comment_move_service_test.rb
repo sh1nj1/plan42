@@ -172,6 +172,22 @@ module Collavre
       assert_equal @creative.id, target_topic.reload.creative_id
     end
 
+    test "moving to another creative removes the comment from the source stream" do
+      destination = Creative.create!(user: @user, description: "Move destination")
+      comment = Comment.create!(creative: @creative, user: @user, content: "cross move")
+      removed_from = []
+      remover = ->(streamable, **) { removed_from << streamable }
+
+      Turbo::StreamsChannel.stub(:broadcast_remove_to, remover) do
+        CommentMoveService.new(creative: @creative, user: @user).call(
+          comment_ids: [ comment.id ], target_creative_id: destination.id
+        )
+      end
+
+      assert_equal [ [ @creative, :comments ] ], removed_from
+      assert_equal destination.id, comment.reload.creative_id
+    end
+
     test "rejects moving comments into the read-only History topic" do
       comment = @creative.comments.create!(content: "keep", user: @user)
       original_topic_id = comment.topic_id
