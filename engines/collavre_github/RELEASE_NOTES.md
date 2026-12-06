@@ -1,3 +1,15 @@
+## v0.9.0 (2026-12-07)
+
+### Changes
+- 8a46142c0 fix: allow GitHub repository links on localhost (#2153)
+- 324414500 fix: load GitHub setup wizard under production CSP (#2152)
+- 6967a3f2a refactor: replace unnecessary HTML insertion in UI (#2136)
+- 5f7896b85 chore: housekeeping audit — bug, security and dead-code fixes (#2138)
+- bfdc6bc1a feat(github): rotate GitHub tokens lent to local git/gh after their lease (#2114)
+- 3a062732a feat(github): lend GitHub credentials to local git/gh with agent safeguards (#964)
+- 083f46838 fix(github): only attach PR monitors to open pull requests (#2102)
+- 3dfe3079e fix: allow PR monitoring with feedback permission (#2100)
+
 ## v0.8.0 (2026-12-01)
 
 ### Changes

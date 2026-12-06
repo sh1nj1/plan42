@@ -1,3 +1,9 @@
+## v0.2.12 (2026-12-07)
+
+### Changes
+- 6967a3f2a refactor: replace unnecessary HTML insertion in UI (#2136)
+- 5f7896b85 chore: housekeeping audit — bug, security and dead-code fixes (#2138)
+
 ## v0.2.11 (2026-12-01)
 
 ### Changes

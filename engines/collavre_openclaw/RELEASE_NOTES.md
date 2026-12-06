@@ -1,3 +1,9 @@
+## v0.6.8 (2026-12-07)
+
+### Changes
+- 5f7896b85 chore: housekeeping audit — bug, security and dead-code fixes (#2138)
+- ecefb5e43 build(deps): consolidate December dependency updates (#2113)
+
 ## v0.6.7 (2026-12-01)
 
 ### Changes

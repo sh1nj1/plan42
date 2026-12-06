@@ -1,3 +1,9 @@
+## v0.2.1 (2026-12-07)
+
+### Changes
+- 9951d9673 fix: update default translation and orchestration settings (#2146)
+- 5f7896b85 chore: housekeeping audit — bug, security and dead-code fixes (#2138)
+
 ## v0.2.0 (2026-12-01)
 
 ### Changes
