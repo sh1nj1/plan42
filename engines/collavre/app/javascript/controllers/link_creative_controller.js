@@ -1,3 +1,4 @@
+import { safeHtml } from '../lib/html_escape.js'
 import { escapeHtmlAttribute } from '../lib/html_escape'
 import CommonPopupController from './common_popup_controller'
 import creativesApi from '../lib/api/creatives'
@@ -288,14 +289,14 @@ export default class extends CommonPopupController {
 
         const level = parseInt(li.dataset.level, 10) + 1
         li.dataset.loaded = '1'
-        childrenUl.innerHTML = `<li class="link-tree-loading">${this._escape(this._text('loadingText'))}</li>`
+        childrenUl.innerHTML = safeHtml`<li class="link-tree-loading">${this._text('loadingText')}</li>`
 
         return creativesApi.browse(li.dataset.id)
             .then((nodes) => {
                 childrenUl.replaceChildren()
                 const list = Array.isArray(nodes) ? nodes : []
                 if (list.length === 0) {
-                    childrenUl.innerHTML = `<li class="link-tree-empty">${this._escape(this._text('emptyText'))}</li>`
+                    childrenUl.innerHTML = safeHtml`<li class="link-tree-empty">${this._text('emptyText')}</li>`
                 } else {
                     list.forEach((child) => childrenUl.appendChild(this._buildTreeItem(child, level)))
                 }
@@ -596,9 +597,6 @@ export default class extends CommonPopupController {
         return map[key] || ''
     }
 
-    _escape(text) {
-        return escapeHtmlAttribute(String(text || ''))
-    }
 
     dispatchClose(reason) {
         if (this.onCloseCallback) {

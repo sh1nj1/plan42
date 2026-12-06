@@ -141,6 +141,7 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
 
 const PURIFY_CONFIG = {
   ADD_ATTR: ['class'],
+  FORBID_ATTR: ['data-action', 'data-controller'],
   ADD_TAGS: ['span']
 }
 

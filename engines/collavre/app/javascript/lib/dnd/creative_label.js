@@ -3,9 +3,9 @@ export function getCreativeLabelFromDom(creativeId) {
   if (!row) return getWorkspaceLabel(creativeId)
   const descriptionHtml = row.descriptionHtml || row.dataset?.descriptionHtml || ''
   if (!descriptionHtml) return getWorkspaceLabel(creativeId)
-  const tmp = document.createElement('div')
+  const tmp = document.createElement('template')
   tmp.innerHTML = descriptionHtml
-  return (tmp.textContent || tmp.innerText || '').trim()
+  return (tmp.content.textContent || '').trim()
 }
 
 function getWorkspaceLabel(creativeId) {

@@ -1,0 +1,193 @@
+{
+  "engines/collavre/app/javascript/components/creative_tree_row_document_view.js": {
+    "reason": "The row setter sanitizes description HTML before storing it.",
+    "expressions": {
+      "description.innerHTML = row.descriptionHtml || \"\"": 1
+    }
+  },
+  "engines/collavre/app/javascript/components/document_row_swipe.js": {
+    "reason": "Static chevron SVG.",
+    "expressions": {
+      "this.element.innerHTML = CHEVRON": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comment_agent_model_controller.js": {
+    "reason": "AgentModelsController renders the model editor partial with Stimulus bindings.",
+    "expressions": {
+      "this.editor.innerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comment_controller.js": {
+    "reason": "Comment bodies and action text pass through the DOMPurify Markdown renderer.",
+    "expressions": {
+      "contentElement.innerHTML = renderCommentMarkdown(text)": 2,
+      "actionMarkdownElement.innerHTML = renderCommentMarkdown(text)": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comment_version_controller.js": {
+    "reason": "Version text uses the Markdown sanitizer. The run options chip is rendered by the Rails comments helper.",
+    "expressions": {
+      "chip.innerHTML = version.run_options_html || \"\"": 1,
+      "target.innerHTML = renderCommentMarkdown(text)": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/contexts_controller.js": {
+    "reason": "Context chips use fixed SVG and escape labels, tooltips and context IDs. The toggle count is numeric.",
+    "expressions": {
+      "this.toggleButtonTarget.innerHTML = `${CONTEXT_LINK_ICON} ${total}`": 1,
+      "this.toggleButtonTarget.innerHTML = CONTEXT_LINK_ICON": 1,
+      "this.listTarget.innerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/inline_login_preservation.js": {
+    "reason": "The Rails comment list partial is parsed to preserve an existing inline login frame.",
+    "expressions": {
+      "template.innerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/list_controller.js": {
+    "reason": "The loading dataset comes from the Rails loading partial. Pagination and comment actions return rendered comment partials.",
+    "expressions": {
+      "this.listTarget.innerHTML = this.element.dataset.loadingHtml || '<div class=\"comments-loading\" role=\"status\" data-controller=\"comments--loading\"><span class=\"creative-loading-indicator\" aria-hidden=\"true\"><span class=\"creative-loading-dot\">.</span><span class=\"creative-loading-dot\">.</span><span class=\"creative-loading-dot\">.</span></span></div>'": 3,
+      "this.listTarget.insertAdjacentHTML('beforeend', html)": 1,
+      "existing.outerHTML = html": 2
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/presence_controller.js": {
+    "reason": "TopicsController renders the channel chips partial for the current topic.",
+    "expressions": {
+      "target.outerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/previous_message_navigation.js": {
+    "reason": "Older pages use the same rendered Rails comment list as initial pagination.",
+    "expressions": {
+      "this.listTarget.insertAdjacentHTML('afterbegin', html)": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/topics/topic_inline_inputs.js": {
+    "reason": "Topic input builders escape placeholders and values. Cancel restores the chip captured from the existing DOM.",
+    "expressions": {
+      "controller.creationContainerTarget.innerHTML = addTopicButtonHtml()": 1,
+      "container.innerHTML = newTopicInputHtml(placeholder)": 1,
+      "topicEl.innerHTML = topicEditInputHtml(topic.name, topicId)": 1,
+      "topicEl.innerHTML = topicEl.dataset.originalHtml": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/topics/topic_list_popup.js": {
+    "reason": "The topic popup builder escapes its input placeholder.",
+    "expressions": {
+      "modal.innerHTML = topicListModalHtml(controller.element.dataset.topicSearchPlaceholderText || 'Search topics...')": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/comments/topics_controller.js": {
+    "reason": "The topic strip builder escapes topic text and attributes and sanitizes the Rails cron badge.",
+    "expressions": {
+      "this.listTarget.innerHTML = topicStripHtml(this, topics, { canManage, canSetPrimaryAgent })": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/creative_history_detail_controller.js": {
+    "reason": "The history detail route returns the server-rendered history partial.",
+    "expressions": {
+      "this.contentTarget.innerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/link_creative_controller.js": {
+    "reason": "Static chevron SVGs.",
+    "expressions": {
+      "toggle.innerHTML = CHEVRON_COLLAPSED": 2,
+      "toggle.innerHTML = CHEVRON_EXPANDED": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/notice_bar_controller.js": {
+    "reason": "Static checkmark SVG.",
+    "expressions": {
+      "part('icon').innerHTML = CHECK_SVG": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/share_modal_controller.js": {
+    "reason": "CreativeSharesController renders the share modal partial with Stimulus bindings.",
+    "expressions": {
+      "this.container.innerHTML = html": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/tool_category_controller.js": {
+    "reason": "Static chevron SVGs.",
+    "expressions": {
+      "this.disclosureTarget.innerHTML = expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED": 1
+    }
+  },
+  "engines/collavre/app/javascript/controllers/workspace_tree_controller.js": {
+    "reason": "Static chevron SVGs.",
+    "expressions": {
+      "toggle.innerHTML = expanded ? CHEVRON_EXPANDED : CHEVRON_COLLAPSED": 1,
+      "toggle.innerHTML = CHEVRON_EXPANDED": 1
+    }
+  },
+  "engines/collavre/app/javascript/creatives/tree_renderer.js": {
+    "reason": "The progress HTML comes from Rails tree templates or a DOM snapshot of the same controls.",
+    "expressions": {
+      "template.innerHTML = html": 2,
+      "replacementTemplate.innerHTML = controlHtml": 1,
+      "currentTemplate.innerHTML = currentHtml": 1,
+      "nextTemplate.innerHTML = nextHtml": 1
+    }
+  },
+  "engines/collavre/app/javascript/lib/common_popup.js": {
+    "reason": "Popup markup builders escape text interpolations or return Rails-rendered run-option chips.",
+    "expressions": {
+      "li.innerHTML = this.renderItem(item, index)": 1
+    }
+  },
+  "engines/collavre/app/javascript/lib/dnd/creative_label.js": {
+    "reason": "An inert template decodes an existing description for text extraction without connecting its nodes.",
+    "expressions": {
+      "tmp.innerHTML = descriptionHtml": 1
+    }
+  },
+  "engines/collavre/app/javascript/lib/utils/markdown.js": {
+    "reason": "Markdown and highlighter output pass through the local DOMPurify wrapper.",
+    "expressions": {
+      "code.innerHTML = sanitize(highlighter.highlightCode(text, resolved))": 1,
+      "code.innerHTML = sanitize(highlighter.highlightCode(code.textContent, resolved))": 1,
+      "element.innerHTML = renderCommentMarkdown(element.textContent)": 1
+    }
+  },
+  "engines/collavre/app/javascript/lib/workspace_tree_visibility.js": {
+    "reason": "Static chevron SVG.",
+    "expressions": {
+      "toggle.innerHTML = CHEVRON_COLLAPSED": 1
+    }
+  },
+  "engines/collavre/app/javascript/modules/creative_row_editor/markdown_mode.js": {
+    "reason": "Preview HTML passes through the DOMPurify Markdown renderer.",
+    "expressions": {
+      "markdownPreview.innerHTML = source ? renderMarkdown(source) : ''": 1,
+      "markdownPreview.innerHTML = renderMarkdown(md)": 1
+    }
+  },
+  "engines/collavre/app/javascript/modules/slide_view.js": {
+    "reason": "Slide descriptions pass through the DOMPurify description renderer.",
+    "expressions": {
+      "el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description)": 1
+    }
+  },
+  "engines/collavre_plan/app/javascript/modules/plans_timeline.js": {
+    "reason": "A detached textarea decodes entities for assignment to an input value.",
+    "expressions": {
+      "txt.innerHTML = label": 1
+    }
+  },
+  "engines/collavre_translation/app/javascript/controllers/comment_translation_controller.js": {
+    "reason": "Translated comments pass through the DOMPurify Markdown renderer.",
+    "expressions": {
+      "this.contentTarget.innerHTML = renderCommentMarkdown(content)": 1
+    }
+  },
+  "engines/collavre_translation/app/javascript/controllers/workspace_translation.js": {
+    "reason": "Restored descriptions pass through the DOMPurify description renderer.",
+    "expressions": {
+      "content.innerHTML = sanitizeDescriptionHtml(result.original_html)": 1
+    }
+  }
+}

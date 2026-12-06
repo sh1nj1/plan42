@@ -581,3 +581,34 @@ test('image loading uses the same media placeholder and clears on success and fa
   dialog().querySelector('img').onerror()
   expect(dialog().querySelector('.media-loading')).toBeNull()
 })
+
+test('opens and replaces the attachment lightbox and downloads all images', async () => {
+  const gallery = document.createElement('section')
+  gallery.dataset.controller = 'image-lightbox'
+  gallery.dataset.imageLightboxDownloadAllUrlValue = '/attachments/download_images'
+  const downloadLabel = 'Download "all" & images'
+  gallery.dataset.imageLightboxI18nDownloadAllValue = downloadLabel
+
+  const trigger = document.createElement('a')
+  trigger.dataset.action = 'click->image-lightbox#open'
+  trigger.dataset.fullSrc = '/attachment.png'
+  gallery.appendChild(trigger)
+  document.body.appendChild(gallery)
+  await settle()
+
+  click('[data-full-src]')
+  const firstDialog = dialog()
+  click('[data-full-src]')
+  expect(firstDialog.isConnected).toBe(false)
+
+  const downloadAll = dialog().querySelector('.image-lightbox-download-all')
+  expect(downloadAll.title).toBe(downloadLabel)
+  expect(downloadAll.querySelector('.image-lightbox-btn-label').textContent).toBe(downloadLabel)
+  expect(dialog().querySelector('.image-lightbox-download-one').hidden).toBe(false)
+  expect(dialog().querySelector('.image-lightbox-delete').hidden).toBe(false)
+
+  const controller = application.getControllerForElementAndIdentifier(gallery, 'image-lightbox')
+  const download = jest.spyOn(controller, '_triggerDownload').mockImplementation(() => {})
+  downloadAll.click()
+  expect(download).toHaveBeenCalledWith('/attachments/download_images')
+})

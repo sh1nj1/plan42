@@ -57,6 +57,34 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+test.each(["pdf", "pptx", "md", "html"])("restores a %s preview from a cloned row", async (extension) => {
+  const meta = document.createElement("meta");
+  meta.name = "ppt-preview-url-template";
+  meta.content = "/ppt_previews/PPT_BLOB_ID";
+  document.head.appendChild(meta);
+  try {
+    const parent = container();
+    const row = await mountRow({
+      creativeId: "8",
+      descriptionHtml: `<p data-controller="example">Report</p><a href="/public-assets/blobs/signed/report.${extension}" download="report.${extension}">Report</a>`
+    }, parent);
+    expect(row.querySelector(".document-preview-frame")).not.toBeNull();
+
+    const restored = row.cloneNode(true);
+    row.replaceWith(restored);
+    await restored.updateComplete;
+
+    const preview = restored.querySelector(".ppt-attachment-preview");
+    expect(preview.getAttribute("data-controller")).toBe("document-preview");
+    const frame = preview.querySelector("iframe");
+    expect(frame.getAttribute("data-action")).toBe("load->document-preview#loaded");
+    expect(frame.getAttribute("src")).toBe("/ppt_previews/signed");
+    expect(restored.querySelector('[data-controller="example"]')).toBeNull();
+  } finally {
+    meta.remove();
+  }
+});
+
 describe("creative-tree-row in document view", () => {
   test("a click on another row closes the open editor instead of moving it", async () => {
     const parent = container();

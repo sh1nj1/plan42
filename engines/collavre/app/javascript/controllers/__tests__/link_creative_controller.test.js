@@ -86,6 +86,25 @@ describe('LinkCreativeController picker', () => {
     application.stop()
   })
 
+  test('renders the loading and empty labels as text', async () => {
+    browse
+      .mockResolvedValueOnce([{ id: 1, description: 'Root A', progress: 0, has_children: true }])
+      .mockResolvedValueOnce([])
+
+    const { application, element, controller } = await installController()
+    element.dataset.linkCreativeLoadingText = 'Loading "A & B"'
+    element.dataset.linkCreativeEmptyText = 'No items for "A < B"'
+    controller.open(rect, jest.fn(), jest.fn())
+    await flush()
+
+    element.querySelector('.link-tree-toggle:not(.link-tree-toggle-empty)').click()
+    expect(element.querySelector('.link-tree-loading').textContent).toBe(element.dataset.linkCreativeLoadingText)
+    await flush()
+    expect(element.querySelector('.link-tree-empty').textContent).toBe(element.dataset.linkCreativeEmptyText)
+
+    application.stop()
+  })
+
   test('expands a node lazily, loading its children on toggle click', async () => {
     browse
       .mockResolvedValueOnce([{ id: 1, description: 'Root A', progress: 0, has_children: true }])

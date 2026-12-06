@@ -1,4 +1,12 @@
 import { sanitizeDescriptionHtml } from '../sanitize_description'
+import { renderMarkdown } from '../markdown'
+
+test.each([sanitizeDescriptionHtml, renderMarkdown])('%p removes Stimulus bindings from content', (render) => {
+  const html = '<span data-controller="example" data-action="click->example#toggle">Text</span>'
+  const template = document.createElement('template')
+  template.innerHTML = render(html)
+  expect(template.content.querySelector('span').outerHTML).toBe('<span>Text</span>')
+})
 
 describe('sanitizeDescriptionHtml', () => {
   test('preserves HTML attachment download metadata after client sanitization', () => {

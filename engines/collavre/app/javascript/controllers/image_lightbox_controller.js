@@ -1,3 +1,4 @@
+import { safeHtml } from '../lib/html_escape.js'
 import { loadImageWithPlaceholder } from "../lib/media_loading"
 import { Controller } from "@hotwired/stimulus"
 import csrfFetch from "../lib/api/csrf_fetch"
@@ -157,19 +158,15 @@ export default class extends Controller {
     }, { passive: false })
   }
 
-  _cleanupZoom() {
-    this._drag = null
-  }
-
   _createDialog() {
     if (this._dialog) {
-      this._cleanupZoom()
+      this._drag = null
       this._dialog.remove()
     }
 
     const dialog = document.createElement("dialog")
     dialog.className = "image-lightbox-dialog"
-    dialog.innerHTML = `
+    dialog.innerHTML = safeHtml`
       <div class="image-lightbox-container">
         <div class="image-lightbox-toolbar">
           <span class="image-lightbox-counter"></span>
@@ -177,9 +174,9 @@ export default class extends Controller {
             <button class="image-lightbox-btn image-lightbox-zoom-in" type="button" title="${this.i18nZoomInValue}">🔍+</button>
             <button class="image-lightbox-btn image-lightbox-zoom-out" type="button" title="${this.i18nZoomOutValue}">🔍−</button>
             <button class="image-lightbox-btn image-lightbox-zoom-reset" type="button" title="${this.i18nZoomResetValue}">1:1</button>
-            <button ${this.hasDownloadAllUrlValue ? "" : "hidden"} class="image-lightbox-btn image-lightbox-download-one" type="button" title="${this.i18nDownloadValue}">⬇ <span class="image-lightbox-btn-label">${this.i18nDownloadValue}</span></button>
-            ${this.hasDownloadAllUrlValue ? `<button class="image-lightbox-btn image-lightbox-download-all" type="button" title="${this.i18nDownloadAllValue}">📥 <span class="image-lightbox-btn-label">${this.i18nDownloadAllValue}</span></button>` : ""}
-            <button ${this.hasDownloadAllUrlValue ? "" : "hidden"} class="image-lightbox-btn image-lightbox-delete" type="button" title="${this.i18nDeleteValue}">🗑 <span class="image-lightbox-btn-label">${this.i18nDeleteValue}</span></button>
+            <button class="image-lightbox-btn image-lightbox-download-one" type="button" title="${this.i18nDownloadValue}">⬇ <span class="image-lightbox-btn-label">${this.i18nDownloadValue}</span></button>
+            <button class="image-lightbox-btn image-lightbox-download-all" type="button" title="${this.i18nDownloadAllValue}">📥 <span class="image-lightbox-btn-label">${this.i18nDownloadAllValue}</span></button>
+            <button class="image-lightbox-btn image-lightbox-delete" type="button" title="${this.i18nDeleteValue}">🗑 <span class="image-lightbox-btn-label">${this.i18nDeleteValue}</span></button>
             <button class="image-lightbox-btn image-lightbox-close" type="button" title="${this.i18nCloseValue}">✕ <span class="image-lightbox-btn-label">${this.i18nCloseValue}</span></button>
           </div>
         </div>
@@ -191,6 +188,9 @@ export default class extends Controller {
       </div>
     `
 
+    dialog.querySelector('.image-lightbox-download-one').hidden = !this.hasDownloadAllUrlValue
+    if (!this.hasDownloadAllUrlValue) dialog.querySelector('.image-lightbox-download-all').remove()
+    dialog.querySelector('.image-lightbox-delete').hidden = !this.hasDownloadAllUrlValue
     this._bindNavigationEvents(dialog)
     this._bindToolbarEvents(dialog)
     this._bindTouchEvents(dialog)
@@ -266,13 +266,10 @@ export default class extends Controller {
       if (!this.hasDownloadAllUrlValue) return
       this._triggerDownload(`${this.downloadAllUrlValue}?index=${this._currentIndex}`)
     })
-    const downloadAllBtn = dialog.querySelector(".image-lightbox-download-all")
-    if (downloadAllBtn) {
-      downloadAllBtn.addEventListener("click", (e) => {
-        e.stopPropagation()
-        this._triggerDownload(this.downloadAllUrlValue)
-      })
-    }
+    dialog.querySelector(".image-lightbox-download-all")?.addEventListener("click", (e) => {
+      e.stopPropagation()
+      this._triggerDownload(this.downloadAllUrlValue)
+    })
 
     // Delete
     dialog.querySelector(".image-lightbox-delete").addEventListener("click", (e) => {
@@ -353,7 +350,7 @@ export default class extends Controller {
 
   _close() {
     document.removeEventListener("keydown", this._boundKeydown)
-    this._cleanupZoom()
+    this._drag = null
     if (this._dialog) {
       this._dialog.close()
       this._dialog.remove()

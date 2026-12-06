@@ -36,6 +36,7 @@ class CreativeTouchActionsTest < ApplicationSystemTestCase
         assert_equal "0px", find("#{row} .edit-inline-btn", visible: :all).style("max-width").fetch("max-width")
         tap("#{row} .creative-content", swipe: 80)
         assert_selector "#{row} .creative-row.show-edit"
+        wait_for_edit_button_transition
       end
       tap("#{row} .edit-inline-btn")
       assert_selector "#inline-edit-form-element", visible: :visible
@@ -113,6 +114,18 @@ class CreativeTouchActionsTest < ApplicationSystemTestCase
       wait_for_touch_frame
     end
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: "touchEnd", touchPoints: [])
+  end
+
+  # The swipe reveals the button immediately, but its tap coordinates
+  # keep moving until the CSS transitions finish.
+  def wait_for_edit_button_transition
+    button = find("#{row} .edit-inline-btn")
+    page.evaluate_async_script(<<~JS, button)
+      const [button, done] = arguments;
+      button.getBoundingClientRect();
+      const transitions = button.getAnimations().filter(animation => animation instanceof CSSTransition);
+      Promise.allSettled(transitions.map(transition => transition.finished)).then(() => done());
+    JS
   end
 
   def wait_for_touch_frame
