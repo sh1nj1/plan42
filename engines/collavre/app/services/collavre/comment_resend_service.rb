@@ -51,10 +51,7 @@ module Collavre
     end
 
     def replace!
-      later_comments = @creative.comments.where(topic_id: @topic_id).visible_to(@user).without_approval_action
-      later_comments = later_comments.where("comments.id > ?", @comment.id)
-      replies = later_comments.where(user_id: Collavre.user_class.ai_agents.select(:id))
-      discarded = replies.or(later_comments.where(user_id: nil)).order(:id).lock.to_a
+      discarded = later_replies_and_system_messages
       removed = [ @comment, *discarded ]
       @cancelled_tasks = cancel_reply_tasks(discarded)
       @replacement = @creative.comments.build(@comment.attributes.slice(*COPY_ATTRIBUTES))
@@ -69,6 +66,13 @@ module Collavre
       end
       cancel_source_tasks_and_permissions
       @replacement.save!
+    end
+
+    def later_replies_and_system_messages
+      later_comments = @creative.comments.where(topic_id: @topic_id).visible_to(@user).without_approval_action
+      later_comments = later_comments.where("comments.id > ?", @comment.id)
+      replies = later_comments.where(user_id: Collavre.user_class.ai_agents.select(:id))
+      replies.or(later_comments.where(user_id: nil)).order(:id).lock.to_a
     end
 
     def cancel_source_tasks_and_permissions
