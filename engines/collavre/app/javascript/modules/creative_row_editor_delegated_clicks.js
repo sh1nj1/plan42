@@ -46,7 +46,7 @@ export function createDelegatedClickHandler(session) {
         beforeId = insertBefore ? creativeIdFrom(insertBefore) : '';
       }
 
-      session.startNew(parentId, container, insertBefore, beforeId);
+      session.startNew({ parentId, container, insertBefore, beforeId });
       return;
     }
 
@@ -63,7 +63,7 @@ export function createDelegatedClickHandler(session) {
 
       const insertBefore = container.firstElementChild;
       const beforeId = insertBefore ? creativeIdFrom(insertBefore) : '';
-      session.startNew('', container, insertBefore, beforeId);
+      session.startNew({ parentId: '', container, insertBefore, beforeId });
       return;
     }
 
@@ -75,13 +75,12 @@ export function createDelegatedClickHandler(session) {
     const targetTree = document.getElementById(`creative-${targetId}`);
     if (!targetTree) return;
     const container = targetTree.parentNode;
-    session.startNew(
-      container.id.startsWith('creative-children-') ? container.id.replace('creative-children-', '') : '',
+    session.startNew({
+      parentId: container.id.startsWith('creative-children-') ? container.id.replace('creative-children-', '') : '',
       container,
-      targetTree,
-      targetId,
-      '',
-      targetId
-    );
+      insertBefore: targetTree,
+      beforeId: targetId,
+      childId: targetId,
+    });
   };
 }
