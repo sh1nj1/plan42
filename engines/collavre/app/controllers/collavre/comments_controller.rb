@@ -141,27 +141,12 @@ module Collavre
     end
 
     def participants
-      users = [ @creative.user ].compact + @creative.all_shared_users(:feedback).map(&:user)
-      users = users.uniq
-      # Preloaded because agent liveness is read off the gateway row: without
-      # this the strip issues one query per agent every time it refreshes.
-      ActiveRecord::Associations::Preloader.new(records: users, associations: :agent_gateway).call
-      live_claude_agent_ids = live_claude_agent_ids_for(users)
-      user_data = users.map do |user|
-        liveness_status = user.agent_liveness_status(live_claude_agent_ids: live_claude_agent_ids)
-        view_context.user_json(user, email: true, ai_user: true)
-                    .merge(
-                      profile_url: user_path(user),
-                      agent_online: liveness_status == :online,
-                      agent_health_status: user.ai_user? ? liveness_status : nil
-                    )
-      end
       response.headers["Cache-Control"] = "no-store"
       response.headers["Pragma"] = "no-cache"
       response.headers["Expires"] = "0"
 
       render json: {
-        users: user_data,
+        users: Comments::Participants.new(@creative, view_context).as_json,
         can_share: @creative.has_permission?(Current.user, :admin),
         can_comment: @creative.has_permission?(Current.user, :feedback),
         has_access: @creative.has_permission?(Current.user, :read)
@@ -239,11 +224,6 @@ module Collavre
       return if BlobAccess.adoptable(blobs).size == blobs.size
 
       render json: { error: I18n.t("collavre.comments.no_permission") }, status: :forbidden
-    end
-
-    def live_claude_agent_ids_for(users)
-      agent_ids = users.filter_map { |user| user.id if user.claude_channel_agent? }
-      AgentSubscription.live.where(agent_id: agent_ids).distinct.pluck(:agent_id)
     end
 
     def github_synced_content_comment?(comment)

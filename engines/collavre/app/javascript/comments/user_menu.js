@@ -27,8 +27,25 @@ function avatarElement(user, size, classes) {
   return wrapper
 }
 
+function quotaStatusLabel(quota, labels) {
+  if (quota.exhausted) return labels.quotaUnscheduled
+
+  const retryAt = new Date(quota.retry_at)
+  if (retryAt.getTime() > Date.now()) {
+    const time = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).format(retryAt)
+    return labels.quotaReturn.replace('%{time}', time)
+  }
+  return labels.quotaChecking
+}
+
 export function healthStateFor(user, presentIds, labels) {
   if (!user) return { online: false, kind: 'offline', label: labels.offline }
+
+  if (user.ai_user && user.agent_quota) {
+    return { online: false, kind: 'offline', label: quotaStatusLabel(user.agent_quota, labels) }
+  }
 
   const present = (presentIds || []).some((id) => String(id) === String(user.id))
   if (present || user.agent_online === true) {
@@ -145,6 +162,7 @@ export function createUserMenu({ user, online, healthStatus, statusText, labels,
   root.className = 'popup-menu-wrapper comment-user-menu'
   root.dataset.controller = 'popup-menu comment-user-menu'
   enableAgentModel(root, user)
+  root.dataset.action = 'popup-menu:open->comment-user-menu#refreshAgentPresence'
   root.dataset.commentUserMenuUserIdValue = user.id
   root.dataset.commentUserMenuUserNameValue = user.name
 
@@ -199,6 +217,9 @@ export function userMenuLabels(element) {
     dragGuide: element.dataset.userMenuAgentDragGuideText || '',
     online: element.dataset.participantOnlineText || 'Online',
     offline: element.dataset.participantOfflineText || 'Offline',
+    quotaReturn: element.dataset.participantQuotaReturnText,
+    quotaChecking: element.dataset.participantQuotaCheckingText,
+    quotaUnscheduled: element.dataset.participantQuotaUnscheduledText,
     unknown: element.dataset.participantHealthUnknownText || 'Health status unavailable',
     check_error: element.dataset.participantHealthCheckErrorText || 'Health check error'
   }

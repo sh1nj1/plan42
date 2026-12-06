@@ -88,6 +88,12 @@ export default class extends Controller {
     this.updatePresence(this.presenceController?.currentPresentIds || [])
   }
 
+  refreshAgentPresence() {
+    if (!this.element.matches('[data-controller~="comment-agent-model"]')) return
+
+    this.presenceController?.loadParticipants(undefined, { preserveMenus: true })
+  }
+
   get presenceController() {
     return this.application.getControllerForElementAndIdentifier(this.popupElement, 'comments--presence')
   }

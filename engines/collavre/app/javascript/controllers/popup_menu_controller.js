@@ -67,6 +67,7 @@ export default class extends Controller {
     menu.style.display = 'block'
 
     this.buttonTarget?.setAttribute('aria-expanded', 'true')
+    this.dispatch('open')
 
     requestAnimationFrame(() => {
       this.place()
