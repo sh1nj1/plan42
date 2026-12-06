@@ -16,3 +16,6 @@ inherit_gem: { rubocop-rails-omakase: rubocop.yml }
 # passed because the surviving method answered a compatible shape.
 Lint/DuplicateMethods:
   Enabled: true
+
+Rails/OutputSafety:
+  Enabled: true

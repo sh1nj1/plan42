@@ -10,3 +10,10 @@ export function escapeHtmlDoubleQuoted(text) {
 export function escapeHtmlAttribute(text) {
     return escapeHtmlDoubleQuoted(text).replace(/'/g, '&#039;')
 }
+
+// Use with static markup and interpolations in text or quoted plain-text
+// attributes. URLs, CSS, JavaScript, and nested HTML need their own handling.
+export function safeHtml(strings, ...values) {
+    return strings.reduce((html, part, index) =>
+        html + escapeHtmlAttribute(String(values[index - 1] ?? '')) + part)
+}
