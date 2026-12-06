@@ -4,18 +4,14 @@ on:
   # Manual "one-click" deploy. Run this after CI is green to ship to prod.
   #
   # This is intentionally the ONLY trigger. Unattended auto-deploy (native
-  # `push` or a CI `workflow_run`) stays disabled until three prerequisites
+  # `push` or a CI `workflow_run`) stays disabled until two prerequisites
   # land, because each would otherwise let a merge ship to prod with no human
   # in the loop:
-  #   1. Builder arch: `builder.arch` is arm64 (config/deploy.yml) but
-  #      GitHub-hosted runners are amd64, so an auto build falls back to slow
-  #      QEMU emulation. Needs `builder.remote` (an arm64 build host) or a
-  #      self-hosted / multi-arch runner.
-  #   2. Runtime secrets: the deploy step below forwards only a handful of vars
+  #   1. Runtime secrets: the deploy step below forwards only a handful of vars
   #      to Kamal. config/deploy.yml and .kamal/secrets also read DATABASE_URL,
   #      SECRET_KEY_BASE, KAMAL_REGISTRY_USER, etc. from the runner env — these
   #      must be wired and validated before any unattended run.
-  #   3. Trusted-trigger guard: a CI `workflow_run` auto-deploy must assert the
+  #   2. Trusted-trigger guard: a CI `workflow_run` auto-deploy must assert the
   #      run came from a push on this repo (github.event.workflow_run.event ==
   #      'push' && head_repository == this repo) so a fork PR branch named
   #      `main` can't reach prod with production secrets.

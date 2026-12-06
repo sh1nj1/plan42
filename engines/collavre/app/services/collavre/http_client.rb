@@ -10,7 +10,7 @@ module Collavre
   #
   # It centralizes timeout configuration, TLS negotiation and transport-error
   # handling so vendor engines no longer each hand-roll their own Net::HTTP /
-  # HTTParty / Faraday setup. Callers keep full ownership of their own response
+  # Faraday setup. Callers keep full ownership of their own response
   # parsing and domain error mapping — this wrapper only performs the request and
   # returns a small Response value object.
   #

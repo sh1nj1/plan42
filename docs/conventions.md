@@ -32,6 +32,10 @@ Collavre uses a Rails 8 multi-engine architecture (see
 | `engines/collavre/` | Core (users, creatives, permissions) |
 | `engines/collavre_openclaw/` | AI agent integration |
 | `engines/collavre_github/` | GitHub integration |
+| `engines/collavre_slack/` | Slack integration |
+| `engines/collavre_completion_api/` | OpenAI-compatible chat completion API |
+| `engines/collavre_plan/` | Plans timeline and tagging |
+| `engines/collavre_translation/` | Reader-side creative and comment translation |
 
 ### Separation Rules
 
@@ -180,7 +184,7 @@ tighten. Run `bin/complexity_check` locally to see what a PR would report. See
 ```ruby
 Collavre::Creative
 Collavre::User
-CollavreOpenclaw::OpenclawAccount
+CollavreOpenclaw::PendingCallback
 CollavreGithub::Account
 ```
 

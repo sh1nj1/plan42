@@ -37,7 +37,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "diff-lcs"               # Word and line diffs for Creative history
 
   # Integrations
-  spec.add_dependency "httparty"               # HTTP client for link previews and APIs
   spec.add_dependency "nokogiri"               # HTML/XML parsing
   spec.add_dependency "addressable"            # Punycode for the help-link origin check
 

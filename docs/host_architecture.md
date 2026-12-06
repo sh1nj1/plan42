@@ -88,7 +88,7 @@ module CollavreSlack
 end
 ```
 
-Models are namespaced: `Collavre::Creative`, `CollavreOpenclaw::OpenclawAccount`.
+Models are namespaced: `Collavre::Creative`, `CollavreOpenclaw::PendingCallback`.
 
 ### Cross-Engine Associations
 
