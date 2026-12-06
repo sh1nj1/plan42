@@ -49,12 +49,12 @@ describe('createDelegatedClickHandler', () => {
     expect(oldSession.hideCurrent).not.toHaveBeenCalled();
     expect(oldSession.startNew).not.toHaveBeenCalled();
     expect(currentSession.startNew).toHaveBeenCalledTimes(1);
-    expect(currentSession.startNew).toHaveBeenCalledWith(
-      '10',
-      document.getElementById('creative-children-10'),
-      document.getElementById('creative-11'),
-      '11'
-    );
+    expect(currentSession.startNew).toHaveBeenCalledWith({
+      parentId: '10',
+      container: document.getElementById('creative-children-10'),
+      insertBefore: document.getElementById('creative-11'),
+      beforeId: '11',
+    });
     registry.releaseAll();
   });
 
@@ -67,7 +67,7 @@ describe('createDelegatedClickHandler', () => {
 
     const container = document.getElementById('creative-children-10');
     expect(container).not.toBeNull();
-    expect(currentSession.startNew).toHaveBeenCalledWith('10', container, null, '');
+    expect(currentSession.startNew).toHaveBeenCalledWith({ parentId: '10', container, insertBefore: null, beforeId: '' });
   });
 
   test('uses the root container for an add button outside a tree', () => {
@@ -79,12 +79,12 @@ describe('createDelegatedClickHandler', () => {
     button.click();
 
     expect(currentSession.startNew).toHaveBeenCalledTimes(1);
-    expect(currentSession.startNew).toHaveBeenCalledWith(
-      '',
-      document.getElementById('creatives'),
-      document.getElementById('creative-10'),
-      '10'
-    );
+    expect(currentSession.startNew).toHaveBeenCalledWith({
+      parentId: '',
+      container: document.getElementById('creatives'),
+      insertBefore: document.getElementById('creative-10'),
+      beforeId: '10',
+    });
   });
 
   test('opens a new root creative before the first root', () => {
@@ -93,12 +93,12 @@ describe('createDelegatedClickHandler', () => {
 
     document.querySelector('.new-root-creative-btn').click();
 
-    expect(currentSession.startNew).toHaveBeenCalledWith(
-      '',
-      document.getElementById('creatives'),
-      document.getElementById('creative-10'),
-      '10'
-    );
+    expect(currentSession.startNew).toHaveBeenCalledWith({
+      parentId: '',
+      container: document.getElementById('creatives'),
+      insertBefore: document.getElementById('creative-10'),
+      beforeId: '10',
+    });
   });
 
   test('closes the current form instead of opening another one', () => {
@@ -127,14 +127,13 @@ describe('createDelegatedClickHandler', () => {
 
     document.querySelector('.append-parent-btn').click();
 
-    expect(currentSession.startNew).toHaveBeenCalledWith(
-      '10',
-      document.getElementById('creative-children-10'),
-      document.getElementById('creative-11'),
-      '11',
-      '',
-      '11'
-    );
+    expect(currentSession.startNew).toHaveBeenCalledWith({
+      parentId: '10',
+      container: document.getElementById('creative-children-10'),
+      insertBefore: document.getElementById('creative-11'),
+      beforeId: '11',
+      childId: '11',
+    });
   });
 
   test('does not treat inline toolbar controls as delegated add buttons', () => {

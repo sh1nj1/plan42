@@ -44,4 +44,52 @@ class Collavre::StylesheetsHelperTest < ActionView::TestCase
   test "Collavre::ApplicationHelper keeps the stylesheet helper" do
     assert_includes Collavre::ApplicationHelper.ancestors, Collavre::StylesheetsHelper
   end
+
+  test "collavre_stylesheets expands split groups into their partials in order" do
+    html = collavre_stylesheets
+    partials = Collavre::StylesheetsHelper::COLLAVRE_STYLESHEET_GROUPS.fetch("collavre/comments_popup")
+    hrefs = Nokogiri::HTML.fragment(html).css("link").map { |link| link["href"] }
+    popup_hrefs = hrefs.grep(%r{/collavre/comments_popup[/-]})
+
+    assert_equal partials.size, popup_hrefs.size
+    partials.zip(popup_hrefs).each do |partial, href|
+      assert_includes href, partial
+    end
+    assert_operator hrefs.index { |href| href.match?(%r{/collavre/popup[-.]}) },
+                    :<, hrefs.index { |href| href.include?(partials.first) }
+    assert_operator hrefs.index { |href| href.include?(partials.last) },
+                    :<, hrefs.index { |href| href.include?("collavre/workspace") }
+  end
+
+  test "collavre_stylesheet_link_tag expands a group and forwards options" do
+    html = collavre_stylesheet_link_tag("collavre/comments_popup", media: "all")
+    links = Nokogiri::HTML.fragment(html).css("link")
+    partials = Collavre::StylesheetsHelper::COLLAVRE_STYLESHEET_GROUPS.fetch("collavre/comments_popup")
+
+    assert_equal partials.size, links.size
+    assert(links.all? { |link| link["media"] == "all" })
+  end
+
+  test "collavre_stylesheet_link_tag links a plain stylesheet once" do
+    links = Nokogiri::HTML.fragment(collavre_stylesheet_link_tag("collavre/mention_menu")).css("link")
+
+    assert_equal 1, links.size
+    assert_includes links.first["href"], "collavre/mention_menu"
+  end
+
+  test "each group manifest imports the same partials in the same order" do
+    stylesheets = Collavre::Engine.root.join("app/assets/stylesheets")
+
+    Collavre::StylesheetsHelper::COLLAVRE_STYLESHEET_GROUPS.each do |group, partials|
+      manifest = stylesheets.join("#{group}.css").read
+      group_dir = File.basename(group)
+      imported = manifest.scan(/@import url\("([^"]+)\.css"\)/).flatten
+
+      assert_equal partials.map { |partial| partial.delete_prefix("#{File.dirname(group)}/") }, imported
+      partials.each do |partial|
+        assert stylesheets.join("#{partial}.css").file?, "missing partial #{partial}.css"
+        assert partial.start_with?("#{File.dirname(group)}/#{group_dir}/")
+      end
+    end
+  end
 end
