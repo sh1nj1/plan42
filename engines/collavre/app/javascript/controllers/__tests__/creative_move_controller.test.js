@@ -6,7 +6,7 @@ const alertDialog = jest.fn(() => Promise.resolve())
 jest.unstable_mockModule('../../lib/utils/dialog', () => ({ alertDialog, confirmDialog: jest.fn(), default: jest.fn() }))
 const executeMoveCommand = jest.fn()
 const invalidateCreativeTree = jest.fn()
-jest.unstable_mockModule('../../creatives/drag_drop/move_command', () => ({ executeMoveCommand }))
+jest.unstable_mockModule('../../creatives/drag_drop/move_command', () => ({ executeMoveCommand, MOVE_STATUSES: { SUCCESS: 'success' } }))
 jest.unstable_mockModule('../../lib/creative_tree_invalidation', () => ({ invalidateCreativeTree }))
 const { default: CreativeMoveController } = await import('../creative_move_controller')
 

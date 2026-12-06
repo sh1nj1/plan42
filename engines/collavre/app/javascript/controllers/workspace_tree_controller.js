@@ -10,6 +10,7 @@ import {
 import { CHEVRON_COLLAPSED, CHEVRON_EXPANDED } from '../utils/chevron_icons'
 import { collapseRenderedBranches, deepestVisiblePathId } from '../lib/workspace_tree_visibility'
 import { createWorkspaceTreeDragDrop } from '../creatives/drag_drop/workspace_tree_adapter'
+import { renderWorkspaceTree } from '../lib/workspace_tree_reconciliation'
 import { branchSpacer, removeDestroyedSubtrees, withoutDestroyed } from '../lib/workspace_tree_removal'
 
 // Module-scoped: a history restore replaces the whole body, swapping this
@@ -46,6 +47,7 @@ export default class extends Controller {
     this.destroyedCreativeIds = new Set()
     this.invalidationGeneration = 0
     this.dragExpandGeneration = 0
+    this.renderedNodes = new WeakMap()
     this.handleFrameLoad = this.handleFrameLoad.bind(this)
     this.handleFrameRequest = this.handleFrameRequest.bind(this)
     this.handleFetchRequest = this.handleFetchRequest.bind(this)
@@ -114,7 +116,7 @@ export default class extends Controller {
     this.dragDropRegistry = null
   }
 
-  async load({ showLoading = true, syncChat = true, preserveView = false, focusCreativeId } = {}) {
+  async load({ showLoading = true, syncChat = true, preserveView = false, focusCreativeId, reconcile } = {}) {
     this.loadAbortController?.abort()
     this.loadAbortController = new AbortController()
     // A full load re-renders the whole tree from an authoritative payload, so
@@ -152,7 +154,7 @@ export default class extends Controller {
       if (requestedRevealPath && this.samePath(requestedRevealPath, this.pendingRevealPath || [])) {
         this.pendingRevealPath = null
       }
-      this.render(nodes, { syncChat })
+      this.render(nodes, { syncChat, reconcile })
       this.restoreViewState(viewState)
       return true
     } catch (error) {
@@ -167,25 +169,19 @@ export default class extends Controller {
     }
   }
 
-  render(nodes, { syncChat = true } = {}) {
-    this.nodesData = nodes
-    this.treeTarget.replaceChildren()
-    if (nodes.length === 0) {
-      this.showStatus(this.emptyTextValue)
-      this.syncFromWorkspaceFrame(undefined, { syncChat })
-      return
-    }
-
-    this.activeId = deepestVisiblePathId(nodes, this.currentPathValue, this.expandedCreativeIds)
-    this.treeTarget.appendChild(this.buildList(nodes))
-    this.syncFromWorkspaceFrame(undefined, { syncChat })
+  render(nodes, options) {
+    renderWorkspaceTree(this, nodes, options)
   }
 
   buildList(nodes, parentId = null, level = 1) {
     const list = document.createElement('ul')
     list.className = 'creative-workspace-tree-list'
 
-    nodes.forEach((node) => list.appendChild(this.buildNode(node, parentId, level)))
+    nodes.forEach(node => {
+      const item = this.buildNode(node, parentId, level)
+      this.renderedNodes.set(item, node)
+      list.appendChild(item)
+    })
     return list
   }
 
@@ -527,10 +523,12 @@ export default class extends Controller {
     this.rememberInvalidatedCreativeIds(event)
     if (removeDestroyedSubtrees(this, event)) return
     this.revealDropDestination(event)
+    const move = Boolean(event?.detail?.direction && event?.detail?.targetCreativeId)
+    this.reconcileRefresh = this.refreshTimeout ? this.reconcileRefresh && move : move
     if (this.refreshTimeout) window.clearTimeout(this.refreshTimeout)
     this.refreshTimeout = window.setTimeout(() => {
       this.refreshTimeout = null
-      this.load({ showLoading: false, syncChat: false, preserveView: true })
+      this.load({ showLoading: false, syncChat: false, preserveView: true, reconcile: this.reconcileRefresh })
     }, 100)
   }
 

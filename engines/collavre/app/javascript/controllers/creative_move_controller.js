@@ -2,6 +2,7 @@ import { Controller } from '@hotwired/stimulus'
 import { executeMoveCommand } from '../creatives/drag_drop/move_command'
 import { alertDialog } from '../lib/utils/dialog'
 import { invalidateCreativeTree } from '../lib/creative_tree_invalidation'
+import { renderCommittedMove } from '../creatives/drag_drop/operations'
 
 // The header overflow menu opens the move dialog. The picker browses
 // server data, so destinations do not have to exist in either rendered tree.
@@ -144,13 +145,11 @@ export default class extends Controller {
     this.setDisabled(true)
     this.statusTarget.textContent = this.messagesValue.moving
     try {
-      const result = await executeMoveCommand({
-        ids: this.ids, targetId: this.targetId,
-        direction: this.directionTarget.value, mode: this.modeTarget.value
-      })
-      if (result.succeededIds.length) invalidateCreativeTree({
-        direction: this.directionTarget.value, targetCreativeId: this.targetId
-      })
+      const { ids, targetId } = this
+      const direction = this.directionTarget.value
+      const mode = this.modeTarget.value
+      const result = await executeMoveCommand({ ids, targetId, direction, mode })
+      if (result.succeededIds.length) this.refreshAfterMove({ ids, targetId, direction, mode })
       if (this.disconnected) return
       if (result.ok) {
         this.dialogTarget.close()
@@ -166,6 +165,16 @@ export default class extends Controller {
     } finally {
       this.busy = false
       if (!this.disconnected) this.setDisabled(false)
+    }
+  }
+
+  refreshAfterMove({ ids, targetId, direction, mode }) {
+    const detail = { direction, targetCreativeId: targetId }
+    const canRender = !this.disconnected && mode === 'move' && ids.length === 1
+    if (canRender && renderCommittedMove(ids[0], targetId, direction)) {
+      document.dispatchEvent(new CustomEvent('workspace-tree:invalidate', { detail }))
+    } else {
+      invalidateCreativeTree(detail)
     }
   }
 

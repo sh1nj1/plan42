@@ -58,6 +58,7 @@ export function moveBlockBefore(draggedRow, draggedChildren, referenceRow) {
 export function moveBlockAfter(draggedRow, draggedChildren, referenceRow) {
   const parent = referenceRow.parentNode;
   const afterNode = getNodeAfterBlock(referenceRow);
+  if (afterNode === draggedRow) return;
   parent.insertBefore(draggedRow, afterNode);
   if (draggedChildren) parent.insertBefore(draggedChildren, afterNode);
 }
