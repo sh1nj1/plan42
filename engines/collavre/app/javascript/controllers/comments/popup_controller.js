@@ -5,8 +5,9 @@ import { clearChatActiveRow, disconnectCreativeProgress, markChatActiveRow, obse
 import chatHistory from '../../lib/chat_history'
 import chatDrafts from '../../lib/chat_drafts'
 import PopupFullscreen from './popup_fullscreen'
+import PopupMobileHistory from './popup_mobile_history'
 import { openingFocusOptions } from './popup_focus'
-import { scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
+import { openFromUrl, scheduleOpenFromUrl, clearPendingOpenFromUrl } from './popup_url_open'
 import { resumeResync } from './popup_resume_resync'
 import { enterDockedMode, saveDockedChat } from './popup_docked_mode'
 
@@ -37,6 +38,7 @@ export default class extends Controller {
   ]
 
   initialize() {
+    this.mobileHistory = new PopupMobileHistory(this)
     this.fullscreen = new PopupFullscreen({
       element: this.element,
       isMobile: () => this.isMobile(),
@@ -73,7 +75,6 @@ export default class extends Controller {
     this.handleOnline = this.handleOnline.bind(this)
     this.handleWindowFocus = this.handleWindowFocus.bind(this)
     this.handleVisibilityChange = this.handleVisibilityChange.bind(this)
-    this.handlePopState = this.handlePopState.bind(this)
     this.handlePopupWheel = this.handlePopupWheel.bind(this)
     this.handleChatNavKeydown = this.handleChatNavKeydown.bind(this)
     this.handleDropdownOutsideClick = this.handleDropdownOutsideClick.bind(this)
@@ -92,6 +93,7 @@ export default class extends Controller {
     window.addEventListener('focus', this.handleWindowFocus)
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     window.addEventListener('popstate', this.handlePopState)
+    this.mobileHistory.connect()
     document.addEventListener('keydown', this.handleChatNavKeydown)
     this.dockedMediaQuery = typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 768px)')
@@ -154,7 +156,7 @@ export default class extends Controller {
         this._previousUrl = `/creatives/${creativeId}`
       }
       requestAnimationFrame(() => {
-        this.openForCreative()
+        this.openForCreative({ trackHistory: false })
         this._enterFullscreenImmediate()
       })
     } else if (this.isFullscreen()) {
@@ -184,6 +186,7 @@ export default class extends Controller {
     window.removeEventListener('focus', this.handleWindowFocus)
     document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     window.removeEventListener('popstate', this.handlePopState)
+    this.mobileHistory.disconnect()
     document.removeEventListener('keydown', this.handleChatNavKeydown)
     this.dockedMediaQuery?.removeEventListener('change', this.handleDockedMediaChange)
     document.removeEventListener('click', this.handleDropdownOutsideClick)
@@ -355,7 +358,7 @@ export default class extends Controller {
     }))
   }
 
-  async openForCreative({ highlightId } = {}) {
+  async openForCreative({ highlightId, trackHistory = true } = {}) {
     const openGeneration = ++this.openGeneration
     if (this.hasListTarget) this.listTarget.classList.remove('docked-empty')
     const resolvedCreativeId = this.element.dataset.creativeId
@@ -369,7 +372,7 @@ export default class extends Controller {
 
     markChatActiveRow(this, resolvedCreativeId)
 
-    this.showPopup()
+    this.showPopup({ trackHistory })
 
     const opened = await this.notifyChildControllers({
       creativeId: resolvedCreativeId,
@@ -463,11 +466,13 @@ export default class extends Controller {
     return true
   }
 
-  close() {
+  close({ cleanHistory = true } = {}) {
     if (this.isDocked() && !this.isFullscreen()) {
       this.toggleDocked()
       return
     }
+
+    if (cleanHistory && this.mobileHistory.close()) return
 
     this.openGeneration += 1
 
@@ -493,7 +498,8 @@ export default class extends Controller {
   }
 
   _exitFullscreenState() {
-    this.fullscreen.exitState()
+    this.fullscreen.exitState({ updateUrl: !this.mobileFullscreen })
+    this.mobileFullscreen = false
   }
 
   closeChildControllers() {
@@ -532,8 +538,9 @@ export default class extends Controller {
 
 
 
-  showPopup() {
+  showPopup({ trackHistory = true } = {}) {
     this.element.style.display = 'flex'
+    if (trackHistory) this.mobileHistory.open()
     if (this.isDocked()) {
       this.element.classList.add('docked')
       this.syncDockedUI()
@@ -581,6 +588,8 @@ export default class extends Controller {
 
   handleDockedMediaChange(event) {
     if (event.matches) {
+      if (this.mobileFullscreen) this._exitFullscreenState()
+      this.mobileHistory.close()
       this.enterDockedMode()
     } else {
       this.element.classList.remove('docked', 'docked-collapsed')
@@ -840,10 +849,17 @@ export default class extends Controller {
   }
 
   toggleFullscreen() {
-    this.fullscreen.toggle()
+    if (this.mobileFullscreen) {
+      this._exitFullscreenState()
+    } else if (this.mobileHistory.ownsEntry) {
+      this.mobileFullscreen = true
+      this.fullscreen.enterImmediate()
+    } else {
+      this.fullscreen.toggle()
+    }
   }
 
-  handlePopState(event) {
+  handlePopState = (event) => {
     this.fullscreen.handlePopState(event)
   }
 
@@ -892,43 +908,7 @@ export default class extends Controller {
   }
 
   openFromUrl() {
-    const params = new URLSearchParams(window.location.search)
-    const openComments = params.get('open_comments') === 'true' || /^\d+$/.test(params.get('topic_id'))
-    const commentId = this.commentIdFromUrl()
-
-    let creativeId = params.get('id')
-    if (!creativeId) {
-      const pathCreativeMatch = window.location.pathname.match(/\/creatives\/(\d+)/)
-      if (pathCreativeMatch) {
-        creativeId = pathCreativeMatch[1]
-      }
-    }
-
-    // A comment or topic deep link can open the chat without an explicit flag.
-    if ((!commentId && !openComments) || !creativeId) return
-    const selector = `[name="show-comments-btn"][data-creative-id="${creativeId}"]`
-    const tryOpenWithButton = () => {
-      const button = document.querySelector(selector)
-      if (!button) return false
-      this.clearPendingOpenFromUrl()
-      this.open(button, { highlightId: commentId || undefined })
-      return true
-    }
-
-    if (tryOpenWithButton()) return
-
-    if (this.openFromUrlObserver) this.openFromUrlObserver.disconnect()
-    this.openFromUrlObserver = new MutationObserver(() => {
-      if (tryOpenWithButton()) {
-        this.clearPendingOpenFromUrl()
-      }
-    })
-    this.openFromUrlObserver.observe(document.body, { childList: true, subtree: true })
-
-    if (this.openFromUrlTimeout) window.clearTimeout(this.openFromUrlTimeout)
-    this.openFromUrlTimeout = window.setTimeout(() => {
-      this.clearPendingOpenFromUrl()
-    }, 5000)
+    openFromUrl(this)
   }
 
   clearPendingOpenFromUrl() {

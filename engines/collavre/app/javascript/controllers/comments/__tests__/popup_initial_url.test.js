@@ -15,6 +15,7 @@ describe('initial mobile inbox URL', () => {
     previousWidth = window.innerWidth
     previousUrl = window.location.href
     window.localStorage.clear()
+    window.sessionStorage.clear()
     topicsOpened = jest.fn()
     listOpened = jest.fn()
   })
@@ -24,16 +25,20 @@ describe('initial mobile inbox URL', () => {
     await Promise.resolve()
     application.stop()
     jest.restoreAllMocks()
+    delete performance.getEntriesByType
     window.innerWidth = previousWidth
     window.history.replaceState({}, '', previousUrl)
   })
 
-  async function connectPopup(width) {
+  async function connectPopup(width, {
+    url = '/creatives?id=123&open_comments=true&topic_id=456&locale=ko',
+    popupAttributes = '',
+  } = {}) {
     window.innerWidth = width
-    window.history.replaceState({}, '', '/creatives?id=123&open_comments=true&topic_id=456&locale=ko')
+    window.history.replaceState({}, '', url)
     document.body.innerHTML = `
       <button name="show-comments-btn" data-creative-id="123" data-can-comment="true"></button>
-      <div id="comments-popup" data-controller="comments--popup comments--list comments--topics" data-docked="true" style="display:none">
+      <div id="comments-popup" data-controller="comments--popup comments--list comments--topics" data-docked="true" ${popupAttributes} style="display:none">
         <h3 data-comments--popup-target="title"></h3>
         <div data-comments--popup-target="list">로딩 중...</div>
       </div>
@@ -68,6 +73,40 @@ describe('initial mobile inbox URL', () => {
     expect(popup.style.display).toBe('flex')
     const controller = application.getControllerForElementAndIdentifier(popup, 'comments--popup')
     expect(controller.openFromUrlFrame).toBeNull()
+  })
+
+  test('does not add popup history when opening the fullscreen route', async () => {
+    const pushState = jest.spyOn(history, 'pushState')
+    const url = '/creatives/123/comments/fullscreen'
+    await connectPopup(430, {
+      url,
+      popupAttributes: 'data-auto-fullscreen="true" data-creative-id="123"',
+    })
+    await new Promise(resolve => requestAnimationFrame(resolve))
+
+    const popup = document.getElementById('comments-popup')
+    expect(popup.dataset.fullscreen).toBe('true')
+    expect(popup.style.display).toBe('flex')
+    expect(topicsOpened).toHaveBeenCalledWith({ creativeId: '123' })
+    expect(pushState).not.toHaveBeenCalled()
+    expect(location.pathname).toBe(url)
+  })
+
+  test('restores a saved mobile popup once and takes precedence over the inbox URL', async () => {
+    const url = '/creatives?id=123&open_comments=true'
+    const storageKey = 'collavre:mobile-chat-on-reload'
+    Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: () => [{ type: 'reload' }] })
+    sessionStorage.setItem(storageKey, JSON.stringify({
+      url: new URL(url, location.origin).href,
+      creativeId: '321',
+    }))
+
+    await connectPopup(430, { url })
+    await new Promise(resolve => requestAnimationFrame(resolve))
+
+    expect(topicsOpened).toHaveBeenCalledTimes(1)
+    expect(topicsOpened).toHaveBeenCalledWith({ creativeId: '321' })
+    expect(sessionStorage.getItem(storageKey)).toBeNull()
   })
 
   test.each([true, false])('does not open a removed popup (disconnect delivered: %s)', async disconnectDelivered => {
