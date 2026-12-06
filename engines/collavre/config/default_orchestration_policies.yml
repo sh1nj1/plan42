@@ -1,0 +1,21 @@
+---
+arbitration:
+  global:
+    strategy: bid
+    max_responders:
+scheduling:
+  global:
+    max_concurrent_jobs: 36
+    daily_token_limit: 200000
+    rate_limit_per_minute: 30
+    backoff_strategy: exponential
+    topic_max_concurrent_jobs: 1
+    self_reflection_enabled: true
+    confidence_threshold: 70
+    max_retries: 3
+    retry_delay_seconds: 5
+    stuck_detection: true
+collaboration:
+  global:
+    a2a_completion_instruction:
+    mention_rule:

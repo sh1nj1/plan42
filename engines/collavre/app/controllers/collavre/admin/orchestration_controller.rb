@@ -59,7 +59,7 @@ module Collavre
 
         remove_empty_policy_sections!(structure)
 
-        structure = default_policies_structure if structure.empty?
+        return Engine.root.join("config/default_orchestration_policies.yml").read if structure.empty?
 
         structure.to_yaml
       end
@@ -70,32 +70,6 @@ module Collavre
           data.delete("overrides") if data["overrides"].empty?
         end
         structure.delete_if { |_, data| data.empty? }
-      end
-
-      def default_policies_structure
-        {
-          "arbitration" => {
-            "global" => {
-              "strategy" => "all",
-              "max_responders" => nil
-            }
-          },
-          "scheduling" => {
-            "global" => {
-              "max_concurrent_jobs" => 5,
-              "daily_token_limit" => 100_000,
-              "rate_limit_per_minute" => 20,
-              "backoff_strategy" => "exponential",
-              "topic_max_concurrent_jobs" => 1
-            }
-          },
-          "collaboration" => {
-            "global" => {
-              "a2a_completion_instruction" => nil,
-              "mention_rule" => nil
-            }
-          }
-        }
       end
 
       def validate_policies!(parsed)
