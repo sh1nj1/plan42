@@ -100,7 +100,7 @@ describe('CommentsListController docked startup', () => {
     controller.prevMsgNavigator = { reset: jest.fn() }
     controller.fetchComments = jest.fn(() => new Promise((_resolve, reject) => { rejectRequest = reject }))
     controller.resetState = jest.fn()
-    controller.listTarget = { innerHTML: 'Loading' }
+    controller.listTarget = document.createElement('div')
 
     controller.loadInitialComments()
     controller.onPopupClosed()
