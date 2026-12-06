@@ -2141,6 +2141,11 @@ body.chat-fullscreen {
 .unarchive-topic-btn:hover {
     opacity: 1;
 }
+.topic-tag.active .archive-topic-btn,
+.topic-tag.active .unarchive-topic-btn {
+    color: inherit;
+    opacity: 1;
+}
 .delete-topic-btn {
     margin-left: var(--space-1);
 }
