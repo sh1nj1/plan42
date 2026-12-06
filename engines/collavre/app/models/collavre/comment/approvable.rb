@@ -32,10 +32,6 @@ module Collavre
         action.present?
       end
 
-      def can_be_approved_by?(user)
-        approval_status(user) == :ok
-      end
-
       def approval_status(user)
         return :not_allowed unless user
 

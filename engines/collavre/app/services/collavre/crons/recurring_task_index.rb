@@ -5,7 +5,6 @@ module Collavre
     class RecurringTaskIndex
       include RecurringTaskArguments
 
-      KEY_PATTERN = /\Acron_(\d+)_/.freeze
       EMPTY_TASKS = [].freeze
 
       def self.for_creative_family(creative)
@@ -31,7 +30,7 @@ module Collavre
 
       def creative_ids
         @creative_ids ||= begin
-          ids = scope.pluck(:key).filter_map { |key| key.match(KEY_PATTERN)&.[](1)&.to_i }
+          ids = scope.pluck(:key).filter_map { |key| parse_creative_id_from_key(key) }
           Creatives::EffectiveCreativeResolution.effective_creative_ids(ids).values.uniq
         end
       end
@@ -61,7 +60,7 @@ module Collavre
 
       def detailed_tasks
         scope.select(:id, :key, :schedule, :arguments).order(:key).filter_map do |task|
-          creative_id = task.key.match(KEY_PATTERN)&.[](1)&.to_i
+          creative_id = parse_creative_id_from_key(task.key)
           [ task, creative_id ] if creative_id
         end
       end

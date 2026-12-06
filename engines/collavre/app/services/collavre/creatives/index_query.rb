@@ -343,7 +343,6 @@ module Creatives
 
     def determine_start_nodes(allowed_ids)
       allowed_ids_array = allowed_ids.map { |id| id.to_s.to_i }
-      allowed_ids_set = allowed_ids.to_set
 
       if params[:id]
         parent = Creative.find_by(id: params[:id])

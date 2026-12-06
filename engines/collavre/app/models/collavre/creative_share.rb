@@ -15,7 +15,6 @@ module Collavre
     }
 
     validates :creative_id, presence: true
-    validates :user_id, presence: true, unless: -> { user_id.nil? } # Public share has nil user_id
 
     validates :permission, presence: true
     validates :user_id, uniqueness: { scope: :creative_id }, allow_nil: true
@@ -123,10 +122,6 @@ module Collavre
         user: nil,
         skip_default_user: true
       )
-    end
-
-    def linked_creative_exists?
-      Creative.exists?(origin_id: creative.id, user_id: user.id)
     end
 
     # Single dispatch point for permission-cache invalidation on share writes.

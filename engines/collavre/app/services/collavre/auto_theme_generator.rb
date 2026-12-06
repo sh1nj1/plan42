@@ -241,14 +241,6 @@ module Collavre
       match = oklch_str.match(/oklch\(\s*([0-9.]+)%?\s+([0-9.]+)%?\s+([0-9.]+)(?:deg|rad|turn)?(?:\s*\/\s*([0-9.]+)%?)?\s*\)/)
       return oklch_str unless match
 
-      l_val = match[1].to_f
-      l_val /= 100.0 if oklch_str.include?("#{match[1]}%") && !match[1].include?(".") # Simple heuristic, or trust regex groups if I separated units.
-      # Better to just handle the % if it was captured. My regex captures the number part separate from %.
-      # Actually, the regex above `([0-9.]+)%?` captures ONLY the number in group 1.
-      # So I need to check if the original string had % for that match.
-      # Let's refine parsing.
-
-      # Re-parsing carefully
       l_raw = match[1]
       l_val = l_raw.to_f
       l_val /= 100.0 if oklch_str =~ /#{Regexp.escape(l_raw)}%/
