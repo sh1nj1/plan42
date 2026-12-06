@@ -36,6 +36,36 @@ module Collavre
       assert_operator replacement.created_at, :>=, human.created_at
     end
 
+    test "removes subsequent visible system messages in the same topic and preserves human quotes" do
+      earlier_system = create_message(nil, "Earlier system notice", skip_default_user: true)
+      @comment = create_message(@user, "Resend this")
+      system_notice = create_message(nil, "System notice", skip_default_user: true)
+      human = create_message(users(:two), "Human", quoted_comment: system_notice)
+      hidden = create_message(nil, "Private system notice", skip_default_user: true, private: true)
+      other_topic = @creative.topics.create!(user: @user, name: "Other")
+      elsewhere = create_message(nil, "Other system notice", skip_default_user: true, topic: other_topic)
+
+      resend
+
+      assert_not Comment.exists?(system_notice.id)
+      [ earlier_system, hidden, elsewhere ].each { |comment| assert Comment.exists?(comment.id) }
+      assert_nil human.reload.quoted_comment_id
+    end
+
+    test "removes shared waiting notices without cancelling unrelated queued work" do
+      other_message = create_message(users(:two), "Other request")
+      task = Task.create!(name: "Other request", agent: users(:ai_bot), creative: @creative, topic_id: @topic.id,
+                          status: "queued", trigger_event_payload: { "comment" => { "id" => other_message.id } })
+      notice = create_message(nil, "⏳ Waiting", skip_default_user: true, topic_concurrency_defer: true,
+                              waiting_notice_scope: Comment::WAITING_NOTICE_TOPIC)
+
+      assert_includes notice.represented_queued_waiters, task
+      resend
+
+      assert_not Comment.exists?(notice.id)
+      assert_equal "queued", task.reload.status
+    end
+
     test "preserves later permission actions and their delegated task" do
       human = create_message(users(:two), "Later request")
       task = Task.create!(name: "Permission", agent: users(:ai_bot), creative: @creative,
