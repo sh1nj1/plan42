@@ -65,6 +65,30 @@ describe('CommentsListController deep-linked topic resolution', () => {
     expect(topicsController.selectTopic).toHaveBeenCalledWith('3', { userInitiated: true })
   })
 
+  test.each([
+    ['/creatives/42?topic_id=2', {}, true],
+    ['/creatives/42?topic_id=3', {}, true],
+    ['/creatives/42?topic_id=4', {}, false],
+    ['/creatives/43?topic_id=2', {}, false],
+    ['/creatives/42?topic_id=2', { metaKey: true }, false],
+    ['/creatives/42?topic_id=2&comment_id=9', {}, false],
+  ])('handles topic reference navigation for %s (%j)', (href, options, handled) => {
+    const topicsController = { topics: TOPICS, archivedTopics: ARCHIVED, selectTopic: jest.fn() }
+    const controller = buildListController({ topicsController })
+    const link = document.createElement('a')
+    link.setAttribute('href', href)
+    link.addEventListener('click', event => controller.handleClick(event))
+    const event = new MouseEvent('click', { cancelable: true, ...options })
+    link.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(handled)
+    if (handled) {
+      expect(topicsController.selectTopic).toHaveBeenCalledWith(href.at(-1), { userInitiated: true })
+    } else {
+      expect(topicsController.selectTopic).not.toHaveBeenCalled()
+    }
+  })
+
   test('marks topic creation from the move popup as user initiated', () => {
     const controller = buildListController()
     controller.selection = new Set(['comment-1'])

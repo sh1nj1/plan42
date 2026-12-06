@@ -200,6 +200,7 @@ en:
       batch_delete_no_selection: Select at least one message to delete.
       batch_delete_not_found: Some selected messages could not be found.
       topic_search_placeholder: Search topics...
+      topic_reference: "Topic %{id}"
       topic_main: All Messages
       topic_list: Topic list
       participant_list: User list

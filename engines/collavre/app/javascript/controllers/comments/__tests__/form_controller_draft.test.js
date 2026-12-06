@@ -2231,6 +2231,34 @@ describe('FormController - draft persistence', () => {
     expect(input).toHaveBeenCalledTimes(1)
   })
 
+  test.each([
+    [{ sourceCreativeId: '42', topicName: 'Work [plan]' }, 'Before [#Work \\[plan\\]](/creatives/42?topic_id=12) after', 1],
+    [{ sourceCreativeId: '42' }, 'Before [#Topic 12](/creatives/42?topic_id=12) after', 1],
+    [{ sourceCreativeId: 'bad' }, 'Before after', 0],
+  ])('drops topic links at the cursor (%j)', (payload, expected, inputCount) => {
+    controller.formTarget.id = 'new-comment-form'
+    controller.element.dataset.topicReferenceText = 'Topic %{id}'
+    const textarea = controller.textareaTarget
+    textarea.value = 'Before after'
+    textarea.setSelectionRange(7, 7)
+    const values = {}
+    const dataTransfer = {
+      get types() { return Object.keys(values) },
+      getData: type => values[type] || '',
+      setData: (type, value) => { values[type] = value },
+    }
+    writeDragData(dataTransfer, { kind: 'topic', ids: ['12'], payload })
+    const input = jest.fn()
+    textarea.addEventListener('input', input)
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.assign(event, { dataTransfer })
+    textarea.dispatchEvent(event)
+
+    expect(textarea.value).toBe(expected)
+    expect(textarea.selectionStart).toBe(expected.indexOf('after'))
+    expect(input).toHaveBeenCalledTimes(inputCount)
+  })
+
   test('creative and image dragover remain accepted while unrelated transfers bubble', () => {
     controller.formTarget.id = 'new-comment-form'
     for (const types of [['application/x-collavre-creative'], ['Files'], ['text/plain']]) {

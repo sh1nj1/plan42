@@ -1,3 +1,4 @@
+import { escapeHtmlText } from '../../lib/html_escape'
 import { reloadDeletedReservedTopic, archivedTopicControls } from './topics/reserved_topic_deletion'
 import { createDragDropRegistry } from '../../lib/dnd/registry'
 import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
@@ -544,10 +545,8 @@ export default class extends Controller {
 
         const renderTopic = (topic) => {
             const isActive = String(this.currentTopicId) === String(topic.id) ? 'active' : ''
-            const draggable = canManage && !topic.read_only ? 'draggable="true"' : ''
-            // agent_locked marks a live agent session topic, whose primary agent is
-            // session identity rather than a routing pin — the server refuses to
-            // change it, so the avatar must not offer to release it.
+            const reorderable = canManage && !topic.read_only
+            // Session topics keep their primary agent as part of the session identity.
             const releasableTopicId = canSetPrimaryAgent && !topic.agent_locked ? topic.id : null
             const agentAvatar = topic.primary_agent
                 ? this.renderAgentAvatar(topic.primary_agent, releasableTopicId)
@@ -555,13 +554,12 @@ export default class extends Controller {
             const branchIcon = topic.source_topic_id ? '<span class="topic-branch-icon" title="Branched">↗</span>' : ''
             const unreadBadge = topicUnreadBadgeHtml(topic)
             const cronBadge = topic.cron_badge_html || ''
-            const isMainTopic = this.mainTopicId && String(topic.id) === String(this.mainTopicId)
-            let s = `<span class="topic-tag topic-drop-target ${isActive}" ${draggable}
+            let s = `<span class="topic-tag topic-drop-target ${isActive}" draggable="true" data-topic-reorderable="${reorderable}"
                           data-action="click->comments--topics#select" data-dnd-read-only="${!!topic.read_only}"
                           data-id="${topic.id}"${topic.source_topic_id ? ` data-source-topic-id="${topic.source_topic_id}"` : ''}>
-                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, this.listTarget)}${topic.display_name || topic.name}${cronBadge}${unreadBadge}`
+                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, this.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.display_name || topic.name || "")}</span>${cronBadge}${unreadBadge}`
 			if (canManage && !topic.read_only) {
-				if (!isMainTopic) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${topic.id}" title="Archive">${ICON_ARCHIVE}</button>`
+				if (String(topic.id) !== String(this.mainTopicId)) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${topic.id}" title="Archive">${ICON_ARCHIVE}</button>`
 				s += `<button class="delete-topic-btn" data-action="click->comments--topics#deleteTopic" data-id="${topic.id}">&times;</button>`
             }
             return s + `</span>`
@@ -588,10 +586,10 @@ export default class extends Controller {
                     const hasNew = this.archivedWithNewMessages.has(String(topic.id)) ? ' has-new-messages' : ''
                     const unreadBadge = topicUnreadBadgeHtml(topic)
                     const cronBadge = topic.cron_badge_html || ''
-                    html += `<span class="topic-tag topic-archived${isActive}${hasNew}"
+                    html += `<span class="topic-tag topic-archived${isActive}${hasNew}" draggable="true"
                                    data-action="click->comments--topics#select"
                                    data-id="${topic.id}">
-                              ${topicMarkerHtml(topic, this.listTarget)}${topic.name}${cronBadge}${unreadBadge}
+                              ${topicMarkerHtml(topic, this.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.name || "")}</span>${cronBadge}${unreadBadge}
                               ${archivedTopicControls(this, topic, canManage, ICON_RESTORE)}
                              </span>`
                 })
@@ -600,13 +598,11 @@ export default class extends Controller {
 
         this.listTarget.innerHTML = html
         this.restoreCronMessageDrafts(cronMessageDrafts)
-        // Which creative the chips now on screen belong to. A click can only
-        // ever be about this one, whatever this.creativeId has since become.
+        // Capture the creative that owns the rendered chips for clicks and drags.
         this._renderedCreativeId = sourceCreativeId
         this._topicsCreativeId = sourceCreativeId
 
-        // The create button lives outside the scrolling strip so it stays reachable
-        // without horizontal scrolling, no matter how many topics there are.
+        // Keep the create button outside the scrolling strip.
         this.renderCreationContainer(canCreateTopic)
     }
 
@@ -698,7 +694,7 @@ export default class extends Controller {
                     }
                 } })
         }
-        this.dnd.registerDropZone({ selector: '.topic-tag[draggable="true"]', accepts: ['topic'],
+        this.dnd.registerDropZone({ selector: '.topic-tag[data-topic-reorderable="true"]', accepts: ['topic'],
             hitTest: ({ el, event }) => this.draggingTopicId && el.dataset.id !== this.draggingTopicId
                 ? horizontalHit({ el, event }) : null,
             preview: previewDrop, onDrop: this.handleTopicReorderDrop.bind(this) })
@@ -707,14 +703,14 @@ export default class extends Controller {
     // Topic reorder drag & drop handlers
     handleTopicDragStart({ event, el: topicEl }) {
         const topicId = topicEl.dataset.id
-        if (!topicId) {
-            event.preventDefault()
-            return
-        }
+        if (!topicId) return false
 
-        this.draggingTopicId = topicId
-        writeDragData(event.dataTransfer, { kind: 'topic', ids: [topicId], payload: { sourceCreativeId: this.creativeId } })
-        event.dataTransfer.effectAllowed = 'move'
+        const sourceCreativeId = this._renderedCreativeId
+        const canReorder = topicEl.dataset.topicReorderable === 'true' && sourceCreativeId === this.creativeId
+        this.draggingTopicId = canReorder ? topicId : null
+        const topicName = topicEl.querySelector('.topic-drag-label')?.textContent
+        writeDragData(event.dataTransfer, { kind: 'topic', ids: [topicId], payload: { sourceCreativeId, topicName } })
+        event.dataTransfer.effectAllowed = canReorder ? 'copyMove' : 'copy'
 
         requestAnimationFrame(() => {
             if (this.draggingTopicId === topicId) topicEl.classList.add('topic-dragging')

@@ -893,7 +893,7 @@ export default class extends Controller {
 
   openFromUrl() {
     const params = new URLSearchParams(window.location.search)
-    const openComments = params.get('open_comments') === 'true'
+    const openComments = params.get('open_comments') === 'true' || /^\d+$/.test(params.get('topic_id'))
     const commentId = this.commentIdFromUrl()
 
     let creativeId = params.get('id')
@@ -904,7 +904,7 @@ export default class extends Controller {
       }
     }
 
-    // Need either open_comments flag or comment_id, plus creativeId
+    // A comment or topic deep link can open the chat without an explicit flag.
     if ((!commentId && !openComments) || !creativeId) return
     const selector = `[name="show-comments-btn"][data-creative-id="${creativeId}"]`
     const tryOpenWithButton = () => {
