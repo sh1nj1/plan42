@@ -80,6 +80,7 @@ class CommentDispatchReuseTest < ActionDispatch::IntegrationTest
     Collavre::OrchestratorPolicy.create!(
       policy_type: "scheduling", scope_type: "Topic", scope_id: @topic.id, config: { "topic_max_concurrent_jobs" => 5 }
     )
+    Collavre::OrchestratorPolicy.create!(policy_type: "arbitration", config: { "strategy" => "all" })
     post_comment("both")
     assert_equal [ @agent.id, @other_agent.id ], dispatched_agent_ids.sort
 

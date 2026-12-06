@@ -72,6 +72,7 @@ module Collavre
       end
 
       test "self-routed workflow preserves the human sender without changing the invocation anchor" do
+        OrchestratorPolicy.create!(policy_type: "arbitration", config: { "strategy" => "all" })
         source_rule("agent", agent_ids: [ @caller.id, @worker.id ])
         carry_parent
 

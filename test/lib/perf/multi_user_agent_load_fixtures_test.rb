@@ -77,11 +77,12 @@ module Perf
     test "lets every agent run one turn per user at once" do
       fixtures = prepare
       resolver = Collavre::Orchestration::PolicyResolver.new({})
+      default_rate_limit = Collavre::Orchestration::PolicyResolver::DEFAULTS.fetch("scheduling").fetch("rate_limit_per_minute")
 
       fixtures.agents.each do |agent|
         config = resolver.scheduling_config_for(agent)
         assert_equal 2, config["max_concurrent_jobs"]
-        assert_equal 20, config["rate_limit_per_minute"]
+        assert_equal default_rate_limit, config["rate_limit_per_minute"]
       end
       prepare
       assert_equal 1, Collavre::OrchestratorPolicy.for_agent(fixtures.agents.first.id, policy_type: "scheduling").count
