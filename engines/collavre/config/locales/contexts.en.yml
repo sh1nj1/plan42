@@ -2,6 +2,7 @@
 en:
   collavre:
     contexts:
+      open_creative: "Open creative in a new tab"
       rule_context_label: "Automation rules apply from this context"
       inherited_label: "Inherited from parent"
       toggle_label: "Contexts"

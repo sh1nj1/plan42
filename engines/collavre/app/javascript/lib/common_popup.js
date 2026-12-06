@@ -237,13 +237,17 @@ export default class CommonPopup {
       li.dataset.index = String(index)
       li.innerHTML = this.renderItem(item, index)
       li.addEventListener('mouseenter', () => this.setActiveIndex(index))
-      li.addEventListener('mousedown', (event) => event.preventDefault())
-      li.addEventListener('click', () => this.handleItemSelect(index))
+      li.addEventListener('mousedown', (event) => {
+        if (!event.target.closest('a[href]')) event.preventDefault()
+      })
+      li.addEventListener('click', (event) => {
+        if (!event.target.closest('a[href]')) this.handleItemSelect(index)
+      })
 
       // Handle touch events for mobile stability (prevent keyboard dismissal/double-tap issues)
       let touchStartY = null
       li.addEventListener('touchstart', (e) => {
-        touchStartY = e.touches[0].clientY
+        touchStartY = e.target.closest('a[href]') ? null : e.touches[0].clientY
       }, { passive: false })
 
       li.addEventListener('touchend', (e) => {

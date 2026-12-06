@@ -1,0 +1,32 @@
+import { hasRules } from '../../lib/context_chip'
+
+export const SELF_CONTEXT_ID = 'self'
+
+export function contextListItems(context) {
+	const items = [{
+		id: SELF_CONTEXT_ID,
+		creativeId: context.creativeId,
+		openCreativeLabel: context.element.dataset.contextOpenCreativeText,
+		label: context.currentCreativeSnippet || 'Self',
+		iconKey: 'pin',
+		muted: context.selfContextDisabled,
+		selected: !context.selfContextDisabled,
+		actionable: context.canManage,
+		statusLabel: context.selfContextDisabled ? context.disabledContextLabel : context.enabledContextLabel
+	}]
+
+	context.contexts.forEach(ctx => items.push({
+		id: ctx.id,
+		creativeId: ctx.id,
+		openCreativeLabel: context.element.dataset.contextOpenCreativeText,
+		label: ctx.description,
+		iconKey: hasRules(ctx) ? 'rule' : 'context',
+		muted: Boolean(ctx.disabled),
+		selected: !ctx.disabled,
+		actionable: context.canManage,
+		statusLabel: ctx.disabled ? context.disabledContextLabel : context.enabledContextLabel,
+		badge: ctx.inherited ? context.inheritedLabel : null
+	}))
+
+	return items
+}

@@ -17,6 +17,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
           <div id="comments-popup" data-controller="comments--contexts"
                data-creative-id="42"
                data-close-label="Close"
+               data-context-open-creative-text="Open creative in a new tab"
                data-context-enabled-text="Enabled"
                data-context-disabled-text="Disabled"
                data-context-search-placeholder-text="Search contexts...">
@@ -94,15 +95,15 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
 
         expect(controller.contextListItems()).toEqual([
             {
-                id: 'self', label: 'Current creative', iconKey: 'pin', muted: true,
+                id: 'self', creativeId: '42', openCreativeLabel: 'Open creative in a new tab', label: 'Current creative', iconKey: 'pin', muted: true,
                 selected: false, actionable: false, statusLabel: 'Disabled'
             },
             {
-                id: 1, label: 'Alpha', iconKey: 'context', muted: false,
+                id: 1, creativeId: 1, openCreativeLabel: 'Open creative in a new tab', label: 'Alpha', iconKey: 'context', muted: false,
                 selected: true, actionable: false, statusLabel: 'Enabled', badge: null
             },
             {
-                id: 2, label: 'Beta', iconKey: 'context', muted: true,
+                id: 2, creativeId: 2, openCreativeLabel: 'Open creative in a new tab', label: 'Beta', iconKey: 'context', muted: true,
                 selected: false, actionable: false, statusLabel: 'Disabled', badge: 'Inherited from parent'
             }
         ])
@@ -133,6 +134,42 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         controller.renderContexts()
 
         expect(controller.listTarget.querySelector('.context-chip[data-context-id="1"]').title).toBe('자동화 규칙')
+    })
+
+    test.each([true, false])('offers creative links independently of context toggles (canManage=%s)', async (canManage) => {
+        controller.canManage = canManage
+        controller.contexts = [{ id: 1, description: 'Alpha', disabled: true, inherited: true }]
+        const select = jest.spyOn(controller, 'selectContextListItem')
+        controller.openContextListPopup(anchorEvent())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        controller.openContextListPopup(anchorEvent())
+        const modal = document.getElementById('context-list-modal')
+        const links = [...modal.querySelectorAll('a')]
+        expect(links.map(link => link.getAttribute('href'))).toEqual(['/creatives/42', '/creatives/1'])
+        expect(links[1].target).toBe('_blank')
+        expect(links[1].getAttribute('aria-label')).toBe('Open creative in a new tab')
+
+        const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+        modal.querySelector('input').dispatchEvent(tab)
+        expect(tab.defaultPrevented).toBe(false)
+
+        const icon = links[1].firstElementChild
+        const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+        const touchStart = new Event('touchstart', { bubbles: true })
+        const touchEnd = new Event('touchend', { bubbles: true, cancelable: true })
+        Object.defineProperty(touchStart, 'touches', { value: [{ clientY: 10 }] })
+        Object.defineProperty(touchEnd, 'changedTouches', { value: [{ clientY: 10 }] })
+        icon.dispatchEvent(down)
+        icon.dispatchEvent(touchStart)
+        icon.dispatchEvent(touchEnd)
+        links[1].addEventListener('click', event => event.preventDefault())
+        icon.click()
+
+        expect(down.defaultPrevented).toBe(false)
+        expect(touchEnd.defaultPrevented).toBe(false)
+        expect(select).not.toHaveBeenCalled()
+        expect(controller.contexts[0].disabled).toBe(true)
     })
 
     test('creates the entity-list modal caged inside the chat box', () => {
