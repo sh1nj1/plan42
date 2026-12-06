@@ -13,6 +13,10 @@ thin agent entry point that indexes into this directory.
 - [creative_types.md](creative_types.md) — type transitions and write locking.
 - [creative_model.md](creative_model.md) — the Creative content unit
   (closure_tree hierarchy, attributes, scopes).
+- [frontend-architecture.md](frontend-architecture.md) — ADR: which frontend
+  technology goes where (Turbo/Stimulus by default, Lit for tree rows,
+  Lexical/React for the editor, lazy loading), and how the import boundaries
+  and opt-in type checking are enforced.
 - [permissions.md](permissions.md) — the permission system and the converged
   `CreativeSharesCache` / `PermissionFilter` architecture.
 

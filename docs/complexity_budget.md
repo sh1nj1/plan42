@@ -297,6 +297,10 @@ takes the config as a value and resolves nothing from the tree it is reading, so
 this branch's ESLint and this branch's budget are applied to both sides. The
 `ESLint` class would search the measured tree for a config file.
 
+The repository-root `eslint.config.js` is therefore never read by the ratchet.
+It configures only the frontend import boundaries (`npm run lint:js`, see
+[frontend-architecture.md](frontend-architecture.md)) and is a separate gate.
+
 ### Entity keys in JavaScript
 
 Same problem as the Ruby side, same shape of answer, different parser. Names are

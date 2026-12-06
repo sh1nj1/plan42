@@ -1,0 +1,29 @@
+{
+  // Gradual, opt-in type checking for the frontend JavaScript. Nothing is
+  // emitted and no file is checked unless it starts with `// @ts-check`
+  // (checkJs is false). Run with `npm run typecheck`; see
+  // docs/frontend-architecture.md.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": [],
+    "skipLibCheck": true,
+    "strict": true,
+    "paths": {
+      "collavre/*": ["./engines/collavre/app/javascript/*"]
+    }
+  },
+  "include": [
+    "app/javascript/**/*.js",
+    "app/javascript/**/*.jsx",
+    "engines/*/app/javascript/**/*.js",
+    "engines/*/app/javascript/**/*.jsx"
+  ],
+  "exclude": ["node_modules", "**/__tests__/**"]
+}
