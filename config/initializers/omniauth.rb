@@ -10,40 +10,19 @@ if defined?(Collavre::IntegrationSettings::Registry)
   registry.register(:github_client_secret, category: "github_oauth", sensitive: true,  requires_restart: true)
 end
 
-resolve_oauth = lambda do |key, credentials_path|
-  resolver_value =
-    if defined?(Collavre::IntegrationSettings::Resolver)
-      begin
-        Collavre::IntegrationSettings::Resolver.get(key)
-      rescue ActiveRecord::StatementInvalid,
-             ActiveRecord::NoDatabaseError,
-             ActiveRecord::ConnectionNotEstablished,
-             NameError
-        # DB not ready or model not yet autoloaded — fall back to ENV. The
-        # registered `requires_restart` flag is still honoured: after the next
-        # boot, the model is loaded and Resolver picks up DB values.
-        ENV[key.to_s.upcase]
-      end
-    else
-      ENV[key.to_s.upcase]
-    end
+require Rails.root.join("config/omniauth_settings").to_s
 
-  resolver_value.presence || Rails.application.credentials.dig(*credentials_path)
-end
-
-google_client_id     = resolve_oauth.call(:google_client_id,     %i[google client_id])
-google_client_secret = resolve_oauth.call(:google_client_secret, %i[google client_secret])
-github_client_id     = resolve_oauth.call(:github_client_id,     %i[github client_id])
-github_client_secret = resolve_oauth.call(:github_client_secret, %i[github client_secret])
-
-github_mock_setting = resolve_oauth.call(:github_mock, %i[github mock])
-github_mock_enabled = if github_mock_setting.present?
-                        github_mock_setting == "1"
-else
-                        Rails.env.development? && github_client_id.blank?
-end
-
+# The block below runs when Rails builds the middleware stack, after the
+# autoloaders are set up, so credentials saved in the admin Integration
+# Settings page (`Collavre::IntegrationSetting`) are resolved here.
 Rails.application.config.middleware.use OmniAuth::Builder do
+  settings = OmniauthSettings.load
+  google_client_id = settings[:google_client_id]
+  google_client_secret = settings[:google_client_secret]
+  github_client_id = settings[:github_client_id]
+  github_client_secret = settings[:github_client_secret]
+  github_mock_enabled = settings[:github_mock_enabled]
+
   if google_client_id.present? && google_client_secret.present?
     provider :google_oauth2,
              google_client_id,
@@ -70,21 +49,8 @@ Rails.application.config.middleware.use OmniAuth::Builder do
              scope: "repo read:org admin:repo_hook",
              allow_signup: false
   end
+
+  OmniauthSettings.enable_github_mock! if github_mock_enabled
 end
 
 OmniAuth.config.allowed_request_methods = %i[get post]
-
-# Enable GitHub mock mode in development when no real credentials are configured.
-# Set GITHUB_MOCK=0 to explicitly disable.
-if github_mock_enabled
-  OmniAuth.config.test_mode = true
-end
-
-if github_mock_enabled
-  OmniAuth.config.mock_auth[:github] = OmniAuth::AuthHash.new(
-    provider: "github",
-    uid: "12345",
-    info: { nickname: "dev-user", name: "Dev User", image: "https://avatars.githubusercontent.com/u/12345" },
-    credentials: { token: "fake-dev-token" }
-  )
-end
