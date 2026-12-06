@@ -61,16 +61,25 @@ class AiAgentEditBackNavigationTest < ApplicationSystemTestCase
     Collavre::Contact.ensure(user: @admin, contact_user: @agent)
 
     visit collavre.user_path(@admin)
+    # The server renders the buttons before Stimulus binds their click actions.
+    assert_selector '[data-controller~="tabs"]', wait: 10 do |tabs|
+      page.evaluate_script('!!window.Stimulus?.getControllerForElementAndIdentifier(arguments[0], "tabs")', tabs)
+    end
     click_button I18n.t("collavre.users.tabs.user_management")
     assert_selector ".tab-panel.active[data-tab-name='contacts']"
+    contacts_path = collavre.user_path(@admin, tab: "contacts")
+    assert_current_path contacts_path
 
     click_link I18n.t("collavre.users.edit_ai.link")
     assert_current_path collavre.edit_ai_user_path(@agent)
 
+    edit_form = "form[action='#{collavre.update_ai_user_path(@agent)}']"
+    assert_selector edit_form
+
     page.go_back
 
-    assert_current_path collavre.user_path(@admin), ignore_query: true
-    assert_no_selector "form[action='#{collavre.update_ai_user_path(@agent)}']"
+    assert_current_path contacts_path
+    assert_no_selector edit_form
     assert_selector ".tab-panel.active[data-tab-name='contacts']"
   end
 end
