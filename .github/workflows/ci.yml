@@ -41,6 +41,15 @@ jobs:
       - name: Check initial JavaScript bundle size
         run: npm run build -- --check-budget
 
+      # Frontend paradigm boundaries: React/Lexical only in the editor, Lit only
+      # in the tree rows. See docs/frontend-architecture.md.
+      - name: Lint JavaScript import boundaries
+        run: npm run lint:js
+
+      # Opt-in type checking: only files starting with `// @ts-check`.
+      - name: Type-check JavaScript
+        run: npm run typecheck
+
       - name: Run Jest tests with coverage
         run: npm run test:coverage
 
