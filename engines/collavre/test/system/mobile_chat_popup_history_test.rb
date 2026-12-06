@@ -74,6 +74,32 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     assert_no_selector "#comments-popup"
   end
 
+  test "changing topics keeps one popup entry across reload and X closes it without a Turbo visit" do
+    next_topic = Collavre::Topic.create!(creative: @creative, name: "Next topic", user: @user)
+    visit collavre.creatives_path(topic_id: @topic.id)
+    original_url = page.current_url
+    open_chat
+    depth = page.evaluate_script("history.length")
+
+    find("#comments-popup .topic-tag", text: next_topic.name).click
+    assert_selector "#comments-popup .topic-tag.active", text: next_topic.name
+    assert_current_path collavre.creatives_path
+    assert_selector "body" do
+      Collavre::UserCreativePreference.find_by!(creative: @creative, user: @user).last_topic_id == next_topic.id
+    end
+
+    page.refresh
+    assert_selector "#comments-popup .topic-tag.active", text: next_topic.name
+    assert_equal depth, page.evaluate_script("history.length")
+
+    page.execute_script("document.body.dataset.backTest = 'same-document'")
+    find("#close-comments-btn").click
+    assert_no_selector "#comments-popup"
+    assert_current_path original_url, url: true
+    assert_selector "body[data-back-test='same-document']"
+    assert_nil page.evaluate_script("history.state.collavreMobileChat")
+  end
+
   test "Turbo navigation leaves the next page and its Back navigation working" do
     open_chat
     original_url = page.current_url

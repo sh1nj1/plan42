@@ -72,6 +72,30 @@ test('direct close goes back once and closes only after traversal', () => {
   expect(mobile.close()).toBe(false)
 })
 
+test.each([false, true])('cleans up a popup after the topic URL changes (reload: %s)', reload => {
+  history.replaceState({ turbo }, '', '/creatives?id=1&topic_id=2')
+  const originalUrl = location.href
+  mobile.open()
+  const length = history.length
+  history.replaceState(history.state, '', '/creatives?id=1')
+
+  if (reload) {
+    mobile.save()
+    history.replaceState({ turbo }, '')
+    mobile = new PopupMobileHistory(popup)
+    expect(mobile.restore()).toBe(true)
+  }
+
+  mobile.open()
+  expect(history.length).toBe(length)
+  expect(mobile.close()).toBe(true)
+  expect(back).toHaveBeenCalledTimes(1)
+
+  history.replaceState({ turbo }, '', originalUrl)
+  expect(pop()).toBe(true)
+  expect(popup.close).toHaveBeenCalledTimes(1)
+})
+
 test('lets navigation to another URL through without calling Back', () => {
   mobile.open()
   history.replaceState({}, '', '/creatives?id=3')

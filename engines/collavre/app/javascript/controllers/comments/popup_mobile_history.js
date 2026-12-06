@@ -25,7 +25,7 @@ export default class PopupMobileHistory {
   }
 
   closeForCache = () => {
-    if (this.url && !this.popup.dockedMediaQuery.matches && this.popup.element.style.display === 'flex') {
+    if (this.entryUrl && !this.popup.dockedMediaQuery.matches && this.popup.element.style.display === 'flex') {
       this.popup.close({ cleanHistory: false })
     }
   }
@@ -35,19 +35,19 @@ export default class PopupMobileHistory {
   }
 
   get ownsEntry() {
-    return this.url === location.href && history.state?.[HISTORY_KEY] === this.url
+    // Topic selection can replace the current URL while preserving our marker.
+    return Boolean(this.entryUrl) && history.state?.[HISTORY_KEY] === this.entryUrl
   }
 
-  open({ reuseEntry = false } = {}) {
-    if (!this.eligible) return
+  open({ previousEntryUrl } = {}) {
+    if (!this.eligible || this.ownsEntry) return
 
-    this.url = location.href
-    if (this.ownsEntry) return
+    this.entryUrl = previousEntryUrl || location.href
 
-    const state = { ...history.state, [HISTORY_KEY]: this.url }
+    const state = { ...history.state, [HISTORY_KEY]: this.entryUrl }
     // Turbo initializes its state with replaceState on reload. Re-mark
     // the existing entry so repeated reloads still take only one Back.
-    if (reuseEntry) history.replaceState(state, '')
+    if (previousEntryUrl) history.replaceState(state, '')
     else history.pushState(state, '')
   }
 
@@ -61,11 +61,11 @@ export default class PopupMobileHistory {
   }
 
   pop(event) {
-    if (this.url !== location.href || event.state?.[HISTORY_KEY]) return false
+    if (this.entryUrl !== location.href || event.state?.[HISTORY_KEY]) return false
 
     event.stopImmediatePropagation()
     this.closing = false
-    this.url = null
+    this.entryUrl = null
 
     if (!this.popup.dockedMediaQuery.matches) this.popup.close()
     return true
@@ -87,7 +87,7 @@ export default class PopupMobileHistory {
         creativeId,
         canComment,
         creativeSnippet: titleTarget.dataset.originalLabel,
-        reuseEntry: this.ownsEntry,
+        previousEntryUrl: this.ownsEntry ? this.entryUrl : null,
       }))
     } catch {
       // Storage restrictions must not affect normal popup behavior.
@@ -104,9 +104,9 @@ export default class PopupMobileHistory {
       if (saved?.url !== location.href || !/^\d+$/.test(saved.creativeId)) return
       if (saved.userId !== document.body.dataset.currentUserId) return
 
-      const { creativeId, canComment, creativeSnippet, reuseEntry } = saved
+      const { creativeId, canComment, creativeSnippet, previousEntryUrl } = saved
       Object.assign(this.popup.element.dataset, { creativeId, canComment, creativeSnippet: creativeSnippet || '' })
-      this.open({ reuseEntry })
+      this.open({ previousEntryUrl })
       this.popup.openForCreative()
       return true
     } catch {
