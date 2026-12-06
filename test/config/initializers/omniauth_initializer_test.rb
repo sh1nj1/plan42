@@ -73,6 +73,31 @@ class OmniauthInitializerTest < ActiveSupport::TestCase
     end
   end
 
+  test "OmniAuth middleware uses ENV credentials when the core gem has no resolver" do
+    settings = Collavre::IntegrationSettings
+    resolver = settings::Resolver
+    settings.send(:remove_const, :Resolver)
+
+    with_env("GITHUB_CLIENT_ID" => "from-env", "GITHUB_CLIENT_SECRET" => "env-secret", "GITHUB_MOCK" => "0") do
+      github = find_strategy(build_omniauth_middleware, OmniAuth::Strategies::GitHub)
+
+      assert github, "expected GitHub OmniAuth strategy to be registered"
+      assert_equal "from-env", github.options.client_id
+      assert_equal "env-secret", github.options.client_secret
+    end
+  ensure
+    settings.const_set(:Resolver, resolver) if resolver
+  end
+
+  test "resolve propagates NameError from inside the resolver" do
+    raise_name_error = ->(_key) { raise NameError, "resolver failure" }
+
+    Collavre::IntegrationSettings::Resolver.stub(:get, raise_name_error) do
+      error = assert_raises(NameError) { OmniauthSettings.resolve(:github_client_id, %i[github client_id]) }
+      assert_match "resolver failure", error.message
+    end
+  end
+
   test "resolve falls back to Rails credentials when no setting is present" do
     with_env("GITHUB_CLIENT_ID" => nil) do
       Rails.application.credentials.stub(:dig, "from-credentials") do

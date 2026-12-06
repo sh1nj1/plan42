@@ -34,6 +34,9 @@ module OmniauthSettings
   end
 
   def setting_value(key)
+    # Older installed core gems may not provide the resolver.
+    return ENV[key.to_s.upcase] unless defined?(Collavre::IntegrationSettings::Resolver)
+
     Collavre::IntegrationSettings::Resolver.get(key)
   rescue *DATABASE_ERRORS
     # DB not ready (e.g. asset precompile during image build) — fall back to ENV.
