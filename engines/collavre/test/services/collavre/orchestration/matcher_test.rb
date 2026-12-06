@@ -56,6 +56,10 @@ module Collavre
 
         assert_empty Matcher.new(context).match
         context["chat"] = { "mentioned_user" => { "id" => @ai_agent.id } }
+        assert_empty Matcher.new(context).match
+
+        comment.update!(content: "@#{@ai_agent.name}: Hello")
+        context["chat"] = SystemEvents::ContextBuilder.reanchor_chat(comment.content)
         assert_equal [ @ai_agent ], Matcher.new(context).match
 
         gateway.update!(health_checked_at: nil)

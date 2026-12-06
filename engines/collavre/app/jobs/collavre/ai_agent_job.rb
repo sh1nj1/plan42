@@ -250,6 +250,7 @@ module Collavre
     def reject_offline_resumption?(task, agent)
       unless agent.claude_channel_agent?
         return false if Quota::Recovery.window_blocked?(agent) || agent.agent_online?
+        return false if Orchestration::InlineLoginDispatch.eligible?(agent, task.trigger_event_name, task.trigger_event_payload)
 
         Rails.logger.info("[AiAgentJob] Cancelling resumed task #{task.id}: agent #{agent.id} is offline")
         cancel_resumed_task(task, agent)

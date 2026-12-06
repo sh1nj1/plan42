@@ -27,7 +27,8 @@ module Collavre
       # Create new task
       return :rejected unless Workflow::TaskAdmission.permitted?(context, agent)
 
-      unless Quota::Recovery.window_blocked?(agent) || agent.agent_online?
+      unless Quota::Recovery.window_blocked?(agent) || agent.agent_online? ||
+          Orchestration::InlineLoginDispatch.eligible?(agent, event_name, context)
         Rails.logger.info("[AiAgentJob] Skipping job for offline agent #{agent.id} (event=#{event_name})")
         return :rejected
       end

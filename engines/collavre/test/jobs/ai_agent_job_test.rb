@@ -61,6 +61,54 @@ class AiAgentJobTest < ActiveJob::TestCase
     assert_equal @agent.id, reply.user_id
   end
 
+  [ false, true ].each do |queued|
+    test "a human mention of signed-out Codex creates a login card after #{queued ? 'queue promotion' : 'immediate dispatch'}" do
+      gateway = Collavre::AgentGateway.create!(owner: @owner, name: "Local proxy", base_url: "https://proxy.example.com",
+                                              admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32)
+      @agent.update!(llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", agent_gateway: gateway, created_by_id: @owner.id)
+      gateway.update!(health_status: :degraded, health_checked_at: Time.current,
+                      health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "unauthenticated" } } })
+      CreativeShare.create!(creative: @creative, user: @agent, permission: :feedback)
+      topic = Topic.create!(name: "Codex sign-in", creative: @creative, user: @owner)
+      comment = Comment.create!(creative: @creative, topic: topic, user: @owner, content: "@#{@agent.name}: Hello", skip_dispatch: true)
+      if queued
+        blocker = Task.create!(name: "Running", status: "running", trigger_event_name: "test_event",
+                               agent: @agent, topic_id: topic.id, creative: @creative)
+      end
+
+      orchestrator = Collavre::Orchestration::AgentOrchestrator
+      workspace = Collavre::AgentWorkspace.resolve!(agent: @agent, user: @owner)
+      error = Collavre::CliProxy::EngineUnauthenticatedError.new(engine: "codex", workspace: workspace)
+      client = FakeAiClient.new
+      client.define_singleton_method(:chat) { |*args, **kwargs| raise error }
+      client.define_singleton_method(:handed_off?) { false }
+
+      latest = nil
+      AiClient.stub(:new, client) do
+        perform_enqueued_jobs(only: AiAgentJob) do
+          assert_equal [ @agent ], orchestrator.dispatch("comment_created", comment.dispatch_payload)
+          if queued
+            assert Task.exists?(topic_id: topic.id, agent: @agent, status: "queued")
+            latest = Comment.create!(creative: @creative, topic: topic, user: @owner, content: "One more detail", skip_dispatch: true)
+            blocker.update_columns(status: "done")
+            orchestrator.dequeue_next_for_topic(topic.id, @creative.id)
+          end
+        end
+      end
+
+      task = Task.find_by!(topic_id: topic.id, agent: @agent, trigger_event_name: "comment_created")
+      assert_equal({ "engine" => "codex", "workspace_id" => workspace.id, "retryable" => true },
+                   task.trigger_event_payload["engine_login"])
+      if queued
+        assert_equal latest.id, task.trigger_event_payload.dig("comment", "id")
+        assert_includes task.trigger_event_payload["merged_comment_ids"], comment.id
+      end
+      assert Collavre::CliProxy::InlineLogin.new(task.reply_comment, @owner).manageable?
+      assert_includes task.reply_comment.content, "codex"
+      assert_not task.reply_comment.private?
+    end
+  end
+
   test "skips an agent that went offline after dispatch" do
     @agent.update!(endpoint_health_status: :offline)
 
