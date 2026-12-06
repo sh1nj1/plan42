@@ -96,13 +96,6 @@ module Collavre
         Rails.cache.write(key, usage, expires_in: CACHE_EXPIRY)
       end
 
-      # Reset tracking for a creative (after human intervention)
-      def reset_for_creative(creative_id)
-        # Clear all related cache keys
-        Rails.cache.delete_matched("#{CACHE_PREFIX}:creative:#{creative_id}:*")
-        Rails.cache.delete("#{CACHE_PREFIX}:ping_pong_history:#{creative_id}")
-      end
-
       private
 
       def enabled?

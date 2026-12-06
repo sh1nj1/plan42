@@ -243,38 +243,6 @@ module Collavre
         assert result.safe?
       end
 
-      test "reset clears tracking for creative" do
-        policy = create_policy(@enabled_config)
-        resolver = PolicyResolver.new(@context)
-        breaker = LoopBreaker.new(@context, policy_resolver: resolver)
-
-        # Record tasks that would trigger break
-        5.times { breaker.record_task(@creative.id, @agent1.id) }
-
-        # Reset
-        breaker.reset_for_creative(@creative.id)
-
-        # Now should be safe
-        result = breaker.check
-        assert result.safe?
-      end
-
-      test "reset clears ping-pong history for creative" do
-        policy = create_policy(@enabled_config)
-        resolver = PolicyResolver.new(@context)
-        breaker = LoopBreaker.new(@context, policy_resolver: resolver)
-
-        2.times do
-          breaker.record_interaction(@agent1.id, @agent2.id, @creative.id)
-          breaker.record_interaction(@agent2.id, @agent1.id, @creative.id)
-        end
-        assert breaker.check.should_break?
-
-        breaker.reset_for_creative(@creative.id)
-
-        assert breaker.check.safe?
-      end
-
       private
 
       def create_policy(config)
