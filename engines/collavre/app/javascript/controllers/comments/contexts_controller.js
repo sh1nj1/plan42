@@ -7,10 +7,10 @@ import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
 import { offerContextAgentAccess } from '../../lib/context_agent_access'
-import { CONTEXT_LINK_ICON, DEFAULT_INHERITED_LABEL, hasRules, contextChip } from '../../lib/context_chip'
+import { CONTEXT_LINK_ICON, DEFAULT_INHERITED_LABEL, contextChip } from '../../lib/context_chip'
+import { contextListItems, SELF_CONTEXT_ID } from './context_list_items'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
-const SELF_CONTEXT_ID = 'self'
 
 export default class extends Controller {
     static targets = ["list", "toggleButton", "bar", "addButton", "listButton"]
@@ -258,34 +258,9 @@ export default class extends Controller {
         })
     }
 
-    contextListItems() {
-        const items = [{
-            id: SELF_CONTEXT_ID,
-            creativeId: this.creativeId,
-            openCreativeLabel: this.element.dataset.contextOpenCreativeText,
-            label: this.currentCreativeSnippet || 'Self',
-            iconKey: 'pin',
-            muted: this.selfContextDisabled,
-            selected: !this.selfContextDisabled,
-            actionable: this.canManage,
-            statusLabel: this.selfContextDisabled ? this.disabledContextLabel : this.enabledContextLabel
-        }]
-
-        this.contexts.forEach(ctx => items.push({
-            id: ctx.id,
-            creativeId: ctx.id,
-            openCreativeLabel: this.element.dataset.contextOpenCreativeText,
-            label: ctx.description,
-            iconKey: hasRules(ctx) ? 'rule' : 'context',
-            muted: Boolean(ctx.disabled),
-            selected: !ctx.disabled,
-            actionable: this.canManage,
-            statusLabel: ctx.disabled ? this.disabledContextLabel : this.enabledContextLabel,
-            badge: ctx.inherited ? this.inheritedLabel : null
-        }))
-
-        return items
-    }
+	contextListItems() {
+		return contextListItems(this)
+	}
 
     // Selecting mirrors clicking the chip: it toggles the context on or off.
     // Returning true keeps the popup open so several can be toggled in a row.
