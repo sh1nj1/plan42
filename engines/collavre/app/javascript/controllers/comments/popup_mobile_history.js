@@ -25,6 +25,9 @@ export default class PopupMobileHistory {
   }
 
   closeForCache = () => {
+    // Promoted frame visits cache a snapshot after opening the target chat.
+    if (window.Turbo?.navigator?.currentVisit?.willRender === false) return
+
     if (this.entryUrl && !this.popup.dockedMediaQuery.matches && this.popup.element.style.display === 'flex') {
       this.popup.close({ cleanHistory: false })
     }

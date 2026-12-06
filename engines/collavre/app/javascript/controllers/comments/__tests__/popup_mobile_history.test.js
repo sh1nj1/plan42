@@ -245,6 +245,20 @@ test('saves on pagehide and closes before Turbo caches a mobile popup without go
   expect(popup.close).toHaveBeenCalledTimes(1)
 })
 
+test('keeps the target popup open when Turbo caches a promoted frame visit', () => {
+  const turbo = window.Turbo
+  window.Turbo = { navigator: { currentVisit: { willRender: false } } }
+  mobile.connect()
+  try {
+    mobile.open()
+    document.dispatchEvent(new Event('turbo:before-cache'))
+    expect(popup.close).not.toHaveBeenCalled()
+  } finally {
+    mobile.disconnect()
+    window.Turbo = turbo
+  }
+})
+
 test('does not restore without a reload navigation entry', () => {
   mobile.save()
   navigation.mockReturnValue([])
