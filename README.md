@@ -69,7 +69,42 @@ We ship an MCP server too, and agents search and traverse the tree through it. S
 
 An MCP server over a doc store returns documents. An MCP server over a tree returns a scope.
 
-## Quick start
+## Quick start with Docker Compose
+
+Install Docker with Compose and use Linux containers. Clone the repo, then
+start Collavre and its local Codex and Claude Code gateway.
+
+```bash
+git clone https://github.com/sh1nj1/plan42.git
+cd plan42/tools/docker
+docker compose up -d --build
+docker compose exec collavre cat /rails/storage/initial-admin-password
+```
+
+Open [http://127.0.0.1:3792](http://127.0.0.1:3792) and sign in as
+`admin@example.com` with the generated password. Compose creates the app
+secret, prepares the database, and automatically registers the reverse gateway.
+
+Create an AI agent with **CLI Proxy** and select
+**Local Docker Gateway**. Choose `paperclip/codex_local` or
+`paperclip/claude_local` and use the agent's connection page to enter the
+provider API key when prompted.
+
+This stack is for a single local user. The proxy runs as a non-root user and
+uses the same CLI credentials for all agents on this gateway. Only the Collavre
+web port is published, on loopback. Docker volumes retain the app data, tunnel
+credential, and CLI state across `docker compose down` and subsequent starts.
+
+If the saved proxy credential is lost or revoked, stop the proxy and explicitly
+register it again.
+
+```bash
+docker compose stop proxy
+docker compose run --rm setup setup reregister
+docker compose up -d
+```
+
+## Quick start from source
 
 Requires the Ruby version pinned in [mise.toml](mise.toml), Node.js 24 or newer,
 and libvips (`brew install vips` on macOS).
