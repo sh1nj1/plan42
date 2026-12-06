@@ -41,7 +41,7 @@ module Collavre
           end
           return if tags.empty?
 
-          Turbo::StreamsChannel.broadcast_stream_to([ creative, :comments ], content: tags.join.html_safe)
+          Turbo::StreamsChannel.broadcast_stream_to([ creative, :comments ], content: tags.join.html_safe) # rubocop:disable Rails/OutputSafety -- Concatenate generated Turbo Stream tags
         end
 
         def broadcast_badges(creative)
@@ -131,7 +131,7 @@ module Collavre
                 locals: inbox_badge_locals(count, target_id)
               )
             )
-          end.join.html_safe
+          end.join.html_safe # rubocop:disable Rails/OutputSafety -- Concatenate generated Turbo Stream tags
         end
 
         private

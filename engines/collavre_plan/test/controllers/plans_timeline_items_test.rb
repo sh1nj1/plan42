@@ -48,23 +48,26 @@ class PlansTimelineItemsTest < ActionDispatch::IntegrationTest
   end
 
   test "timeline html embeds the same items as the json endpoint" do
+    @linked_event.update!(summary: %q(Review "A" & 'B' <C>))
     Creative.create!(user: @owner, description: "Registered")
     [ {}, { id: @creative.id } ].each do |extra|
       query = { registrations: 1, modifications: 1 }.merge(extra)
       get collavre_plan_engine.plans_path(query)
       assert_response :success
-      embedded = response.body[/data-plans='(.*?)' data-start-date/m, 1]
+      embedded = css_select("#plans-timeline").sole["data-plans"]
       get collavre_plan_engine.plans_path(query.merge(format: :json))
 
       assert_equal response.body, embedded
-      assert_operator JSON.parse(embedded).size, :>=, 5
+      items = JSON.parse(embedded).index_by { |item| item.fetch("id") }
+      assert_operator items.size, :>=, 5
+      assert_equal @linked_event.summary, items.fetch("calendar_event_#{@linked_event.id}").fetch("name")
     end
   end
 
   test "html and json agree when the app is served under a script name" do
     get "/plans", params: { id: @creative.id, registrations: 1 }, env: { "SCRIPT_NAME" => "/sub" }
     assert_response :success
-    embedded = response.body[/data-plans='(.*?)' data-start-date/m, 1]
+    embedded = css_select("#plans-timeline").sole["data-plans"]
     get "/plans.json", params: { id: @creative.id, registrations: 1 }, env: { "SCRIPT_NAME" => "/sub" }
 
     assert_equal response.body, embedded

@@ -51,7 +51,7 @@ module ApplicationHelper
         end
       end
 
-      raw(svg) # mark as HTML safe
+      raw(svg) # rubocop:disable Rails/OutputSafety -- Inline application SVG asset
     else
       "<div>(missing svg: #{name})</div>"
     end
