@@ -29,7 +29,7 @@ export async function selectCreatedTopic(controller, id) {
 }
 
 export async function createTopic(controller, name) {
-    if (!controller.creativeId) return
+    if (!controller.creativeId || controller.creating) return
 
     controller.creating = true // Prevent blur from resetting immediately
 

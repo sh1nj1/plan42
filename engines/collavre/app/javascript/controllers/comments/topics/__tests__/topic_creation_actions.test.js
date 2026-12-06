@@ -94,11 +94,25 @@ describe('createTopic', () => {
         expect(c.creating).toBe(false)
     })
 
+    test('ignores a second submission while the first is pending', async () => {
+        global.fetch = jest.fn()
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 7 }) })
+            .mockResolvedValueOnce({ ok: false, status: 422 })
+        const c = controller()
+
+        await Promise.all([createTopic(c, 'Plan'), createTopic(c, 'Plan')])
+
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+        expect(c.dispatch).toHaveBeenCalledTimes(1)
+        expect(alertDialog).not.toHaveBeenCalled()
+    })
+
     test('alerts on a rejected create and logs a failed one', async () => {
         respond(false, {})
         const c = controller()
         await createTopic(c, 'Plan')
         expect(alertDialog).toHaveBeenCalledWith('t:create_error')
+        expect(c.creating).toBe(false)
 
         global.fetch = jest.fn().mockRejectedValue(new Error('offline'))
         await createTopic(c, 'Plan')
