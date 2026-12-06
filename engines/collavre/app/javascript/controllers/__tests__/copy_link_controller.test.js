@@ -47,6 +47,23 @@ describe("CopyLinkController", () => {
     expect(button.textContent).toBe("Copy share link")
   })
 
+  it("restores the original label after repeated clicks", async () => {
+    jest.useFakeTimers()
+    copyTextToClipboard.mockResolvedValue()
+    const button = await mount()
+    const event = { preventDefault: jest.fn() }
+
+    await controllerFor(button).copy(event)
+    jest.advanceTimersByTime(1000)
+    await controllerFor(button).copy(event)
+    expect(button.textContent).toBe("Copied!")
+
+    jest.advanceTimersByTime(1000)
+    expect(button.textContent).toBe("Copied!")
+    jest.advanceTimersByTime(1000)
+    expect(button.textContent).toBe("Copy share link")
+  })
+
   it("keeps the label when no copied label is configured", async () => {
     copyTextToClipboard.mockResolvedValue()
     const button = await mount("")

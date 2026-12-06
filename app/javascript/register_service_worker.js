@@ -77,8 +77,8 @@ function updatePreference(enabled) {
   })
 }
 
-function initMessaging(registration) {
-  if (!isSupported()) {
+async function initMessaging(registration) {
+  if (!(await isSupported())) {
     console.warn('Notifications not supported')
     return
   }

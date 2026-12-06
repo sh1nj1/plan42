@@ -7,11 +7,12 @@ export default class extends Controller {
   copy(event) {
     event.preventDefault()
     const button = this.element
-    const original = button.textContent
+    this.originalLabel ??= button.textContent
     return copyTextToClipboard(this.urlValue).then(() => {
       if (!this.copiedLabelValue) return
       button.textContent = this.copiedLabelValue
-      setTimeout(() => { button.textContent = original }, 2000)
+      clearTimeout(this.resetTimer)
+      this.resetTimer = setTimeout(() => { button.textContent = this.originalLabel }, 2000)
     }).catch(() => {
       window.prompt('', this.urlValue)
     })
