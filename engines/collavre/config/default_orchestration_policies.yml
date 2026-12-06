@@ -2,6 +2,7 @@
 arbitration:
   global:
     strategy: bid
+    confidence_threshold: 0.7
     max_responders:
 scheduling:
   global:
@@ -11,7 +12,6 @@ scheduling:
     backoff_strategy: exponential
     topic_max_concurrent_jobs: 1
     self_reflection_enabled: true
-    confidence_threshold: 70
     max_retries: 3
     retry_delay_seconds: 5
     stuck_detection: true

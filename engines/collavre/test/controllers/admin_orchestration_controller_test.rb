@@ -21,7 +21,7 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     yaml = css_select("textarea[name='policies_yaml']").sole.text
     expected = {
-      "arbitration" => { "strategy" => "bid", "max_responders" => nil },
+      "arbitration" => { "strategy" => "bid", "confidence_threshold" => 0.7, "max_responders" => nil },
       "scheduling" => {
         "max_concurrent_jobs" => 36,
         "daily_token_limit" => 200_000,
@@ -29,7 +29,6 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
         "backoff_strategy" => "exponential",
         "topic_max_concurrent_jobs" => 1,
         "self_reflection_enabled" => true,
-        "confidence_threshold" => 70,
         "max_retries" => 3,
         "retry_delay_seconds" => 5,
         "stuck_detection" => true
@@ -43,6 +42,7 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to collavre.admin_orchestration_path
     assert_equal expected, Collavre::OrchestratorPolicy.enabled.pluck(:policy_type, :config).to_h
+    assert_equal 0.7, Collavre::Orchestration::PolicyResolver.new({}).confidence_threshold
   end
 
   test "should return 404 for non-admin users" do
