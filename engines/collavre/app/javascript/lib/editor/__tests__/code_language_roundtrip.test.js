@@ -11,7 +11,10 @@ import { CodeNode, CodeHighlightNode, registerCodeHighlighting, $isCodeNode, $cr
 import { $generateNodesFromDOM } from "@lexical/html"
 import { $convertToMarkdownString } from "@lexical/markdown"
 import { MARKDOWN_TRANSFORMERS, normalizeMarkdownBlankLines } from "../../lexical/markdown_serialize"
-import { renderMarkdown } from "../../utils/markdown"
+import { renderMarkdown, loadCodeHighlighter } from "../../utils/markdown"
+
+// The highlighter is a lazily loaded chunk; load it before rendering markdown.
+beforeAll(() => loadCodeHighlighter())
 import {
   bridgeCodeFenceLanguages, detectCodeLanguage, normalizeFenceLang,
   markLanguageResolved, isLanguageResolved, clearLanguageResolved,

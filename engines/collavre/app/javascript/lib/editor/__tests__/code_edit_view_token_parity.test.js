@@ -9,7 +9,7 @@ import { ListItemNode, ListNode } from "@lexical/list"
 import { LinkNode, AutoLinkNode } from "@lexical/link"
 import { CodeNode, CodeHighlightNode, registerCodeHighlighting, $isCodeNode, $isCodeHighlightNode } from "@lexical/code"
 import { $generateNodesFromDOM } from "@lexical/html"
-import { renderMarkdown, highlightCodeBlocks } from "../../utils/markdown"
+import { renderMarkdown, highlightCodeBlocks, loadCodeHighlighter } from "../../utils/markdown"
 import { CODE_TOKEN_THEME } from "../code_token_theme"
 import {
   bridgeCodeFenceLanguages, detectCodeLanguage, normalizeFenceLang,
@@ -105,6 +105,8 @@ function coloredEditorTokens(editor) {
 }
 
 describe("edit ↔ view token-color parity for explicit javascript", () => {
+  beforeAll(() => loadCodeHighlighter())
+
   test("live-entered editor and rendered view emit the same colored-token sequence", () => {
     const { editor } = buildEditor()
     loadHtml(editor, renderMarkdown("```javascript\n" + RUBY + "\n```"))

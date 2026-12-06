@@ -8,6 +8,7 @@ const save = jest.fn()
 const get = jest.fn(() => Promise.resolve({}))
 const enqueue = jest.fn()
 const getDeletedAttachments = jest.fn(() => [])
+const selectionBoundary = jest.fn(() => ({ atStart: false, atEnd: false }))
 const unconvert = jest.fn()
 const waitFor = jest.fn(() => Promise.resolve())
 const alertDialog = jest.fn()
@@ -16,7 +17,7 @@ jest.unstable_mockModule('../../lib/utils/dialog', () => ({
   confirmDialog: jest.fn(() => Promise.resolve(true)),
 }))
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: jest.fn((_container, options) => {
     editorOptions = options
     return {
@@ -25,6 +26,7 @@ jest.unstable_mockModule('../lexical_inline_editor', () => ({
       focus: jest.fn(),
       reset: jest.fn(),
       getDeletedAttachments,
+      selectionBoundary,
     }
   }),
 }))
@@ -1175,3 +1177,23 @@ test.each(['success', 'enqueue failure', 'server failure'])(
     expect(enqueue.mock.calls.at(-1)[0].deletedAttachmentIds).toBeNull()
   }
 )
+
+test('arrow keys move rows only at the document boundary reported by the editor', async () => {
+  const { tree } = appendExistingRow('77')
+  openRow(tree)
+  await flushPromises()
+  const editorInstance = { id: 'lexical' }
+  const press = (key) => {
+    const event = { key, preventDefault: jest.fn() }
+    editorOptions.onKeyDown(event, editorInstance)
+    return event.preventDefault
+  }
+
+  expect(press('ArrowUp')).not.toHaveBeenCalled()
+  expect(selectionBoundary).toHaveBeenCalledWith(editorInstance)
+
+  selectionBoundary.mockReturnValueOnce({ atStart: true, atEnd: false })
+  expect(press('ArrowUp')).toHaveBeenCalled()
+  selectionBoundary.mockReturnValueOnce({ atStart: false, atEnd: true })
+  expect(press('ArrowDown')).toHaveBeenCalled()
+})

@@ -9,9 +9,7 @@ import { trackCreate, postNewCreative, deferRowAnchor, dropDeferredAnchor, takeD
 import { bindPersistedTree } from './persisted_creative_tree'
 import creativesApi from '../lib/api/creatives'
 import apiQueue from '../lib/api/queue_manager'
-import { $getSelection } from 'lexical'
-import { isSelectionAtDocumentStart, isSelectionAtDocumentEnd } from '../lib/lexical/selection_boundary'
-import { createInlineEditor } from './lexical_inline_editor'
+import { createInlineEditor } from './lazy_inline_editor'
 import { markdownCreativeCommandRange, openCreativeLinkPicker } from './creative_link_picker'
 import { renderCreativeTree, dispatchCreativeTreeUpdated } from '../creatives/tree_renderer'
 import { isProgressComplete, progressBaselineValueFrom, progressValueChangedFrom } from './creative_progress'
@@ -1919,17 +1917,11 @@ function setupEditorSession() {
 
       if (!(isArrowUp || isArrowDown || isCtrlP || isCtrlN)) return;
 
-      let atStart = false;
-      let atEnd = false;
-      editorInstance.getEditorState().read(() => {
-        const selection = $getSelection();
-        // atStart must reflect the start of the whole document, not just offset 0
-        // of the current node — otherwise the start of a second paragraph (e.g.
-        // right after pressing Enter) is mistaken for the top and ArrowUp jumps
-        // to the row above instead of moving the cursor up. See isSelectionAtDocumentStart.
-        atStart = isSelectionAtDocumentStart(selection);
-        atEnd = isSelectionAtDocumentEnd(selection);
-      });
+      // atStart must reflect the start of the whole document, not just offset 0
+      // of the current node — otherwise the start of a second paragraph (e.g.
+      // right after pressing Enter) is mistaken for the top and ArrowUp jumps
+      // to the row above instead of moving the cursor up. See isSelectionAtDocumentStart.
+      const { atStart, atEnd } = lexicalEditor.selectionBoundary(editorInstance);
 
       if ((isArrowUp || isCtrlP) && atStart) {
         event.preventDefault();

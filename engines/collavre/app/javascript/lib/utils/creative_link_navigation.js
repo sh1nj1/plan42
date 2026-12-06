@@ -1,4 +1,4 @@
-import { collavreMountPath, creativeIdFromUrl } from "../lexical/creative_link_node"
+import { collavreMountPath, creativeIdFromUrl } from "./creative_link_url"
 import { WORKSPACE_FRAME_ID } from "./filter_navigation"
 
 function clickedAnchor(event) {
