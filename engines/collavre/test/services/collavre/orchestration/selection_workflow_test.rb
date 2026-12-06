@@ -37,9 +37,10 @@ module Collavre
         @topic.set_primary_agent!(worker)
         rule_for("true", "agent", [ @agent.id, worker.id ])
 
-        assert_equal [ @agent.id, worker.id ].sort, select.agents.map(&:id).sort
         policy = OrchestratorPolicy.create!(policy_type: "arbitration", scope_type: "Topic", scope_id: @topic.id,
-          config: { "strategy" => "all", "max_responders" => 1 })
+          config: { "strategy" => "all" })
+        assert_equal [ @agent.id, worker.id ].sort, select.agents.map(&:id).sort
+        policy.update!(config: { "strategy" => "all", "max_responders" => 1 })
         assert_equal 1, select.agents.size
         policy.update!(config: { "strategy" => "primary_first", "primary_agent_id" => @agent.id })
         assert_equal [ @agent.id ], select.agents.map(&:id)

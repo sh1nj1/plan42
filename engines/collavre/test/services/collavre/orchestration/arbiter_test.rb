@@ -258,11 +258,18 @@ module Collavre
         assert_equal @candidates, selected
       end
 
-      test "defaults to all strategy when no policy exists" do
-        arbiter = Arbiter.new(@context)
-        selected = arbiter.select(@candidates)
+      test "defaults to selecting one bidder when no arbitration policy is saved" do
+        scorer_class = Class.new(RelevanceScorer) do
+          def score_all(candidates)
+            candidates.index_with { |agent| agent.name == "Agent 3" ? 0.9 : 0.8 }
+          end
+        end
 
-        assert_equal @candidates, selected
+        selected = RelevanceScorer.stub(:default, scorer_class) do
+          Arbiter.new(@context).select(@candidates)
+        end
+
+        assert_equal [ @agent3 ], selected
       end
 
       # Strategy: bid

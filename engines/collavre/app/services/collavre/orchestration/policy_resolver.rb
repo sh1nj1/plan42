@@ -21,18 +21,11 @@ module Collavre
     # one around; nothing is cached across resolvers.
     #
     class PolicyResolver
-      # Default configurations when no policy is set
+      DEFAULTS_PATH = Engine.root.join("config/default_orchestration_policies.yml").freeze
+
+      # Runtime-only settings complement the global defaults in the admin YAML.
       DEFAULTS = {
-        "arbitration" => {
-          "strategy" => "all",
-          "max_responders" => nil # nil means unlimited
-        },
         "scheduling" => {
-          "max_concurrent_jobs" => 5,
-          "daily_token_limit" => 100_000,
-          "rate_limit_per_minute" => 20,
-          "backoff_strategy" => "exponential",
-          "topic_max_concurrent_jobs" => 1,
           # Fold un-started tasks for the same agent/topic/creative into one so a
           # burst of comments produces one answer instead of one per comment.
           "coalesce_pending_tasks" => true,
@@ -57,14 +50,12 @@ module Collavre
         },
         "collaboration" => {
           "a2a_focus_instruction" => nil,         # nil = locale default
-          "a2a_completion_instruction" => nil,
           "a2a_followup_instruction" => nil,
-          "mention_rule" => nil,
           "confidence_rule" => nil,
           "escalation_rule" => nil,
           "review_rule" => nil
         }
-      }.freeze
+      }.deep_merge(YAML.safe_load_file(DEFAULTS_PATH).transform_values { |section| section.fetch("global") }).freeze
 
       # `records` is the dispatch's DispatchRecords, when it has one, so the
       # topic the Matcher read is not read again for its primary agent.

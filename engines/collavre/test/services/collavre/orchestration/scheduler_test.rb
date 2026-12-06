@@ -393,16 +393,19 @@ module Collavre
       test "uses default limits when no policy exists" do
         scheduler = Scheduler.new(@context)
 
-        # Should use default max_concurrent_jobs (5)
         tracker = ResourceTracker.for(@agent)
-        4.times { |i| tracker.reserve!("job-#{i}") }
+        35.times { |i| tracker.reserve!("job-#{i}") }
 
-        decisions = scheduler.schedule([ @agent ])
-        assert_equal :immediate, decisions.first[:timing]
+        # Advance the rate-limit window while the active reservations remain.
+        travel 1.minute do
+          decisions = scheduler.schedule([ @agent ])
+          assert_equal :immediate, decisions.first[:timing]
 
-        tracker.reserve!("job-5")
-        decisions = scheduler.schedule([ @agent ])
-        assert_equal :delayed, decisions.first[:timing]
+          tracker.reserve!("job-35")
+          decisions = scheduler.schedule([ @agent ])
+          assert_equal :delayed, decisions.first[:timing]
+          assert_equal :busy, decisions.first[:reason]
+        end
       end
     end
   end
