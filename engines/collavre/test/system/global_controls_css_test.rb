@@ -8,6 +8,8 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
     <div class="popup-box">
       <span class="topic-tag active"><input class="topic-edit-input"></span>
       <span class="topic-tag">#Main<button class="delete-topic-btn">×</button></span>
+      <span class="topic-tag active">#Open<button class="archive-topic-btn">↓</button></span>
+      <span class="topic-tag topic-archived active">#Archived<button class="unarchive-topic-btn">↑</button></span>
       <input class="topic-input">
     </div>
     <form class="stacked-form">
@@ -61,11 +63,22 @@ class GlobalControlsCssTest < ApplicationSystemTestCase
       page.execute_script("document.body.className = arguments[0]", body_class)
 
       assert_topic_inputs(body_class)
+      assert_selected_topic_actions(body_class)
       assert_action_geometry(body_class, expected[:muted])
     end
   end
 
   private
+
+  def assert_selected_topic_actions(theme)
+    %w[.archive-topic-btn .unarchive-topic-btn].each do |selector|
+      button = find(selector)
+      label_color = page.evaluate_script("getComputedStyle(arguments[0].parentElement).color", button)
+      button_color = page.evaluate_script("getComputedStyle(arguments[0]).color", button)
+      assert_equal label_color, button_color, "#{selector} color in #{theme.inspect}"
+      assert_equal "1", page.evaluate_script("getComputedStyle(arguments[0]).opacity", button), "#{selector} opacity in #{theme.inspect}"
+    end
+  end
 
   def emulate_color_scheme(scheme)
     features = scheme ? [ { name: "prefers-color-scheme", value: scheme } ] : []

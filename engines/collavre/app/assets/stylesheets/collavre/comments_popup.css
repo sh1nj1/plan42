@@ -2132,14 +2132,17 @@ body.chat-fullscreen {
     border: none;
     cursor: pointer;
     padding: 0 var(--space-1);
-    opacity: 0.6;
     display: inline-flex;
     align-items: center;
     color: var(--text-secondary);
 }
-.archive-topic-btn:hover,
-.unarchive-topic-btn:hover {
-    opacity: 1;
+.topic-tag:not(.active) .archive-topic-btn:not(:hover),
+.topic-tag:not(.active) .unarchive-topic-btn:not(:hover) {
+    opacity: 0.6;
+}
+.topic-tag.active .archive-topic-btn,
+.topic-tag.active .unarchive-topic-btn {
+    color: var(--color-badge-text);
 }
 .delete-topic-btn {
     margin-left: var(--space-1);
