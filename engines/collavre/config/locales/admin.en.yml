@@ -123,7 +123,7 @@ en:
       invalid_global_config: "Invalid global config for '%{type}': expected an object."
       invalid_overrides: "Invalid overrides for '%{type}': expected an array."
       invalid_override_format: "Invalid override at '%{type}' index %{index}: expected an object."
-      invalid_scope_type: "Invalid scope_type at '%{type}' index %{index}: '%{scope_type}'. Use Creative, Topic, or User."
+      invalid_scope_type: "Invalid scope_type at '%{type}' index %{index}: '%{scope_type}'. Use %{scopes}."
       invalid_scope_id: "Invalid scope_id at '%{type}' index %{index}: must be a positive integer."
       invalid_override_config: "Invalid config at '%{type}' index %{index}: expected an object."
       unknown_strategy: "Unknown arbitration strategy: %{strategy}. Use one of: %{strategies}."

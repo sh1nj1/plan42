@@ -355,8 +355,6 @@ en:
           inbox_source:
             title: Jump to the source
             description: Use the Creative link in a notification to open the original conversation in context.
-    channels:
-      detach: "Detach"
     calendar_events:
       deleted: Calendar event deleted.
     google_calendar:

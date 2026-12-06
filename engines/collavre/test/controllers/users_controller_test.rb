@@ -803,4 +803,56 @@ class UsersControllerTest < ActionDispatch::IntegrationTest
     SystemSetting.find_by(key: "password_min_length")&.destroy
     Rails.cache.clear
   end
+
+  test "update_password rejects changing another user's password" do
+    sign_in_as(@regular_user, password: "password")
+
+    patch collavre.update_password_user_path(@admin), params: {
+      user: { current_password: "password", password: "hijacked1", password_confirmation: "hijacked1", email: "evil@example.com" }
+    }
+
+    assert_response :forbidden
+    assert @admin.reload.authenticate("password")
+    assert_not_equal "evil@example.com", @admin.email
+  end
+
+  test "update_password changes the password but ignores email" do
+    sign_in_as(@regular_user, password: "password")
+    original_email = @regular_user.email
+
+    patch collavre.update_password_user_path(@regular_user), params: {
+      user: { current_password: "password", password: "newpassword1", password_confirmation: "newpassword1", email: "other@example.com" }
+    }
+
+    assert_redirected_to collavre.user_path(@regular_user)
+    assert @regular_user.reload.authenticate("newpassword1")
+    assert_equal original_email, @regular_user.email
+  end
+
+  test "update_password rejects a wrong current password" do
+    sign_in_as(@regular_user, password: "password")
+
+    patch collavre.update_password_user_path(@regular_user), params: {
+      user: { current_password: "wrong", password: "newpassword1", password_confirmation: "newpassword1" }
+    }
+
+    assert_response :unprocessable_entity
+    assert @regular_user.reload.authenticate("password")
+  end
+
+  test "exists requires authentication" do
+    get collavre.exists_users_path, params: { email: @admin.email }
+
+    assert_response :redirect
+    assert_no_match(/exists/, response.body)
+  end
+
+  test "exists reports registered emails to signed-in users" do
+    sign_in_as(@regular_user, password: "password")
+
+    get collavre.exists_users_path, params: { email: @admin.email }
+
+    assert_response :success
+    assert_equal({ "exists" => true }, response.parsed_body)
+  end
 end

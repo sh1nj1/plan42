@@ -178,4 +178,11 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
       assert_select 'meta[property="og:title"]', count: 1
     end
   end
+
+  test "invalid invitation token redirects to signup" do
+    get collavre.invite_path(token: "not-a-valid-token")
+
+    assert_redirected_to collavre.new_user_path
+    assert_equal I18n.t("collavre.invites.invalid"), flash[:alert]
+  end
 end
