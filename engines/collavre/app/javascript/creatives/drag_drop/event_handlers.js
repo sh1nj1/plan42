@@ -746,7 +746,7 @@ export function createCreativeTreeDragDrop({ partialFailureMessage = '' } = {}) 
     accepts: ['creative', 'topic'],
     hitTest: ({ el, event, kind, previousHit }) => {
       if (isDragLocked(el)) return null;
-      if (kind === 'topic') return 'child';
+      if (kind === 'topic') return event.dataTransfer.effectAllowed === 'copy' ? null : 'child';
       return getVerticalDropPosition({
         clientY: event.clientY,
         rect: el.getBoundingClientRect(),

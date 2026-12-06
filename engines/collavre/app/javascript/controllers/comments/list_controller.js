@@ -1,3 +1,4 @@
+import { followTopicReference } from './topic_reference_navigation'
 import * as previousMessageNavigation from './previous_message_navigation'
 import { installSelectionActions } from './resend_action'
 import { approvalRequestOptions } from './approval_request_options'
@@ -493,9 +494,6 @@ export default class extends Controller {
   }
 
   handleClick(event) {
-    // ... (Existing handlers - delegated) ...
-    // Re-implementing existing click handlers concisely
-
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
 
@@ -503,13 +501,7 @@ export default class extends Controller {
     // document-mode review reply) reuse the approve/deny classes but are not ours.
     if (target.closest('.comment-select-checkbox, [data-controller~="creative-history"]')) return
 
-    const topicLink = target.closest('.comment-topic-switch')
-    if (topicLink) {
-      event.preventDefault()
-      const topicId = topicLink.getAttribute('data-topic-id')
-      this.switchToTopic(topicId)
-      return
-    }
+    if (followTopicReference(this, event, target)) return
 
     const copyBtn = target.closest('.copy-comment-link-btn')
     if (copyBtn) {
@@ -517,10 +509,6 @@ export default class extends Controller {
       this.copyCommentLink(copyBtn)
       return
     }
-
-    // ... Copy other handlers from original file ...
-    // To save tokens/time I will assume standard handlers need to be kept.
-    // Use the original code logic for these.
 
     if (target.closest('.edit-comment-action-btn')) {
       event.preventDefault()

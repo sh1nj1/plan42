@@ -11,6 +11,20 @@ module Collavre
         @comment = @creative.comments.create!(content: "Hello AI", user: @user)
       end
 
+      test "guides authorized agents to read linked topics on demand" do
+        content = "[#Planning](/creatives/#{@creative.id}?topic_id=23)"
+        context = { "comment" => { "id" => @comment.id, "content" => content } }
+
+        [ [], [ "topic_messages" ] ].each do |tools|
+          @agent.update!(tools: tools)
+          messages = MessageBuilder.new(agent: @agent, context: context, original_comment: @comment).build[:messages]
+          trigger = messages.find { |message| message[:kind] == :trigger }[:parts].first
+          assert_equal tools.any?, trigger[:text].include?("call topic_messages")
+          assert_equal content, trigger[:text][trigger[:anchor_offset]..]
+          assert_empty messages.select { |message| message[:kind] == :referenced_creative }
+        end
+      end
+
       test "appends referenced creative context from markdown links" do
         # Create a second creative to reference
         other_creative = Creative.create!(

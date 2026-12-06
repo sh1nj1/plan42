@@ -1,3 +1,4 @@
+import { escapeHtmlText } from '../../../lib/html_escape'
 import { archivedTopicControls } from './reserved_topic_deletion'
 import { topicMarkerHtml, topicUnreadBadgeHtml } from '../../../lib/topic_markers'
 
@@ -49,7 +50,7 @@ export function topicChipButtonsHtml(controller, topic, canManage) {
 
 export function topicChipHtml(controller, topic, { canManage, canSetPrimaryAgent }) {
     const isActive = String(controller.currentTopicId) === String(topic.id) ? 'active' : ''
-    const draggable = canManage && !topic.read_only ? 'draggable="true"' : ''
+    const reorderable = canManage && !topic.read_only
     // agent_locked marks a live agent session topic, whose primary agent is
     // session identity rather than a routing pin — the server refuses to
     // change it, so the avatar must not offer to release it.
@@ -60,10 +61,10 @@ export function topicChipHtml(controller, topic, { canManage, canSetPrimaryAgent
     const branchIcon = topic.source_topic_id ? '<span class="topic-branch-icon" title="Branched">↗</span>' : ''
     const unreadBadge = topicUnreadBadgeHtml(topic)
     const cronBadge = topic.cron_badge_html || ''
-    const s = `<span class="topic-tag topic-drop-target ${isActive}" ${draggable}
+    const s = `<span class="topic-tag topic-drop-target ${isActive}" draggable="true" data-topic-reorderable="${reorderable}"
                           data-action="click->comments--topics#select" data-dnd-read-only="${!!topic.read_only}"
                           data-id="${topic.id}"${topic.source_topic_id ? ` data-source-topic-id="${topic.source_topic_id}"` : ''}>
-                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, controller.listTarget)}${topic.display_name || topic.name}${cronBadge}${unreadBadge}`
+                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, controller.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.display_name || topic.name || "")}</span>${cronBadge}${unreadBadge}`
     return s + topicChipButtonsHtml(controller, topic, canManage) + `</span>`
 }
 
@@ -72,10 +73,10 @@ export function archivedTopicChipHtml(controller, topic, canManage) {
     const hasNew = controller.archivedWithNewMessages.has(String(topic.id)) ? ' has-new-messages' : ''
     const unreadBadge = topicUnreadBadgeHtml(topic)
     const cronBadge = topic.cron_badge_html || ''
-    return `<span class="topic-tag topic-archived${isActive}${hasNew}"
+    return `<span class="topic-tag topic-archived${isActive}${hasNew}" draggable="true"
                                    data-action="click->comments--topics#select"
                                    data-id="${topic.id}">
-                              ${topicMarkerHtml(topic, controller.listTarget)}${topic.name}${cronBadge}${unreadBadge}
+                              ${topicMarkerHtml(topic, controller.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.name || "")}</span>${cronBadge}${unreadBadge}
                               ${archivedTopicControls(controller, topic, canManage, ICON_RESTORE)}
                              </span>`
 }

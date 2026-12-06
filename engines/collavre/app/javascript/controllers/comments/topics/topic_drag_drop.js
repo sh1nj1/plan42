@@ -31,7 +31,7 @@ export function registerTopicDragDrop(controller) {
             preview: previewDrop,
             onDrop: args => handleTopicDrop(controller, kind, args) })
     }
-    dnd.registerDropZone({ selector: '.topic-tag[draggable="true"]', accepts: ['topic'],
+    dnd.registerDropZone({ selector: '.topic-tag[data-topic-reorderable="true"]', accepts: ['topic'],
         hitTest: ({ el, event }) => controller.draggingTopicId && el.dataset.id !== controller.draggingTopicId
             ? horizontalHit({ el, event }) : null,
         preview: previewDrop, onDrop: args => controller.handleTopicReorderDrop(args) })
@@ -40,14 +40,14 @@ export function registerTopicDragDrop(controller) {
 
 export function handleTopicDragStart(controller, { event, el: topicEl }) {
     const topicId = topicEl.dataset.id
-    if (!topicId) {
-        event.preventDefault()
-        return
-    }
+    if (!topicId) return false
 
-    controller.draggingTopicId = topicId
-    writeDragData(event.dataTransfer, { kind: 'topic', ids: [topicId], payload: { sourceCreativeId: controller.creativeId } })
-    event.dataTransfer.effectAllowed = 'move'
+    const sourceCreativeId = controller._renderedCreativeId
+    const canReorder = topicEl.dataset.topicReorderable === 'true' && sourceCreativeId === controller.creativeId
+    controller.draggingTopicId = canReorder ? topicId : null
+    const topicName = topicEl.querySelector('.topic-drag-label')?.textContent
+    writeDragData(event.dataTransfer, { kind: 'topic', ids: [topicId], payload: { sourceCreativeId, topicName } })
+    event.dataTransfer.effectAllowed = canReorder ? 'copyMove' : 'copy'
 
     requestAnimationFrame(() => {
         if (controller.draggingTopicId === topicId) topicEl.classList.add('topic-dragging')

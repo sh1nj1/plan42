@@ -304,7 +304,7 @@ module Collavre
         payload_text = (merged_blocks.map(&:text) + [ payload_text ]).join("\n\n") if merged_blocks.any?
         # A resumed turn is told what its interrupted attempt already did, in the
         # trigger for the same reason as the merged blocks above.
-        payload_text = Orchestration::ResumeContext.prepend_to(payload_text, @context)
+        payload_text = TopicReferenceHint.prepend_to(Orchestration::ResumeContext.prepend_to(payload_text, @context), @agent)
 
         trigger_parts = [ { text: payload_text, anchor_offset: payload_text.length - anchor_size } ]
 

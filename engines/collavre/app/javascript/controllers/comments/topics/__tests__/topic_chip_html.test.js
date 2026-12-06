@@ -109,7 +109,8 @@ describe('topicChipHtml', () => {
         const chip = fragment(topicChipHtml(fakeController(), topic, { canManage: false, canSetPrimaryAgent: false }))
             .firstElementChild
         expect(chip.classList.contains('active')).toBe(false)
-        expect(chip.hasAttribute('draggable')).toBe(false)
+        expect(chip.getAttribute('draggable')).toBe('true')
+        expect(chip.dataset.topicReorderable).toBe('false')
         expect(chip.dataset.id).toBe('3')
         expect(chip.dataset.sourceTopicId).toBe('2')
         expect(chip.dataset.dndReadOnly).toBe('false')
@@ -127,17 +128,19 @@ describe('topicChipHtml', () => {
             .firstElementChild
         expect(chip.classList.contains('active')).toBe(true)
         expect(chip.getAttribute('draggable')).toBe('true')
+        expect(chip.dataset.topicReorderable).toBe('true')
         expect(chip.hasAttribute('data-source-topic-id')).toBe(false)
         expect(chip.querySelector('.topic-agent-avatar-releasable').dataset.id).toBe('5')
         expect(chip.textContent).toContain('#Named')
         expect(chip.querySelector('.delete-topic-btn')).not.toBeNull()
     })
 
-    test('does not offer to release a session-locked agent or drag a read-only topic', () => {
+    test('does not offer to release a session-locked agent or reorder a read-only topic', () => {
         const topic = { id: 6, name: 'Session', read_only: true, agent_locked: true, primary_agent: { name: 'A', avatar_url: '/a' } }
         const chip = fragment(topicChipHtml(fakeController(), topic, { canManage: true, canSetPrimaryAgent: true }))
             .firstElementChild
-        expect(chip.hasAttribute('draggable')).toBe(false)
+        expect(chip.getAttribute('draggable')).toBe('true')
+        expect(chip.dataset.topicReorderable).toBe('false')
         expect(chip.dataset.dndReadOnly).toBe('true')
         expect(chip.querySelector('.topic-agent-avatar-wrapper')).not.toBeNull()
         expect(chip.querySelector('.topic-agent-avatar-releasable')).toBeNull()

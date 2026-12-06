@@ -37,6 +37,7 @@ function controller(overrides = {}) {
         element: document.createElement('div'),
         creationContainerTarget: document.createElement('span'),
         creativeId: '42',
+        _renderedCreativeId: '42',
         mainTopicId: '1',
         topics: [{ id: 1 }, { id: 2 }, { id: 3 }],
         canManageTopics: true,
@@ -57,6 +58,8 @@ function controller(overrides = {}) {
 function chip(id) {
     const el = document.createElement('span')
     if (id !== undefined) el.dataset.id = id
+    el.dataset.topicReorderable = 'true'
+    el.innerHTML = '<span class="topic-drag-label">Topic</span>'
     return el
 }
 
@@ -138,9 +141,17 @@ describe('handleTopicDragStart', () => {
     test('refuses a chip without an id', () => {
         const c = controller()
         const event = { preventDefault: jest.fn(), dataTransfer: {} }
-        handleTopicDragStart(c, { event, el: chip() })
-        expect(event.preventDefault).toHaveBeenCalled()
+        expect(handleTopicDragStart(c, { event, el: chip() })).toBe(false)
         expect(writeDragData).not.toHaveBeenCalled()
+    })
+
+    test('copies a chip while another creative is active', () => {
+        const c = controller({ creativeId: '43' })
+        const event = { dataTransfer: {} }
+        handleTopicDragStart(c, { event, el: chip('2') })
+        expect(writeDragData).toHaveBeenCalledWith(event.dataTransfer, { kind: 'topic', ids: ['2'], payload: { sourceCreativeId: '42', topicName: 'Topic' } })
+        expect(c.draggingTopicId).toBeNull()
+        expect(event.dataTransfer.effectAllowed).toBe('copy')
     })
 
     test('writes the topic envelope and marks the chip once still dragging', () => {
@@ -150,8 +161,8 @@ describe('handleTopicDragStart', () => {
         const event = { preventDefault: jest.fn(), dataTransfer: {} }
         const el = chip('2')
         handleTopicDragStart(c, { event, el })
-        expect(writeDragData).toHaveBeenCalledWith(event.dataTransfer, { kind: 'topic', ids: ['2'], payload: { sourceCreativeId: '42' } })
-        expect(event.dataTransfer.effectAllowed).toBe('move')
+        expect(writeDragData).toHaveBeenCalledWith(event.dataTransfer, { kind: 'topic', ids: ['2'], payload: { sourceCreativeId: '42', topicName: 'Topic' } })
+        expect(event.dataTransfer.effectAllowed).toBe('copyMove')
 
         c.draggingTopicId = null
         queued[0]()
