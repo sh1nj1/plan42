@@ -722,9 +722,8 @@ export default class extends Controller {
       const stopBtn = document.createElement('button')
       stopBtn.type = 'button'
       stopBtn.className = 'agent-stop-btn'
-      const stopLabel = this.typingIndicatorTarget.dataset.stopAgentText || 'Stop'
-      stopBtn.innerHTML = safeHtml`<span class="agent-stop-icon">\u25A0</span> ${stopLabel}`
-      stopBtn.title = stopLabel
+      stopBtn.title = this.typingIndicatorTarget.dataset.stopAgentText || 'Stop'
+      stopBtn.innerHTML = safeHtml`<span class="agent-stop-icon">\u25A0</span> ${stopBtn.title}`
       stopBtn.addEventListener('click', () => {
         ids.forEach((id) => {
           const tasks = this.activeAgentTasks[id]

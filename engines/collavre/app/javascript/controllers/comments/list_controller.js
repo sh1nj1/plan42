@@ -272,10 +272,7 @@ export default class extends Controller {
   loadNewerComments() {
     if (this.loadingNewer || this.allNewerLoaded || !this.creativeId) return
     const maxId = this.getMaxId()
-    if (!maxId) {
-      // Empty list?
-      return
-    }
+    if (!maxId) return
 
     const requestContext = this.paginationRequestContext()
     this.loadingNewer = true
