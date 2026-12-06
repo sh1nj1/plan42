@@ -7,6 +7,7 @@ x-collavre: &collavre
     COLLAVRE_LOCAL_DOCKER: "true"
     DEFAULT_URL_HOST: 127.0.0.1
     DEFAULT_URL_PORT: "3792"
+    HTTP_PORT: "3792"
     SOLID_QUEUE_IN_PUMA: "true"
   entrypoint: ["/bin/sh", "/rails/tools/docker/collavre-entrypoint.sh"]
 
@@ -25,25 +26,27 @@ services:
       setup:
         condition: service_completed_successfully
     ports:
-      - "127.0.0.1:3792:80"
+      - "127.0.0.1:3792:3792"
     volumes:
       - collavre-data:/rails/storage
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/up"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3792/up"]
       interval: 5s
       timeout: 3s
       retries: 30
     restart: unless-stopped
 
   proxy:
+    # Provisioning permits plain HTTP only over loopback. Share the web
+    # service network so its browser origin also works inside the proxy.
+    network_mode: service:collavre
     build:
       context: .
       dockerfile: proxy.Dockerfile
     depends_on:
-      collavre:
-        condition: service_healthy
+      collavre: { condition: service_healthy, restart: true }
     environment:
-      COLLAVRE_URL: http://collavre
+      COLLAVRE_URL: http://127.0.0.1:3792
       TUNNEL_ALLOW_INSECURE: "true"
       TUNNEL_CREDENTIAL_FILE: /gateway/credential.json
       AUTH_TRUST_COMPLETION_CALLERS: "1"
