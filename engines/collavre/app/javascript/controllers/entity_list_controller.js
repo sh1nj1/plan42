@@ -67,16 +67,18 @@ export default class extends SearchableListController {
         if (hasIndependentSelection) this.listTarget.setAttribute('aria-multiselectable', 'true')
         else this.listTarget.removeAttribute('aria-multiselectable')
         Array.from(this.listTarget.children).forEach((row, index) => {
-            row.id = `${this.listTarget.id}-option-${encodeURIComponent(String(items[index]?.id ?? index))}`
-            row.setAttribute('role', 'option')
-            if (items[index]?.actionable === false) row.setAttribute('aria-disabled', 'true')
-            else row.removeAttribute('aria-disabled')
+            const option = row.querySelector('.entity-list-item-link') ? row.firstElementChild : row
+            if (option !== row) row.setAttribute('role', 'presentation')
+            option.id = `${this.listTarget.id}-option-${encodeURIComponent(String(items[index]?.id ?? index))}`
+            option.setAttribute('role', 'option')
+            if (items[index]?.actionable === false) option.setAttribute('aria-disabled', 'true')
+            else option.removeAttribute('aria-disabled')
         })
         this._syncActiveDescendant()
     }
 
     _syncActiveDescendant() {
-        const rows = Array.from(this.listTarget.children)
+        const rows = Array.from(this.listTarget.querySelectorAll('[role=option]'))
         rows.forEach((row, index) => {
             const item = this.popup.items[index]
             if (Object.prototype.hasOwnProperty.call(item || {}, 'selected')) {
@@ -105,7 +107,7 @@ export default class extends SearchableListController {
 
     handleInputKeydown(event) {
         if (event.key === 'Tab') {
-            this.close()
+            if (!this.listTarget.querySelector('.entity-list-item-link')) this.close()
             return
         }
 	if (event.key === 'Escape') {
@@ -132,7 +134,10 @@ export default class extends SearchableListController {
             ? `<span class="entity-list-item-status">${this._escape(item.statusLabel)}</span>`
             : ''
         const mutedClass = item.muted ? ' entity-list-item--muted' : ''
-        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>`
+        const link = /^\d+$/.test(item.creativeId) && item.openCreativeLabel
+            ? `<a class="entity-list-item-link" href="/creatives/${item.creativeId}" target="_blank" rel="noopener" aria-label="${this._escape(item.openCreativeLabel)}" title="${this._escape(item.openCreativeLabel)}"><span aria-hidden="true">↗</span></a>`
+            : ''
+        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>${link}`
     }
 
     _escape(value) {
