@@ -6,6 +6,8 @@
 
 # Ignore bundler config.
 /.bundle
+/vendor/bundle/
+/.ruby-lsp/
 
 # Ignore all environment files.
 /.env*
@@ -32,9 +34,17 @@
 
 # Ignore assets.
 /node_modules/
+/lexical-playground/node_modules/
 /app/assets/builds/*
 !/app/assets/builds/.keep
 /public/assets
+
+# Ignore locally generated desktop builds and bundled runtimes.
+/tools/desktop-app/staging/
+/tools/desktop-app/vendor/
+/tools/desktop-app/src-tauri/target/
+/tools/desktop-app/src-tauri/gen/
+/tools/desktop-app/src-tauri/icons/
 
 # Ignore CI service files.
 /.github
