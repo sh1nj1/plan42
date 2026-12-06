@@ -58,6 +58,10 @@ if [ -x "$VENDORED_RUBY" ]; then
   export BUNDLE_WITHOUT="development:test:production"
   export BUNDLE_WITH="desktop"
 
+  # Bundler can misquote the vendored Ruby path when re-executing itself to
+  # match the lockfile version. Keep the packaged runtime on its own Bundler.
+  export BUNDLE_VERSION=system
+
   # The packaged runtime is self-relocating, so prevent caller-supplied paths
   # from loading standard-library or gem code outside the signed app bundle.
   unset RUBYLIB
