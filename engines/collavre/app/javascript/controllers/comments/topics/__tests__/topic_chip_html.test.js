@@ -104,7 +104,7 @@ describe('topicChipHtml', () => {
     test('renders an inactive chip with display name, branch link and badges', () => {
         const topic = {
             id: 3, name: 'raw', display_name: 'Shown', source_topic_id: 2,
-            cron_badge_html: '<i class="cron"></i>', unread_count: 4,
+            cron_badge_html: '<i class="cron"></i><style>.topic-tag { display: none }</style>', unread_count: 4,
         }
         const chip = fragment(topicChipHtml(fakeController(), topic, { canManage: false, canSetPrimaryAgent: false }))
             .firstElementChild
@@ -116,6 +116,7 @@ describe('topicChipHtml', () => {
         expect(chip.dataset.dndReadOnly).toBe('false')
         expect(chip.querySelector('.topic-branch-icon')).not.toBeNull()
         expect(chip.querySelector('.cron')).not.toBeNull()
+        expect(chip.querySelector('style')).toBeNull()
         expect(chip.querySelector('.topic-unread-badge').textContent).toBe('4')
         expect(chip.textContent).toContain('#Shown')
         expect(chip.querySelector('button')).toBeNull()
@@ -229,8 +230,8 @@ describe('input and popup markup', () => {
     })
 
     test('topicEditInputHtml wires the rename input', () => {
-        const input = fragment(topicEditInputHtml('Old', 4)).querySelector('input')
-        expect(input.value).toBe('Old')
+        const input = fragment(topicEditInputHtml('Old " & <new>', 4)).querySelector('input')
+        expect(input.value).toBe('Old " & <new>')
         expect(input.dataset.topicId).toBe('4')
         expect(input.classList.contains('topic-edit-input')).toBe(true)
     })

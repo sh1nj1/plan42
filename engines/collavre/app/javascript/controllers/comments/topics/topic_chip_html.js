@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { escapeHtmlText } from '../../../lib/html_escape'
 import { archivedTopicControls } from './reserved_topic_deletion'
 import { topicMarkerHtml, topicUnreadBadgeHtml } from '../../../lib/topic_markers'
@@ -43,9 +44,14 @@ export function topicChipButtonsHtml(controller, topic, canManage) {
 
     const isMainTopic = controller.mainTopicId && String(topic.id) === String(controller.mainTopicId)
     let s = ''
-    if (!isMainTopic) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${topic.id}" title="Archive">${ICON_ARCHIVE}</button>`
-    s += `<button class="delete-topic-btn" data-action="click->comments--topics#deleteTopic" data-id="${topic.id}">&times;</button>`
+    if (!isMainTopic) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${escapeAttr(String(topic.id))}" title="Archive">${ICON_ARCHIVE}</button>`
+    s += `<button class="delete-topic-btn" data-action="click->comments--topics#deleteTopic" data-id="${escapeAttr(String(topic.id))}">&times;</button>`
     return s
+}
+
+function cronBadgeHtml(topic) {
+    if (!topic.cron_badge_html) return ''
+    return DOMPurify.sanitize(topic.cron_badge_html, { FORBID_TAGS: ['style'], FORBID_ATTR: ['style'] })
 }
 
 export function topicChipHtml(controller, topic, { canManage, canSetPrimaryAgent }) {
@@ -60,10 +66,10 @@ export function topicChipHtml(controller, topic, { canManage, canSetPrimaryAgent
         : ''
     const branchIcon = topic.source_topic_id ? '<span class="topic-branch-icon" title="Branched">↗</span>' : ''
     const unreadBadge = topicUnreadBadgeHtml(topic)
-    const cronBadge = topic.cron_badge_html || ''
+    const cronBadge = cronBadgeHtml(topic)
     const s = `<span class="topic-tag topic-drop-target ${isActive}" draggable="true" data-topic-reorderable="${reorderable}"
                           data-action="click->comments--topics#select" data-dnd-read-only="${!!topic.read_only}"
-                          data-id="${topic.id}"${topic.source_topic_id ? ` data-source-topic-id="${topic.source_topic_id}"` : ''}>
+                          data-id="${escapeAttr(String(topic.id))}"${topic.source_topic_id ? ` data-source-topic-id="${escapeAttr(String(topic.source_topic_id))}"` : ''}>
                         ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, controller.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.display_name || topic.name || "")}</span>${cronBadge}${unreadBadge}`
     return s + topicChipButtonsHtml(controller, topic, canManage) + `</span>`
 }
@@ -72,10 +78,10 @@ export function archivedTopicChipHtml(controller, topic, canManage) {
     const isActive = String(controller.currentTopicId) === String(topic.id) ? ' active' : ''
     const hasNew = controller.archivedWithNewMessages.has(String(topic.id)) ? ' has-new-messages' : ''
     const unreadBadge = topicUnreadBadgeHtml(topic)
-    const cronBadge = topic.cron_badge_html || ''
+    const cronBadge = cronBadgeHtml(topic)
     return `<span class="topic-tag topic-archived${isActive}${hasNew}" draggable="true"
                                    data-action="click->comments--topics#select"
-                                   data-id="${topic.id}">
+                                   data-id="${escapeAttr(String(topic.id))}">
                               ${topicMarkerHtml(topic, controller.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.name || "")}</span>${cronBadge}${unreadBadge}
                               ${archivedTopicControls(controller, topic, canManage, ICON_RESTORE)}
                              </span>`
@@ -116,7 +122,7 @@ export function topicStripHtml(controller, topics, { canManage, canSetPrimaryAge
 
     html += `<span class="topic-tag topic-drop-target topic-all-messages ${controller.currentTopicId ? '' : 'active'}"
                       data-action="click->comments--topics#select"
-                      data-id="">📋 ${label}</span>`
+                      data-id="">📋 ${escapeHtmlText(label)}</span>`
 
     return html + archivedSectionHtml(controller, canManage)
 }
@@ -126,22 +132,22 @@ export function addTopicButtonHtml() {
 }
 
 export function newTopicInputHtml(placeholder) {
-    return `<input type="text" class="topic-input" placeholder="${placeholder}"
+    return `<input type="text" class="topic-input" placeholder="${escapeAttr(placeholder)}"
                                   data-action="keydown->comments--topics#handleInputKey blur->comments--topics#resetInput"
                                   data-comments--topics-target="input">`
 }
 
 export function topicEditInputHtml(currentName, topicId) {
-    return `<input type="text" class="topic-edit-input" value="${currentName}"
+    return `<input type="text" class="topic-edit-input" value="${escapeAttr(currentName)}"
                               data-action="keydown->comments--topics#handleEditKey blur->comments--topics#cancelEdit"
-                              data-topic-id="${topicId}">`
+                              data-topic-id="${escapeAttr(String(topicId))}">`
 }
 
 export function topicListModalHtml(placeholder) {
     return `
           <button type="button" class="popup-close-btn" data-topic-list-target="close">&times;</button>
           <input type="text" class="shared-input-surface" style="width:100%;margin-bottom:0.5em;"
-            placeholder="${placeholder}"
+            placeholder="${escapeAttr(placeholder)}"
             data-topic-list-target="input">
           <ul class="common-popup-list" data-popup-list data-topic-list-target="list"></ul>
         `
