@@ -141,10 +141,8 @@ class CreativeTreeRow extends LitElement {
   set descriptionHtml(value) {
     const oldValue = this._descriptionHtml;
     // The shared sanitizer preserves server-generated YouTube embeds.
-    this._descriptionHtml = sanitizeDescriptionHtml(value, {
-      lazyImages: true,
-      cacheHtml: (html) => { this.dataset.descriptionHtml = html; }
-    });
+    const cacheHtml = (html) => { this.dataset.descriptionHtml = html; };
+    this._descriptionHtml = sanitizeDescriptionHtml(value, { lazyImages: true, cacheHtml });
     this.requestUpdate("descriptionHtml", oldValue);
   }
 
