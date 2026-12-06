@@ -140,12 +140,11 @@ class CreativeTreeRow extends LitElement {
 
   set descriptionHtml(value) {
     const oldValue = this._descriptionHtml;
-    // Always sanitize when setting new HTML. Uses the shared sanitizer so the
-    // server-generated YouTube preview iframe survives (default DOMPurify config
-    // strips all iframes, which is what broke the YouTube link preview).
-    const sanitized = sanitizeDescriptionHtml(value, { lazyImages: true });
-    this._descriptionHtml = sanitized;
-    this.dataset.descriptionHtml = sanitized;
+    // The shared sanitizer preserves server-generated YouTube embeds.
+    this._descriptionHtml = sanitizeDescriptionHtml(value, {
+      lazyImages: true,
+      cacheHtml: (html) => { this.dataset.descriptionHtml = html; }
+    });
     this.requestUpdate("descriptionHtml", oldValue);
   }
 
