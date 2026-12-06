@@ -41,13 +41,11 @@ module Collavre
       AgentSubscription.live.where(agent_id: id).exists?
     end
 
-    # A gateway-backed agent is reachable when its gateway's last readiness
-    # probe is recent, positive, and does not name this agent's own engine as
-    # logged out. See docs/agent_gateway_health.md.
+    # Gateway readiness allows dispatch. Engine sign-in happens during the turn.
     def gateway_online?
       return false unless cli_proxy_agent?
 
-      agent_gateway.health_serves_engine?(CliProxy::AdapterEngine.for_model(llm_model))
+      agent_gateway.health_reachable?
     end
 
     def endpoint_health_supported?

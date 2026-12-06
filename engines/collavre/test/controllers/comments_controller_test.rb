@@ -1484,7 +1484,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     refute data["users"].any? { |u| u["id"] == other.id }
   end
 
-  test "participants reports gateway-backed agent liveness alongside the user list" do
+  test "participants shows a signed-out CLI agent as online when its gateway is ready" do
     gateway = Collavre::AgentGateway.create!(
       owner: @user, name: "Participants proxy", base_url: "https://proxy.example.com",
       admin_key: "admin", completion_key: "completion"
@@ -1501,9 +1501,9 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     assert_equal false, participant_json(agent)["agent_online"], "an unprobed gateway proves nothing"
 
     gateway.update_columns(
-      health_status: 1,
+      health_status: Collavre::AgentGateway.health_statuses[:degraded],
       health_checked_at: Time.current,
-      health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "authenticated" } } }
+      health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "unauthenticated" } } }
     )
 
     get participants_creative_comments_path(@creative), headers: { "Accept" => "application/json" }

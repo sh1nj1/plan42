@@ -379,7 +379,7 @@ class UserTest < ActiveSupport::TestCase
     refute agent.gateway_accessible_to?(viewer)
   end
 
-  test "a gateway-backed agent is online when its gateway can still serve its engine" do
+  test "a gateway-backed agent is online when its gateway is reachable and both engines need login" do
     owner = users(:one)
     gateway = Collavre::AgentGateway.create!(
       owner: owner, name: "Presence proxy", base_url: "https://proxy.example.com",
@@ -396,15 +396,14 @@ class UserTest < ActiveSupport::TestCase
       health_engines: {
         "mode" => "host",
         "items" => {
-          "claude" => { "state" => "authenticated" },
+          "claude" => { "state" => "unauthenticated" },
           "codex" => { "state" => "unauthenticated" }
         }
       }
     )
 
     assert claude_agent.reload.agent_online?
-    assert_not codex_agent.reload.agent_online?,
-               "one logged-out engine must not carry the agents that do not use it"
+    assert codex_agent.reload.agent_online?
   end
 
   test "quota blocks liveness even when the gateway is ready" do

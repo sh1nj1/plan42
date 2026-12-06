@@ -38,7 +38,7 @@ module Collavre
         assert_nil CandidateFilter.new.rejection_reason(@online)
       end
 
-      test "tells an unreachable gateway apart from a logged-out engine" do
+      test "keeps logged-out engines eligible on a reachable gateway" do
         gateway = AgentGateway.create!(owner: @owner, name: "Filter proxy", base_url: "https://proxy.example.com",
                                        admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32)
         claude = create_agent(llm_vendor: "cli_proxy", llm_model: "paperclip/claude_local", agent_gateway: gateway)
@@ -49,12 +49,12 @@ module Collavre
 
         gateway.update_columns(health_status: AgentGateway.health_statuses[:degraded], health_checked_at: Time.current,
                                health_engines: { "mode" => "host", "items" => {
-                                 "claude" => { "state" => "authenticated" },
+                                 "claude" => { "state" => "unauthenticated" },
                                  "codex" => { "state" => "unauthenticated" }
                                } })
 
         assert_nil filter.rejection_reason(claude.reload)
-        assert_equal :gateway_unauthenticated, filter.rejection_reason(codex.reload)
+        assert_nil filter.rejection_reason(codex.reload)
       end
 
       test "a Claude Channel agent is kept only while its session is live" do

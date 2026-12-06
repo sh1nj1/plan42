@@ -71,11 +71,11 @@ class CliProxyHealthProbeTest < ActiveSupport::TestCase
     assert_equal({ "state" => "authenticated" }, engines.dig("items", "engine_0"))
   end
 
-  test "records down when every engine is logged out" do
+  test "records a down readiness verdict" do
     probe(ready: { "status" => "down", "engines" => { "ready" => 0, "total" => 2 } })
 
     assert_predicate @gateway.reload, :health_down?
-    assert_not @gateway.health_serves_engine?("codex")
+    assert_not @gateway.health_reachable?
   end
 
   test "a transport failure is a verdict, not an exception" do
@@ -114,7 +114,7 @@ class CliProxyHealthProbeTest < ActiveSupport::TestCase
     @gateway.reload
     assert_predicate @gateway, :health_degraded?
     assert_match(/liveness only/, @gateway.health_error)
-    assert @gateway.health_serves_engine?("claude"), "an older gateway that answers still serves"
+    assert @gateway.health_reachable?, "an older gateway that answers still serves"
   end
 
   test "an older proxy that does not answer at all is unreachable" do

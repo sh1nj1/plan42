@@ -87,13 +87,21 @@ secret, prepares the database, and automatically registers the reverse gateway.
 
 Create an AI agent with **CLI Proxy** and select
 **Local Docker Gateway**. Choose `paperclip/codex_local` or
-`paperclip/claude_local` and use the agent's connection page to enter the
-provider API key when prompted.
+`paperclip/claude_local`, then mention the agent in chat and follow the sign-in
+prompt. You can also sign in from the agent's connection page.
 
 This stack is for a single local user. The proxy runs as a non-root user and
 uses the same CLI credentials for all agents on this gateway. Only the Collavre
 web port is published, on loopback. Docker volumes retain the app data, tunnel
 credential, and CLI state across `docker compose down` and subsequent starts.
+
+To update the proxy and both CLIs to the latest npm releases, rebuild the
+proxy image without the build cache from `tools/docker`.
+
+```bash
+docker compose build --no-cache proxy
+docker compose up -d
+```
 
 If the saved proxy credential is lost or revoked, stop the proxy and explicitly
 register it again.
