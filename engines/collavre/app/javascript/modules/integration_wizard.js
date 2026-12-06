@@ -162,7 +162,7 @@ export function requireCreativeId(openBtn, modal) {
  */
 export function resetConnectView({ existingContainer, existingList, connectMessage, deleteBtn, loginBtn }) {
   if (existingContainer) existingContainer.style.display = 'none';
-  if (existingList) existingList.innerHTML = '';
+  if (existingList) existingList.replaceChildren()
   if (connectMessage) connectMessage.style.display = '';
   if (deleteBtn) deleteBtn.style.display = 'none';
   if (loginBtn) loginBtn.style.display = 'inline-block';

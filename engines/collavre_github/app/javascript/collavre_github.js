@@ -134,7 +134,7 @@ if (!githubIntegrationInitialized) {
 
     function populateMarkdownSync() {
       if (!markdownSyncList) return;
-      markdownSyncList.innerHTML = '';
+      markdownSyncList.replaceChildren()
       const repos = Array.from(selectedRepos);
       if (!repos.length) {
         markdownSyncList.innerHTML = '<p style="padding:0.5em;color:#999;">No repositories selected.</p>';
@@ -239,7 +239,7 @@ if (!githubIntegrationInitialized) {
 
     function renderExistingConnections(repos, readOnly) {
       if (!existingContainer || !existingList) return;
-      existingList.innerHTML = '';
+      existingList.replaceChildren()
       selectedReposForDeletion = new Set();
       if (!repos || !repos.length) {
         existingContainer.style.display = 'none';
@@ -316,7 +316,7 @@ if (!githubIntegrationInitialized) {
 
     function renderOrganizations() {
       if (!orgList) return;
-      orgList.innerHTML = '';
+      orgList.replaceChildren()
       if (!organizations.length) {
         const p = document.createElement('p');
         p.textContent = '조회할 수 있는 Organization이 없습니다.';
@@ -362,7 +362,7 @@ if (!githubIntegrationInitialized) {
 
     function renderRepositories(repositories) {
       if (!repoList) return;
-      repoList.innerHTML = '';
+      repoList.replaceChildren()
       if (!repositories.length) {
         const p = document.createElement('p');
         p.textContent = '선택 가능한 Repository가 없습니다.';
@@ -388,7 +388,7 @@ if (!githubIntegrationInitialized) {
 
     function updateSummary() {
       if (!summaryList) return;
-      summaryList.innerHTML = '';
+      summaryList.replaceChildren()
       const repos = Array.from(selectedRepos);
       if (!repos.length) {
         summaryEmpty.style.display = 'block';

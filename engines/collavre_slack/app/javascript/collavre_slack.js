@@ -1,3 +1,4 @@
+import { safeHtml } from 'collavre/lib/html_escape'
 import { filterChannels, reconcileSelection, buildChannelViewModels } from './slack_channel_list.js';
 import { showError, clearError, updateStepVisibility, openOAuthPopup, fetchWithCsrf, setupModalClose, requireCreativeId, resetConnectView, showSuccessAndClose } from 'collavre/modules/integration_wizard';
 import { confirmDialog } from 'collavre/lib/utils/dialog';
@@ -52,7 +53,7 @@ if (!slackIntegrationInitialized) {
         addChannelSection.style.display = 'none';
       }
       resetConnectView({ existingContainer, existingList, connectMessage, loginBtn });
-      if (channelListEl) channelListEl.innerHTML = '';
+      if (channelListEl) channelListEl.replaceChildren()
       updateStep();
     }
 
@@ -121,7 +122,7 @@ if (!slackIntegrationInitialized) {
     function showExistingIntegration(links) {
       if (!existingContainer || !existingList) return;
 
-      existingList.innerHTML = '';
+      existingList.replaceChildren()
       links.forEach(function (link) {
         const li = document.createElement('li');
         li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0.5em 0.75em;margin-bottom:0.5em;background:var(--color-bg-alt);border-radius:4px;';
@@ -218,10 +219,10 @@ if (!slackIntegrationInitialized) {
     function renderChannelList(filter) {
       if (!channelListEl) return;
 
-      channelListEl.innerHTML = '';
+      channelListEl.replaceChildren()
 
       if (availableChannels.length === 0) {
-        channelListEl.innerHTML = `<p style="padding:0.5em;color:var(--color-text-secondary);">${modal.dataset.noChannelsAvailable || 'No channels available'}</p>`;
+        channelListEl.innerHTML = safeHtml`<p style="padding:0.5em;color:var(--color-text-secondary);">${modal.dataset.noChannelsAvailable || 'No channels available'}</p>`;
         return;
       }
 
@@ -232,7 +233,7 @@ if (!slackIntegrationInitialized) {
       nextBtn.disabled = !selectedChannel;
 
       if (filtered.length === 0) {
-        channelListEl.innerHTML = `<p style="padding:0.5em;color:var(--color-text-secondary);">${modal.dataset.noMatchingChannels || 'No matching channels'}</p>`;
+        channelListEl.innerHTML = safeHtml`<p style="padding:0.5em;color:var(--color-text-secondary);">${modal.dataset.noMatchingChannels || 'No matching channels'}</p>`;
         return;
       }
 

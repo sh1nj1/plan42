@@ -44,7 +44,10 @@ if (!plansTimelineScriptInitialized) {
       var el = document.createElement('div');
       el.className = 'timeline-day';
       el.dataset.date = date.toISOString().slice(0, 10);
-      el.innerHTML = '<div class="day-label">' + (date.getMonth() + 1) + '/' + date.getDate() + '</div>';
+      const label = document.createElement('div');
+      label.className = 'day-label';
+      label.textContent = (date.getMonth() + 1) + '/' + date.getDate();
+      el.appendChild(label);
       return el;
     }
 

@@ -33,10 +33,11 @@ describe('CommentsListController#loadInitialComments result', () => {
   })
 
   test('resolves false after rendering a load error', async () => {
-    const controller = buildController(jest.fn().mockRejectedValue(new Error('boom')))
+    const message = 'Could not load "Today < Tomorrow & Saturday"'
+    const controller = buildController(jest.fn().mockRejectedValue(new Error(message)))
 
     await expect(controller.loadInitialComments()).resolves.toBe(false)
-    expect(controller.listTarget.querySelector('.comments-list-error').textContent).toBe('boom')
+    expect(controller.listTarget.querySelector('.comments-list-error').textContent).toBe(message)
   })
 
   test('resolves undefined when a newer reload superseded a failed one', async () => {

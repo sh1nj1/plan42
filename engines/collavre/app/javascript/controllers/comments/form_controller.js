@@ -861,7 +861,7 @@ export default class extends Controller {
   updateAttachmentList() {
     if (!this.attachmentListTarget) return
     const files = this.currentImageFiles()
-    this.attachmentListTarget.innerHTML = ''
+    this.attachmentListTarget.replaceChildren()
     if (!files.length) {
       this.attachmentListTarget.style.display = 'none'
       return
@@ -987,7 +987,7 @@ export default class extends Controller {
   _renderReviewQuoteChips() {
     const container = this.reviewQuotesContainerTarget
     const store = this._reviewStore
-    container.innerHTML = ''
+    container.replaceChildren()
 
     if (store.isEmpty) {
       container.style.display = 'none'
@@ -1060,7 +1060,7 @@ export default class extends Controller {
       const removeBtn = document.createElement('button')
       removeBtn.type = 'button'
       removeBtn.className = 'review-quote-chip-remove'
-      removeBtn.innerHTML = '&times;'
+      removeBtn.textContent = '×'
       removeBtn.title = 'Remove'
       removeBtn.addEventListener('click', (e) => {
         e.stopPropagation()

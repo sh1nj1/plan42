@@ -230,7 +230,7 @@ export default class CommonPopup {
     this.items = items
     if (!this.listElement) return
 
-    this.listElement.innerHTML = ''
+    this.listElement.replaceChildren()
     items.forEach((item, index) => {
       const li = document.createElement('li')
       li.className = 'common-popup-item'
