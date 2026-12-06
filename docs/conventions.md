@@ -218,8 +218,7 @@ See [permissions.md](permissions.md) for the full permission architecture.
 
 ### Engine Route Helpers (Tests)
 ```ruby
-main_app.creative_github_integration_path(@creative)
-github_engine.creative_github_integration_path(@creative)
+github_engine.creative_integration_path(@creative)
 ```
 
 ## WebSocket Conventions

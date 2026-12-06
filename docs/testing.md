@@ -75,8 +75,7 @@ In engine tests, use explicit route helpers:
 
 ```ruby
 # Good - explicit engine routes
-get main_app.creative_github_integration_path(@creative)
-get github_engine.creative_github_integration_path(@creative)
+get github_engine.creative_integration_path(@creative)
 
 # Access helpers
 def main_app

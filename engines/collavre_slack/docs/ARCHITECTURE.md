@@ -257,7 +257,6 @@ slack_text = mapping.collavre_to_slack("@john hello")
 | `SlackInboundMessageDeleteJob` | Delete comments when Slack messages are deleted |
 | `SlackReactionJob` | Send reactions to Slack |
 | `SlackInboundReactionJob` | Process incoming Slack reactions |
-| `SlackChannelSyncJob` | Resync channel history |
 
 ## API Endpoints
 

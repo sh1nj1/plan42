@@ -20,7 +20,7 @@ module CollavrePlan
     config.i18n.load_path += Dir[root.join("config", "locales", "*.yml")]
 
     # Auto-mount engine routes at "/" to preserve existing URL paths (/plans, /creative_plan).
-    # Unlike slack/notion/github engines which have their own URL namespace, Plan routes
+    # Unlike slack/github engines which have their own URL namespace, Plan routes
     # don't conflict with core routes and are tightly integrated into the creatives UI.
     initializer "collavre_plan.routes", before: :add_routing_paths do |app|
       app.routes.append do

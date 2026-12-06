@@ -440,8 +440,6 @@ module CollavreGithub
         format_push(payload)
       when "issues"
         format_issue(payload)
-      when "issue_comment"
-        format_issue_comment(payload)
       else
         format_generic_event(event, payload)
       end
@@ -527,34 +525,6 @@ module CollavreGithub
         lines << ""
         lines << "**#{t.call('issue.description')}:**"
         lines << issue["body"].to_s.truncate(500)
-      end
-
-      lines.join("\n")
-    end
-
-    def format_issue_comment(payload)
-      issue = payload["issue"] || {}
-      comment = payload["comment"] || {}
-      action = payload["action"]
-      number = issue["number"]
-      title = issue["title"]
-      url = comment["html_url"]
-      user = comment.dig("user", "login")
-      repo = payload.dig("repository", "full_name")
-      t = method(:t_webhook)
-
-      lines = []
-      lines << "### #{t.call('issue_comment.title', action: action, number: number)}"
-      lines << ""
-      lines << "**#{t.call('issue_comment.repository')}:** #{repo}"
-      lines << "**#{t.call('issue_comment.issue')}:** ##{number} #{title}"
-      lines << "**#{t.call('issue_comment.comment_by')}:** #{user}"
-      lines << "**#{t.call('issue_comment.link')}:** [#{t.call('issue_comment.view_comment')}](#{url})"
-
-      if comment["body"].present?
-        lines << ""
-        lines << "**#{t.call('issue_comment.comment')}:**"
-        lines << comment["body"].to_s.truncate(500)
       end
 
       lines.join("\n")

@@ -18,6 +18,7 @@ PATH
   remote: engines/collavre_openclaw
   specs:
     collavre_openclaw (0.6.7)
+      collavre
       eventmachine (~> 1.2)
       faraday (>= 2.0)
       faye-websocket (~> 0.11)
