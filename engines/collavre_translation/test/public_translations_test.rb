@@ -12,7 +12,9 @@ module CollavreTranslation
       @author.update!(locale: "en", auto_translation_enabled: true)
       @creative = Collavre::Creative.create!(user: @author, description: "A public English document title.")
       Collavre::CreativeSharesCache.create!(creative: @creative, user: nil, permission: :read)
-      @comment = @creative.comments.create!(user: users(:two), content: "A public English comment for translation.")
+      comment_author = users(:two)
+      comment_author.update!(auto_translation_enabled: true)
+      @comment = @creative.comments.create!(user: comment_author, content: "A public English comment for translation.")
       @creative_url = "/translation/creatives/#{@creative.id}/translation"
       @comment_url = "/translation/comments/#{@comment.id}/translation"
     end

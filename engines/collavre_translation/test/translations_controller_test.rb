@@ -8,7 +8,7 @@ module CollavreTranslation
     setup do
       use_translation_test_queue
       @user = users(:one)
-      @user.update!(locale: "ko")
+      @user.update!(locale: "ko", auto_translation_enabled: true)
       sign_in_as @user, password: "password"
       CollavreTranslation.model = "test-model"
       @comment = creatives(:tshirt).comments.create!(user: @user, content: "This is a sufficiently long English sentence to translate.")
@@ -101,7 +101,7 @@ module CollavreTranslation
       assert_equal "missing", response.parsed_body["status"]
     end
 
-    test "preference defaults on and OFF preserves original without controller or jobs" do
+    test "turning off automatic translation preserves the original without controller or jobs" do
       assert @user.auto_translation_enabled?
       @user.update!(auto_translation_enabled: false)
       get creative_comments_path(@comment.creative)
@@ -123,7 +123,7 @@ module CollavreTranslation
     test "each reader uses their own preference for the same comment" do
       @user.update!(auto_translation_enabled: false)
       reader = users(:two)
-      reader.update!(locale: "ko")
+      reader.update!(locale: "ko", auto_translation_enabled: true)
       Collavre::CreativeSharesCache.create!(creative: @comment.creative, user: reader, permission: :feedback)
       get creative_comments_path(@comment.creative)
       assert_select '[data-controller="comment-translation"]', count: 0

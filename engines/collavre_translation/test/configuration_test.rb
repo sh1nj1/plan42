@@ -14,7 +14,7 @@ module CollavreTranslation
     end
 
     test "shared user gate requires reader preference and configured model" do
-      user = users(:one)
+      user = Collavre::User.new(auto_translation_enabled: true)
       CollavreTranslation.model = "test-model"
       assert CollavreTranslation.enabled_for?(user)
       refute CollavreTranslation.enabled_for?(nil)
@@ -23,7 +23,7 @@ module CollavreTranslation
       user.auto_translation_enabled = true
       CollavreTranslation.model = ""
       refute CollavreTranslation.enabled_for?(user)
-      assert Collavre::User.new.auto_translation_enabled?
+      refute Collavre::User.new.auto_translation_enabled?
     end
 
     test "blank initializer model disables translation and stateful vendors are rejected" do

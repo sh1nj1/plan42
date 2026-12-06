@@ -68,7 +68,7 @@ preference to the reader controller, which leaves gated templates inert when it 
 return 403. Original content and AI context remain unchanged.
 
 User preferences are owned and migrated by this engine on the shared user table as
-`Collavre::User#auto_translation_enabled?` (default true, including existing users),
+`Collavre::User#auto_translation_enabled?` (defaults to false for new users),
 saved through the authorized profile update using the generic
 `Collavre::ProfilePreferences` parameter registry and `profile_preferences` view slot.
 Its preference controller clears Turbo snapshots when that form submits, so Back

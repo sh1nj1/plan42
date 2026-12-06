@@ -3,14 +3,16 @@ require "test_helper"
 class UserTranslationPreferenceTest < ActionDispatch::IntegrationTest
   setup do
     @user = users(:one)
+    @user.update!(auto_translation_enabled: true)
     sign_in_as @user, password: "password"
   end
 
   test "profile preference persists across sessions and remains separate per user" do
+    users(:two).update!(auto_translation_enabled: true)
     patch user_path(@user), params: { user: { auto_translation_enabled: "0" } }
     assert_response :redirect
     refute @user.reload.auto_translation_enabled?
-    assert users(:two).auto_translation_enabled?
+    assert users(:two).reload.auto_translation_enabled?
     sign_out
     sign_in_as @user, password: "password"
     get user_path(@user)
@@ -22,6 +24,7 @@ class UserTranslationPreferenceTest < ActionDispatch::IntegrationTest
   test "another user cannot change the preference and anonymous update requires authentication" do
     sign_out
     sign_in_as users(:two), password: "password"
+    users(:three).update!(auto_translation_enabled: true)
     patch user_path(users(:three)), params: { user: { auto_translation_enabled: "0" } }
     assert_response :forbidden
     assert users(:three).reload.auto_translation_enabled?
@@ -41,11 +44,13 @@ class UserTranslationPreferenceTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "new and existing users default to automatic translation" do
-    assert Collavre::User.new.auto_translation_enabled?
-    assert users(:two).reload.auto_translation_enabled?
-    assert_equal true, Collavre::User.column_defaults["auto_translation_enabled"]
+  test "new users default to automatic translation off" do
+    user = Collavre::User.create!(name: "New reader", email: "new-reader@example.com", password: "password")
+
+    refute user.reload.auto_translation_enabled?
+    assert_equal false, Collavre::User.column_defaults["auto_translation_enabled"]
   end
+
   test "core profile ignores unregistered settings and renders without engine UI" do
     Collavre::ProfilePreferences.stub(:attributes, []) do
       patch user_path(@user), params: { user: { auto_translation_enabled: "0", name: "Core profile" } }
