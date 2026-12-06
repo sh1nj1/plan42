@@ -20,8 +20,9 @@ module Collavre
       test "returns default arbitration config when no policies exist" do
         resolver = PolicyResolver.new(@context)
 
-        assert_equal "all", resolver.arbitration_strategy
+        assert_equal "bid", resolver.arbitration_strategy
         assert_nil resolver.max_responders
+        assert_equal 0.7, resolver.confidence_threshold
       end
 
       test "merges global policy config" do
@@ -103,9 +104,10 @@ module Collavre
         resolver = PolicyResolver.new(@context)
         config = resolver.scheduling_config_for(@ai_agent)
 
-        assert_equal 5, config["max_concurrent_jobs"]
-        assert_equal 100_000, config["daily_token_limit"]
-        assert_equal 20, config["rate_limit_per_minute"]
+        assert_equal 36, config["max_concurrent_jobs"]
+        assert_equal 200_000, config["daily_token_limit"]
+        assert_equal 30, config["rate_limit_per_minute"]
+        assert_equal 1, config["topic_max_concurrent_jobs"]
       end
 
       test "topic primary_agent_id column takes precedence over policy config" do
@@ -299,7 +301,7 @@ module Collavre
 
       test "a new resolver sees policy changes made after an earlier one read" do
         first = PolicyResolver.new(@context)
-        assert_equal "all", first.arbitration_strategy
+        assert_equal "bid", first.arbitration_strategy
 
         OrchestratorPolicy.create!(policy_type: "arbitration", scope_type: "Topic", scope_id: @topic.id,
                                    config: { "strategy" => "round_robin" })

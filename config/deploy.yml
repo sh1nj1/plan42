@@ -94,7 +94,7 @@ env:
 
     # Threads for the dedicated ai_agents Solid Queue worker (long-running AI
     # agent turns). Sets execution capacity; orchestrator's max_concurrent_jobs
-    # (default 5) gates admission—raise both together if needed.
+    # (default 36) gates admission—raise both together if needed.
     AI_AGENT_THREADS: "<%= ENV.fetch('AI_AGENT_THREADS', '12') %>"
 
     # Threads for the dedicated gateway_health worker. The default supports at

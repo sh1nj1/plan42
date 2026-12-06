@@ -59,7 +59,7 @@ module Collavre
 
         remove_empty_policy_sections!(structure)
 
-        return Engine.root.join("config/default_orchestration_policies.yml").read if structure.empty?
+        return Orchestration::PolicyResolver::DEFAULTS_PATH.read if structure.empty?
 
         structure.to_yaml
       end
