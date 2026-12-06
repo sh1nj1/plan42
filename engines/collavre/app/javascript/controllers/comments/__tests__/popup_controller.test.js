@@ -5,6 +5,7 @@
 
 import { Application } from '@hotwired/stimulus'
 import { jest } from '@jest/globals'
+import '../../../collavre_history'
 import CommentsPopupController from '../popup_controller'
 import { focusWhenAvailable } from '../../../lib/utils/focus'
 import chatDrafts from '../../../lib/chat_drafts'

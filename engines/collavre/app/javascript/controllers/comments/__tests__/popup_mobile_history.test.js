@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import { jest } from '@jest/globals'
+import '../../../collavre_history'
 import PopupMobileHistory from '../popup_mobile_history'
 
 const key = 'collavre:mobile-chat-on-reload'
