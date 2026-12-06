@@ -1,3 +1,4 @@
+import { safeHtml } from '../../lib/html_escape.js'
 import { entityListPopup, closeEntityListPopup, toggleEntityListPopup } from '../../lib/entity_list_popup'
 import { createDragDropRegistry } from '../../lib/dnd/registry'
 import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
@@ -523,7 +524,7 @@ export default class extends Controller {
 
   renderParticipants(presentIds, { preserveMenus = false } = {}) {
     if (!this.hasParticipantsTarget || !this.participantsData) {
-      if (this.hasParticipantsTarget) this.participantsTarget.innerHTML = ''
+      if (this.hasParticipantsTarget) this.participantsTarget.replaceChildren()
       this.updateParticipantActionButtons(presentIds)
       return
     }
@@ -532,7 +533,7 @@ export default class extends Controller {
       this.updateReadReceiptPresence(presentIds)
       return
     }
-    this.participantsTarget.innerHTML = ''
+    this.participantsTarget.replaceChildren()
     this.participantsData.forEach((user) => {
       const state = this.participantHealthState(user, presentIds)
       const wrapper = createUserMenu({
@@ -704,7 +705,7 @@ export default class extends Controller {
     // (e.g. the local user's own typing indicator first appearing).
     const stickToEnd = force || (newItem && this.isScrollRowAtEnd())
 
-    this.typingIndicatorTarget.innerHTML = ''
+    this.typingIndicatorTarget.replaceChildren()
 
     const ids = Object.keys(this.typingUsers)
     if (ids.length === 0) {
@@ -722,7 +723,7 @@ export default class extends Controller {
       stopBtn.type = 'button'
       stopBtn.className = 'agent-stop-btn'
       const stopLabel = this.typingIndicatorTarget.dataset.stopAgentText || 'Stop'
-      stopBtn.innerHTML = `<span class="agent-stop-icon">\u25A0</span> ${stopLabel}`
+      stopBtn.innerHTML = safeHtml`<span class="agent-stop-icon">\u25A0</span> ${stopLabel}`
       stopBtn.title = stopLabel
       stopBtn.addEventListener('click', () => {
         ids.forEach((id) => {
@@ -832,7 +833,7 @@ export default class extends Controller {
   clearChannelChips() {
     const target = this.hasChannelChipsTarget ? this.channelChipsTarget : null
     if (!target) return
-    target.innerHTML = ''
+    target.replaceChildren()
     delete target.dataset.topicId
   }
 

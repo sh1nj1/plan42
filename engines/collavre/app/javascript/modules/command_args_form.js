@@ -472,7 +472,7 @@ export default class CommandArgsForm {
   }
 
   _renderMentionDropdown(dropdown, input, users) {
-    dropdown.innerHTML = ''
+    dropdown.replaceChildren()
     if (!users || users.length === 0) {
       dropdown.style.display = 'none'
       return

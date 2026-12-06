@@ -15,7 +15,7 @@ export function renderCreationContainer(controller, canCreateTopic) {
 
     container.hidden = !canCreateTopic
     if (!canCreateTopic) {
-        container.innerHTML = ''
+        container.replaceChildren()
         return
     }
 

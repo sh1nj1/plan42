@@ -1,3 +1,4 @@
+import { safeHtml } from '../../lib/html_escape.js'
 import { followTopicReference } from './topic_reference_navigation'
 import * as previousMessageNavigation from './previous_message_navigation'
 import { installSelectionActions } from './resend_action'
@@ -174,7 +175,7 @@ export default class extends Controller {
     this.highlightCreativeId = null
     this.suppressTopicChangeLoad = false
     this.resetState()
-    this.listTarget.innerHTML = ''
+    this.listTarget.replaceChildren()
     this.initialLoadComplete = false
   }
 
@@ -251,7 +252,7 @@ export default class extends Controller {
       if (this.creativeId !== requestCreativeId) return
       if (!this.isServerResolvedTopic(requestVersion) &&
           String(this.currentTopicId || "") !== String(requestTopicId)) return
-      this.listTarget.innerHTML = `<div class="comments-list-error">${error.message}</div>`
+      this.listTarget.innerHTML = safeHtml`<div class="comments-list-error">${error.message}</div>`
       return false
     })
   }
@@ -881,7 +882,7 @@ export default class extends Controller {
     modal.style.display = 'none'
     modal.dataset.controller = 'topic-search'
     modal.dataset.createAndMoveText = this.element.dataset.topicCreateAndMoveText || 'Create "%{name}" and move'
-    modal.innerHTML = `
+    modal.innerHTML = safeHtml`
       <button type="button" class="popup-close-btn" data-topic-search-target="close">&times;</button>
       <input type="text" class="shared-input-surface" style="width:100%;margin-bottom:0.5em;"
         placeholder="${this.element.dataset.topicSearchPlaceholderText || 'Search topics...'}"

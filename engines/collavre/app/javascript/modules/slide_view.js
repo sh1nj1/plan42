@@ -70,7 +70,7 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (depth === 3) {
           tag = 'h3';
         }
-        contentEl.innerHTML = '';
+        contentEl.replaceChildren()
         var el = document.createElement(tag);
         el.className = 'creative-content';
         el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);

@@ -174,7 +174,7 @@ export default class extends CommonPopupController {
     }
 
     _renderTree(nodes) {
-        this.listTarget.innerHTML = ''
+        this.listTarget.replaceChildren()
         if (!nodes || nodes.length === 0) {
             this._renderMessage(this._text('emptyText'))
             return
@@ -292,7 +292,7 @@ export default class extends CommonPopupController {
 
         return creativesApi.browse(li.dataset.id)
             .then((nodes) => {
-                childrenUl.innerHTML = ''
+                childrenUl.replaceChildren()
                 const list = Array.isArray(nodes) ? nodes : []
                 if (list.length === 0) {
                     childrenUl.innerHTML = `<li class="link-tree-empty">${this._escape(this._text('emptyText'))}</li>`
@@ -303,7 +303,7 @@ export default class extends CommonPopupController {
             })
             .catch(() => {
                 li.dataset.loaded = '0'
-                childrenUl.innerHTML = ''
+                childrenUl.replaceChildren()
                 this._reposition()
             })
     }
@@ -311,7 +311,7 @@ export default class extends CommonPopupController {
     // --- Search (flat + breadcrumb) mode -------------------------------------
 
     _renderSearchResults(results) {
-        this.listTarget.innerHTML = ''
+        this.listTarget.replaceChildren()
         const query = this.inputTarget.value.trim()
         const list = Array.isArray(results) ? results : []
         if (list.length === 0) this._appendMessage(this._text('noResultsText'))
@@ -570,7 +570,7 @@ export default class extends CommonPopupController {
     // --- Helpers -------------------------------------------------------------
 
     _renderMessage(text) {
-        this.listTarget.innerHTML = ''
+        this.listTarget.replaceChildren()
         this._appendMessage(text)
         this._activeEl = null
         this._reposition()

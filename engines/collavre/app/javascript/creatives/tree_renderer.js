@@ -353,7 +353,7 @@ function collectExistingElements(container) {
 function reconcileNodes(container, nodes) {
   if (!container) return
   if (!Array.isArray(nodes) || nodes.length === 0) {
-    container.innerHTML = ''
+    container.replaceChildren()
     return
   }
 
@@ -385,7 +385,7 @@ function reconcileNodes(container, nodes) {
       if (Array.isArray(childData.nodes) && childData.nodes.length > 0) {
         reconcileNodes(childrenContainer, childData.nodes)
       } else {
-        childrenContainer.innerHTML = ''
+        childrenContainer.replaceChildren()
       }
     }
   })
@@ -396,7 +396,7 @@ function reconcileNodes(container, nodes) {
 export function renderCreativeTree(container, nodes, { replace = true } = {}) {
   if (!container) return
   if (replace) {
-    container.innerHTML = ''
+    container.replaceChildren()
     appendNodes(container, nodes)
     return
   }

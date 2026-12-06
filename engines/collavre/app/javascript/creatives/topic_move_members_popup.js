@@ -14,9 +14,9 @@ function closeModal(modal) {
   modal.style.display = 'none';
   document.body.classList.remove('no-scroll');
   const list = modal.querySelector('#topic-move-members-list');
-  if (list) list.innerHTML = '';
+  if (list) list.replaceChildren()
   const message = modal.querySelector('#topic-move-members-message');
-  if (message) message.innerHTML = '';
+  if (message) message.replaceChildren()
 }
 
 function buildRow(modal, member) {
@@ -128,7 +128,7 @@ export function showMissingMembersPopup({ members, targetCreativeId, targetCreat
   if (!modal) return;
 
   const list = modal.querySelector('#topic-move-members-list');
-  list.innerHTML = '';
+  list.replaceChildren()
   members.forEach((member) => list.appendChild(buildRow(modal, member)));
 
   const description = modal.querySelector('#topic-move-members-description');

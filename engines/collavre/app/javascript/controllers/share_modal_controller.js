@@ -57,7 +57,7 @@ export default class extends Controller {
       document.body.classList.remove("no-scroll")
     }
     if (this.container) {
-      this.container.innerHTML = ""
+      this.container.replaceChildren()
     }
     this.#dispatchEvent("share-modal:closed")
   }

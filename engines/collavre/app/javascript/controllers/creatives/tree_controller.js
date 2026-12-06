@@ -109,16 +109,16 @@ export default class extends Controller {
         btn.title = label
         // Update visible text while preserving the icon span
         const iconSpan = btn.querySelector('span')
-        const iconHtml = iconSpan ? iconSpan.outerHTML + ' ' : ''
-        btn.innerHTML = iconHtml + label
+        if (iconSpan) btn.replaceChildren(iconSpan, ' ', label)
+        else btn.textContent = label
       }
 
       // Update mobile button text (legacy, kept for backward compat)
       if (mobileBtn) {
         const label = this._showingArchived ? (mobileBtn.dataset.hideText || '') : (mobileBtn.dataset.showText || '')
         const iconSpan = mobileBtn.querySelector('span')
-        const iconHtml = iconSpan ? iconSpan.outerHTML + ' ' : ''
-        mobileBtn.innerHTML = iconHtml + label
+        if (iconSpan) mobileBtn.replaceChildren(iconSpan, ' ', label)
+        else mobileBtn.textContent = label
       }
 
       const url = new URL(this.urlValue, window.location.origin)
@@ -128,7 +128,7 @@ export default class extends Controller {
         url.searchParams.delete('show_archived')
       }
       this.urlValue = url.pathname + url.search
-      this.element.innerHTML = ''
+      this.element.replaceChildren()
       delete this.element.dataset.loaded
       this.load()
     }

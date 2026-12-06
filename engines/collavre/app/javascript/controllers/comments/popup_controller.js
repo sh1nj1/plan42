@@ -976,7 +976,7 @@ export default class extends Controller {
 
     if (!this.hasNavDropdownTarget) return
     const dropdown = this.navDropdownTarget
-    dropdown.innerHTML = ''
+    dropdown.replaceChildren()
 
     list.forEach((entry, index) => {
       const item = document.createElement('div')
@@ -996,7 +996,7 @@ export default class extends Controller {
       const removeBtn = document.createElement('button')
       removeBtn.type = 'button'
       removeBtn.className = 'chat-nav-dropdown-remove'
-      removeBtn.innerHTML = '&times;'
+      removeBtn.textContent = '×'
       removeBtn.title = this._i18n('remove_from_history')
       removeBtn.addEventListener('click', (e) => {
         e.stopPropagation()
@@ -1175,7 +1175,7 @@ export default class extends Controller {
     document.removeEventListener('click', this.handleDropdownOutsideClick)
     if (this.hasNavDropdownTarget) {
       this.navDropdownTarget.style.display = 'none'
-      this.navDropdownTarget.innerHTML = ''
+      this.navDropdownTarget.replaceChildren()
     }
   }
 

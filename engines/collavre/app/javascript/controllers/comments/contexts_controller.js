@@ -77,7 +77,7 @@ export default class extends Controller {
         this._selfContextDisabled = false
 	this.listVisible = false
         if (this.hasListTarget) {
-            this.listTarget.innerHTML = ''
+            this.listTarget.replaceChildren()
         }
 	this._updateListVisibility()
 	if (this.hasToggleButtonTarget) this.toggleButtonTarget.style.display = 'none'

@@ -413,7 +413,7 @@ export default class extends Controller {
     }
 
     // 3. Clear existing list (Add button is elsewhere now, safe to clear)
-    reactionsList.innerHTML = ''
+    reactionsList.replaceChildren()
 
     // 4. Append new reaction buttons
     reactionsData.forEach(reaction => {
