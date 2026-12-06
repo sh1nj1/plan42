@@ -46,6 +46,25 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
     end
   end
 
+  test "a context shortcut opens the creative in a new tab" do
+    visit collavre.creative_path(@creative, open_comments: true)
+    assert_selector "#comment-contexts .context-chip", text: "Context One", wait: 10
+    find("#comments-popup .context-list-btn").click
+
+    context_window = window_opened_by do
+      within "#context-list-modal" do
+        find_link("Open creative in a new tab", href: collavre.creative_path(@context)).click
+      end
+    end
+
+    within_window(context_window) do
+      assert_current_path collavre.creatives_path(id: @context.id)
+    end
+
+    assert_selector "#context-list-modal"
+    assert_no_selector "#comment-contexts .context-chip.context-disabled", text: "Context One"
+  end
+
   test "context list button toggles an open popup closed" do
     open_comments_popup
     assert_selector "#comment-contexts .context-chip", text: "Context One", wait: 10

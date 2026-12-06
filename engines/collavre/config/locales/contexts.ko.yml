@@ -2,6 +2,7 @@
 ko:
   collavre:
     contexts:
+      open_creative: "새 탭에서 크리에이티브 열기"
       rule_context_label: "이 컨텍스트의 자동화 규칙이 적용됩니다"
       inherited_label: "상위에서 상속됨"
       toggle_label: "컨텍스트"

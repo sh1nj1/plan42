@@ -261,6 +261,8 @@ export default class extends Controller {
     contextListItems() {
         const items = [{
             id: SELF_CONTEXT_ID,
+            creativeId: this.creativeId,
+            openCreativeLabel: this.element.dataset.contextOpenCreativeText,
             label: this.currentCreativeSnippet || 'Self',
             iconKey: 'pin',
             muted: this.selfContextDisabled,
@@ -271,6 +273,8 @@ export default class extends Controller {
 
         this.contexts.forEach(ctx => items.push({
             id: ctx.id,
+            creativeId: ctx.id,
+            openCreativeLabel: this.element.dataset.contextOpenCreativeText,
             label: ctx.description,
             iconKey: hasRules(ctx) ? 'rule' : 'context',
             muted: Boolean(ctx.disabled),

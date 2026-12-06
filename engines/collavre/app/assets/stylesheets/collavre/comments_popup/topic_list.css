@@ -175,9 +175,30 @@
 /* Rows inside the shared entity list popup (contexts, users) */
 .entity-list-item {
     display: flex;
+    min-width: 0;
     align-items: center;
     gap: 0.3em;
     width: 100%;
+}
+.common-popup-item:has(> .entity-list-item-link) {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+}
+.entity-list-item-link {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    border-radius: var(--radius-3);
+    color: inherit;
+    text-decoration: none;
+}
+.entity-list-item-link:hover,
+.entity-list-item-link:focus-visible {
+    background: var(--color-section-bg);
 }
 .entity-list-item--muted {
     font-style: italic;
