@@ -14,7 +14,7 @@ function isCreativeCommentPath(path, mountPath) {
   return /^\/\d+\/comments\/\d+\/?$/.test(parsed.pathname.slice(creativeBasePath.length))
 }
 
-function shouldUseDefaultNavigation(event, anchor) {
+export function shouldUseDefaultNavigation(event, anchor) {
   if (event.defaultPrevented || event.button !== 0) return true
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return true
   if (anchor.hasAttribute("download")) return true

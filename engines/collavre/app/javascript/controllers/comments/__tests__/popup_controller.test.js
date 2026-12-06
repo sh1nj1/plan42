@@ -98,7 +98,7 @@ describe('CommentsPopupController', () => {
         controller.close()
     })
 
-    test('onboarding URL opens chat on a mobile viewport', () => {
+    test.each(['open_comments=true', 'topic_id=44'])('chat URL opens on a mobile viewport (%s)', query => {
         const previousWidth = window.innerWidth
         const previousUrl = window.location.href
         const trigger = document.getElementById('trigger-btn')
@@ -106,7 +106,7 @@ describe('CommentsPopupController', () => {
         const open = jest.spyOn(controller, 'open').mockImplementation(() => {})
         try {
             window.innerWidth = 390
-            window.history.replaceState({}, '', '/creatives/123?open_comments=true')
+            window.history.replaceState({}, '', `/creatives/123?${query}`)
             controller.openFromUrl()
             expect(open).toHaveBeenCalledWith(trigger, { highlightId: undefined })
         } finally {

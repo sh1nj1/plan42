@@ -160,6 +160,20 @@ describe('right creative tree drop wiring', () => {
     }
   })
 
+  test('rejects copy-only topic references as creative-tree moves', () => {
+    const registry = createCreativeTreeDragDrop()
+    const dataTransfer = transfer()
+    dataTransfer.effectAllowed = 'copy'
+    dataTransfer.setData('application/x-topic-move', JSON.stringify({ topicId: '99', sourceCreativeId: '2' }))
+    try {
+      expect(nativeDrag('dragover', tree('1'), dataTransfer).defaultPrevented).toBe(false)
+      expect(nativeDrag('drop', tree('1'), dataTransfer).defaultPrevented).toBe(false)
+      expect(sendTopicMove).not.toHaveBeenCalled()
+    } finally {
+      registry.destroy()
+    }
+  })
+
   test('rejects disabled rows through the registry without claiming the browser drop', () => {
     const registry = createCreativeTreeDragDrop()
     const dataTransfer = transfer()

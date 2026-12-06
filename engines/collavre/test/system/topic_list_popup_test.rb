@@ -32,6 +32,49 @@ class TopicListPopupTest < ApplicationSystemTestCase
     assert_docked_comments_loaded
   end
 
+  test "dragging a topic into chat sends a link that opens the topic" do
+    visit collavre.creatives_path(id: @creative.id, open_comments: true)
+    assert_docked_comments_loaded
+    find("#comment-topics .topic-all-messages").click
+    source = find("#comment-topics .topic-tag[data-id='#{@active_topic.id}']")
+    textarea = find("#new-comment-form textarea")
+    href = "/creatives/#{@creative.id}?topic_id=#{@active_topic.id}"
+
+    drag_and_drop_with_offset(source, textarea, 0, 0)
+    assert_selector "#new-comment-form textarea" do |field|
+      field.value == "[#Alpha](#{href}) "
+    end
+    # Rails omits the CSRF meta tag when forgery protection is disabled in tests.
+    page.execute_script(<<~JS)
+      if (!document.querySelector('meta[name="csrf-token"]')) {
+        const meta = document.createElement('meta')
+        meta.name = 'csrf-token'
+        document.head.appendChild(meta)
+      }
+    JS
+    find("#new-comment-form button[type='submit']").click
+
+    link = find("#comments-popup a[href='#{href}']", text: "#Alpha")
+    page.execute_script("document.getElementById('comments-popup').dataset.keptAcrossClick = 'true'")
+    link.click
+    assert_selector "#comment-topics .topic-tag.active[data-id='#{@active_topic.id}']"
+    assert_selector "#comments-popup[data-kept-across-click='true']"
+  end
+
+  test "a chat link to another creative opens its referenced topic" do
+    target = Creative.create!(description: "Target creative", user: @user)
+    topic = Collavre::Topic.create!(name: "Target topic", creative: target, user: @user)
+    href = "/creatives/#{target.id}?topic_id=#{topic.id}"
+    message = @creative.comments.create!(user: @user, content: "[#Target topic](#{href})")
+    visit collavre.creatives_path(id: @creative.id, open_comments: true)
+
+    find(".topic-all-messages").click
+    find("#comment_#{message.id} a[href='#{href}']").click
+
+    assert_selector "#comments-popup[data-creative-id='#{target.id}']"
+    assert_selector "#comment-topics .topic-tag.active[data-id='#{topic.id}']"
+  end
+
   test "list button opens a searchable popup of active + archived topics" do
     open_comments_popup
 
