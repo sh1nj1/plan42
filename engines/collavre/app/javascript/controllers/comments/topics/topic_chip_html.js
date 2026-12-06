@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { escapeHtmlText } from '../../../lib/html_escape'
+import { escapeHtmlText, safeHtml } from '../../../lib/html_escape'
 import { archivedTopicControls } from './reserved_topic_deletion'
 import { topicMarkerHtml, topicUnreadBadgeHtml } from '../../../lib/topic_markers'
 
@@ -138,9 +138,9 @@ export function newTopicInputHtml(placeholder) {
 }
 
 export function topicEditInputHtml(currentName, topicId) {
-    return `<input type="text" class="topic-edit-input" value="${escapeAttr(currentName)}"
+    return safeHtml`<input type="text" class="topic-edit-input" value="${currentName}"
                               data-action="keydown->comments--topics#handleEditKey blur->comments--topics#cancelEdit"
-                              data-topic-id="${escapeAttr(String(topicId))}">`
+                              data-topic-id="${topicId}">`
 }
 
 export function topicListModalHtml(placeholder) {

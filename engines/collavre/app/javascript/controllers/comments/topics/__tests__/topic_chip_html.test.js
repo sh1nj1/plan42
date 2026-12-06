@@ -230,8 +230,10 @@ describe('input and popup markup', () => {
     })
 
     test('topicEditInputHtml wires the rename input', () => {
-        const input = fragment(topicEditInputHtml('Old " & <new>', 4)).querySelector('input')
-        expect(input.value).toBe('Old " & <new>')
+        const name = `Old "' & <new>`
+        const input = fragment(topicEditInputHtml(name, 4)).querySelector('input')
+        expect(input.value).toBe(name)
+        expect(input.dataset.action).toBe('keydown->comments--topics#handleEditKey blur->comments--topics#cancelEdit')
         expect(input.dataset.topicId).toBe('4')
         expect(input.classList.contains('topic-edit-input')).toBe(true)
     })
