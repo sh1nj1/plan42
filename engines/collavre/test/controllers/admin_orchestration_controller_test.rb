@@ -16,6 +16,35 @@ class AdminOrchestrationControllerTest < ActionDispatch::IntegrationTest
     assert_select "textarea[name='policies_yaml']"
   end
 
+  test "shows the default orchestration policy and accepts it when saved" do
+    get collavre.admin_orchestration_path
+    assert_response :success
+    yaml = css_select("textarea[name='policies_yaml']").sole.text
+    expected = {
+      "arbitration" => { "strategy" => "bid", "confidence_threshold" => 0.7, "max_responders" => nil },
+      "scheduling" => {
+        "max_concurrent_jobs" => 36,
+        "daily_token_limit" => 200_000,
+        "rate_limit_per_minute" => 30,
+        "backoff_strategy" => "exponential",
+        "topic_max_concurrent_jobs" => 1,
+        "self_reflection_enabled" => true,
+        "max_retries" => 3,
+        "retry_delay_seconds" => 5,
+        "stuck_detection" => true
+      },
+      "collaboration" => { "a2a_completion_instruction" => nil, "mention_rule" => nil }
+    }
+
+    assert_equal expected.transform_values { |config| { "global" => config } }, YAML.safe_load(yaml)
+
+    patch collavre.admin_orchestration_path, params: { policies_yaml: yaml }
+
+    assert_redirected_to collavre.admin_orchestration_path
+    assert_equal expected, Collavre::OrchestratorPolicy.enabled.pluck(:policy_type, :config).to_h
+    assert_equal 0.7, Collavre::Orchestration::PolicyResolver.new({}).confidence_threshold
+  end
+
   test "should return 404 for non-admin users" do
     delete collavre.session_path
     sign_in_as(@user, password: "password")

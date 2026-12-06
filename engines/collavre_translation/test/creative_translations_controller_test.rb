@@ -8,7 +8,7 @@ module CollavreTranslation
       use_translation_test_queue
       CollavreTranslation.model = "test-model"
       @user = users(:one)
-      @user.update!(locale: "ko")
+      @user.update!(locale: "ko", auto_translation_enabled: true)
       sign_in_as @user, password: "password"
       @creative = Collavre::Creative.create!(user: @user, description: "English title and body for creative translation.")
       @url = "/translation/creatives/#{@creative.id}/translation"

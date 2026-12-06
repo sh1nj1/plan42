@@ -9,8 +9,8 @@
   <label class="form-label"><%= t('collavre.users.new_ai.trigger_label') %></label>
 
   <div class="form-check mb-1">
-    <input type="radio" name="trigger_type" value="auto" id="trigger_auto" class="form-check-input"
-           data-action="change->agent-trigger#change">
+    <%= radio_button_tag :trigger_type, "auto", current_expression == 'event_name == "comment_created"',
+                         id: "trigger_auto", class: "form-check-input", data: { action: "change->agent-trigger#change" } %>
     <label class="form-check-label" for="trigger_auto"><%= t('collavre.users.new_ai.trigger_auto') %></label>
     <small class="form-text text-muted d-block"><%= t('collavre.users.new_ai.trigger_auto_help') %></small>
   </div>

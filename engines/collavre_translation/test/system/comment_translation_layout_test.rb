@@ -3,7 +3,7 @@ require_relative "../../../collavre/test/application_system_test_case"
 class CommentTranslationLayoutTest < ApplicationSystemTestCase
   test "real comment rows do not grow when translation controls change state" do
     user = users(:two)
-    user.update!(password: SystemHelpers::PASSWORD, email_verified_at: Time.current)
+    user.update!(password: SystemHelpers::PASSWORD, email_verified_at: Time.current, auto_translation_enabled: true)
     sign_in_via_ui(user)
     visit collavre.user_path(user)
     comment = creatives(:tshirt).comments.create!(user: user, content: "Translation layout test.")

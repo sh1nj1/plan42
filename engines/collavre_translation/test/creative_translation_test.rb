@@ -194,6 +194,7 @@ module CollavreTranslation
 
     test "policy defaults to existing engine behavior and honors shared user gate" do
       refute CreativeTranslationPolicy.enabled?(nil)
+      users(:one).update!(auto_translation_enabled: true)
       assert CreativeTranslationPolicy.enabled?(users(:one))
       original_gate = CollavreTranslation.method(:enabled_for?)
       allowed_user = users(:two)

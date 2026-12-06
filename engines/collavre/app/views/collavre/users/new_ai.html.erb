@@ -28,7 +28,9 @@
     <%= form.text_area :system_prompt, required: true, class: "stacked-form-control", rows: 5, value: @copy_source&.system_prompt || AiClient::SYSTEM_INSTRUCTIONS %>
   </div>
 
-  <%= render "collavre/users/trigger_field", form: form, routing_expression: @copy_source&.routing_expression %>
+  <% trigger_source = @user || @copy_source %>
+  <% routing_expression = trigger_source ? trigger_source.routing_expression : 'event_name == "comment_created"' %>
+  <%= render "collavre/users/trigger_field", form: form, routing_expression: routing_expression %>
 
   <%= render "collavre/users/llm_fields",
              form: form,

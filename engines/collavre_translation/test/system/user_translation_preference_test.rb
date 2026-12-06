@@ -7,7 +7,7 @@ class UserTranslationPreferenceSystemTest < ApplicationSystemTestCase
     sign_in_via_ui(user)
 
     %w[en ko].each do |locale|
-      user.update!(locale: locale)
+      user.update!(locale: locale, auto_translation_enabled: true)
       visit collavre.user_path(user)
       label = I18n.t("collavre_translation.preferences.auto_translation_enabled", locale: locale)
       save = I18n.t("collavre.users.update_profile", locale: locale)
@@ -32,6 +32,7 @@ class UserTranslationPreferenceSystemTest < ApplicationSystemTestCase
   test "Back reloads the reader gate after saving off and on" do
     user = users(:two)
     user.update!(password: SystemHelpers::PASSWORD, email_verified_at: Time.current)
+    user.update!(auto_translation_enabled: true)
     CollavreTranslation.model = "test-model"
     sign_in_via_ui(user)
 

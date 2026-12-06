@@ -4,6 +4,7 @@ class PublicCreativeTranslationSystemTest < ApplicationSystemTestCase
   test "anonymous public document uses lang override and can restore the original" do
     CollavreTranslation.model = "test-model"
     author = users(:one)
+    author.update!(auto_translation_enabled: true)
     parent = Collavre::Creative.create!(user: author, description: "Public document")
     child = Collavre::Creative.create!(user: author, parent: parent, description: "<p>Public English content</p>")
     [ parent, child ].each do |creative|
