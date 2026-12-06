@@ -51,21 +51,28 @@ module Collavre
     end
 
     def replace!
-      replies = @creative.comments.where(topic_id: @topic_id).visible_to(@user).without_approval_action
-                         .where(user_id: Collavre.user_class.ai_agents.select(:id))
-                         .where("comments.id > ?", @comment.id)
-                         .order(:id).lock.to_a
-      removed = [ @comment, *replies ]
-      @cancelled_tasks = cancel_reply_tasks(replies)
+      discarded = later_replies_and_system_messages
+      removed = [ @comment, *discarded ]
+      @cancelled_tasks = cancel_reply_tasks(discarded)
       @replacement = @creative.comments.build(@comment.attributes.slice(*COPY_ATTRIBUTES))
       @replacement.assign_attributes(user: @user, topic_id: @topic_id)
       @replacement.quoted_comment_id = nil if removed.any? { |c| c.id == @replacement.quoted_comment_id }
       @replacement.images.attach(@comment.images.map(&:blob))
       # Quoting comments otherwise cascade-delete, including other people's messages.
       Comment.where(quoted_comment_id: removed.map(&:id)).update_all(quoted_comment_id: nil)
-      removed.each(&:destroy!)
+      removed.each do |comment|
+        comment.suppress_waiter_cancellation = true
+        comment.destroy!
+      end
       cancel_source_tasks_and_permissions
       @replacement.save!
+    end
+
+    def later_replies_and_system_messages
+      later_comments = @creative.comments.where(topic_id: @topic_id).visible_to(@user).without_approval_action
+      later_comments = later_comments.where("comments.id > ?", @comment.id)
+      replies = later_comments.where(user_id: Collavre.user_class.ai_agents.select(:id))
+      replies.or(later_comments.where(user_id: nil)).order(:id).lock.to_a
     end
 
     def cancel_source_tasks_and_permissions
