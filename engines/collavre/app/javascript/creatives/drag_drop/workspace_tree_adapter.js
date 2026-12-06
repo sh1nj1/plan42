@@ -9,6 +9,7 @@ import { getVerticalDropPosition } from '../../lib/dnd/hit_test'
 import { initIndicator, showLinkHover, hideLinkHover } from './indicator'
 import { reportPartialMove } from './move_feedback'
 import { executeMoveCommand } from './move_command'
+import { renderCommittedMove } from './operations'
 import {
   hasKnownWorkspaceCycle,
   showWorkspaceDropPreview,
@@ -95,7 +96,8 @@ function completionDetail(ids, payload, targetId, direction) {
 
 function notifyMoveCompletion(ids, payload, targetId, direction, mode) {
   const detail = completionDetail(ids, payload, targetId, direction)
-  dispatchDropCompletion(detail)
+  const rendered = mode === 'move' && ids.length === 1 && renderCommittedMove(ids[0], targetId, direction)
+  dispatchDropCompletion({ ...detail, rendered })
   if (mode === 'move' && detail.sourceWindowId) emitDropSignal(detail)
 }
 

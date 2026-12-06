@@ -13,6 +13,8 @@ import {
 } from './dom';
 import { MOVE_STATUSES, executeMoveCommand } from './move_command';
 import { branchShownElsewhere, refreshMovedBranchProgress } from '../row_progress';
+import { listIsFiltered } from '../tree_reload_events';
+import { dispatchCreativeTreeUpdated } from '../tree_renderer';
 
 export function createMoveContext(draggedState, targetRow, draggedChildren) {
   return {
@@ -84,6 +86,36 @@ export function applyMove({
   syncParentHasChildren(newParentId);
 
   return { newParentId, newLevel };
+}
+
+// A move initiated outside the center tree may have neither row rendered.
+// Reuse the drag path when the change can be applied from the rendered data.
+export function renderCommittedMove(id, targetId, direction) {
+  const tree = document.getElementById('creatives');
+  if (tree?.dataset.loaded !== 'true' || listIsFiltered()) return false;
+
+  const title = document.querySelector('creative-tree-row[is-title]');
+  if (title?.getAttribute('creative-id') === id && !branchShownElsewhere(id)) return true;
+
+  const row = tree.querySelector(`creative-tree-row[creative-id="${id}"]`);
+  const targetRow = tree.querySelector(`creative-tree-row[creative-id="${targetId}"]`);
+  if (!row || !targetRow) return false;
+
+  const draggedState = {
+    row,
+    parentId: row.getAttribute('parent-id'),
+    level: Number(row.getAttribute('level') || 1),
+  };
+  const draggedChildren = getChildrenContainer(row);
+  const moveContext = createMoveContext(draggedState, targetRow, draggedChildren);
+  const targetContainer = direction === 'child' ? getChildrenContainer(targetRow) : null;
+  if (branchShownElsewhere(draggedState.parentId) ||
+      !leavesTreeRendered(direction, moveContext, targetContainer)) return false;
+
+  const { newParentId } = applyMove({ direction, targetRow, draggedState, draggedChildren, moveContext });
+  refreshMovedBranchProgress(draggedState.parentId, newParentId);
+  dispatchCreativeTreeUpdated(tree);
+  return true;
 }
 
 export function revertMove(context, attemptedParentId) {

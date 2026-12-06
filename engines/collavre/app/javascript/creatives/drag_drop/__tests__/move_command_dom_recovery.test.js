@@ -14,6 +14,7 @@ const {
   createMoveContext,
   applyMove,
   revertMove,
+  renderCommittedMove,
   runMoveWithDomRecovery,
 } = await import('../operations')
 const { createMoveCommand, InvalidMoveCommandError } = await import('../move_command')
@@ -344,3 +345,38 @@ test('an omitted move intent rejects without changing the existing tree', async 
 
   expect(document.getElementById('creatives').innerHTML).toBe(before)
 })
+
+test('moving the open creative leaves its rendered children in place', () => {
+  const { draggedRow } = mountTree()
+  document.getElementById('creatives').dataset.loaded = 'true'
+  document.body.insertAdjacentHTML('afterbegin', '<creative-tree-row creative-id="1" is-title></creative-tree-row>')
+
+  expect(renderCommittedMove('1', '99', 'child')).toBe(true)
+  expect(document.querySelector('creative-tree-row[creative-id="3"]')).toBe(draggedRow)
+})
+
+test('a visible menu move reuses the moved row and refreshes branch progress', () => {
+  const { draggedRow } = mountTree()
+  document.getElementById('creatives').dataset.loaded = 'true'
+
+  expect(renderCommittedMove('3', '9', 'child')).toBe(true)
+  expect(childrenContainer().firstElementChild).toBe(draggedRow)
+  expect(refreshMovedBranchProgress).toHaveBeenCalledWith('1', '9')
+})
+
+test.each(['unloaded tree', 'filtered tree', 'unloaded destination', 'off-screen destination', 'linked source branch'])(
+  'a menu move in a %s leaves reconciliation to the server',
+  (reason) => {
+    const { draggedRow, targetRow } = mountTree()
+    const tree = document.getElementById('creatives')
+    tree.dataset.loaded = String(reason !== 'unloaded tree')
+    if (reason === 'filtered tree') tree.setAttribute('data-creatives--tree-url-value', '/creatives?search=test')
+    if (reason === 'unloaded destination') targetRow.setAttribute('has-children', '')
+    if (reason === 'off-screen destination') targetRow.remove()
+    if (reason === 'linked source branch') branchShownElsewhere.mockImplementationOnce(() => true)
+
+    expect(renderCommittedMove('3', '9', 'child')).toBe(false)
+    expect(draggedRow.parentElement).toBe(tree)
+    expect(refreshMovedBranchProgress).not.toHaveBeenCalled()
+  }
+)

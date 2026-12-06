@@ -397,6 +397,7 @@ class CreativeMoveMenuSystemTest < ApplicationSystemTestCase
   # restored snapshot upgrades, so checkedness never actually survives here.
   test "a restored history snapshot drops the hidden selection" do
     child = Creative.create!(description: "Menu child", user: @user, parent: @source)
+    unaffected = Creative.create!(description: "Unaffected sidebar root", user: @user)
     visit collavre.creatives_path(id: @source.id)
     assert_selector "#creative-#{child.id} .select-creative-checkbox", visible: :all
 
@@ -414,13 +415,20 @@ class CreativeMoveMenuSystemTest < ApplicationSystemTestCase
 
     # The launcher falls back to the creative on screen, so the move has to land
     # on the source and leave the previously selected child where it is.
-    mark_row_before_tree_refresh(child)
+    assert_selector "#workspace-creative-#{unaffected.id}"
+    assert_selector "#creative-#{child.id}"
+    page.execute_script(<<~JS)
+      window.beforeMoveChild = document.querySelector('#creative-#{child.id}')
+      window.beforeMoveSidebarRow = document.querySelector('#workspace-creative-#{unaffected.id}')
+    JS
     open_move_menu
     pick_destination
     find('[data-creative-move-target="confirm"]').click
 
     assert_no_selector "dialog[open][data-creative-move-target]"
-    assert_row_replaced_by_tree_refresh(child)
+    assert_selector "#workspace-creative-#{@source.id}[data-parent-id='#{@destination.id}']"
+    assert page.evaluate_script("window.beforeMoveChild === document.querySelector('#creative-#{child.id}')")
+    assert page.evaluate_script("window.beforeMoveSidebarRow === document.querySelector('#workspace-creative-#{unaffected.id}')")
     assert_equal @destination, @source.reload.parent
     assert_equal @source, child.reload.parent
 
@@ -496,16 +504,6 @@ class CreativeMoveMenuSystemTest < ApplicationSystemTestCase
     find('[aria-controls="creative-overflow-menu"]').click
     find("#select-creative-btn").click
     creatives.each { |creative| find("#creative-#{creative.id} .select-creative-checkbox").click }
-  end
-
-  def mark_row_before_tree_refresh(creative)
-    page.execute_script(<<~JS, "#creative-#{creative.id}")
-      document.querySelector(arguments[0]).dataset.beforeMoveRefresh = 'true'
-    JS
-  end
-
-  def assert_row_replaced_by_tree_refresh(creative)
-    assert_no_selector "#creative-#{creative.id}[data-before-move-refresh]", visible: :all, wait: 10
   end
 
   # Fails only the tree JSON request (/creatives?format=json) so the rest of the
