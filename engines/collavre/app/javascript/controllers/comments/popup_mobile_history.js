@@ -107,7 +107,7 @@ export default class PopupMobileHistory {
       const { creativeId, canComment, creativeSnippet, previousEntryUrl } = saved
       Object.assign(this.popup.element.dataset, { creativeId, canComment, creativeSnippet: creativeSnippet || '' })
       this.open({ previousEntryUrl })
-      this.popup.openForCreative()
+      this.popup.openForCreative({ highlightId: this.popup.commentIdFromUrl() })
       return true
     } catch {
       // Storage restrictions and malformed records leave normal URL opens available.

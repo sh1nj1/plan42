@@ -48,6 +48,19 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     assert_no_selector "#comments-popup"
   end
 
+  test "reload restores the highlighted comment from a hash deep link" do
+    target = Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Linked message")
+    25.times do |index|
+      Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Newer message #{index}")
+    end
+    visit collavre.creatives_path(id: @creative.id, anchor: "comment_#{target.id}")
+    highlight = "#comments-popup #comment_#{target.id}[data-highlighted='true']"
+    assert_selector highlight
+
+    page.refresh
+    assert_selector highlight
+  end
+
   test "closing with X cleans up each popup entry" do
     initial_state = page.evaluate_script("history.state")
     page.execute_script(<<~JS)

@@ -19,6 +19,7 @@ beforeEach(() => {
     isFullscreen: jest.fn(() => false),
     close: jest.fn(),
     openForCreative: jest.fn(),
+    commentIdFromUrl: jest.fn(),
   }
   popup.element.style.display = 'flex'
   Object.assign(popup.element.dataset, { creativeId: '2', canComment: 'true' })
@@ -138,6 +139,15 @@ test('consumes the saved chat and reuses its entry after Turbo initializes', () 
   expect(history.state[marker]).toBe(location.href)
   expect(sessionStorage.getItem(key)).toBeNull()
   expect(mobile.restore()).toBeUndefined()
+})
+
+test('restores the URL comment highlight', () => {
+  history.replaceState({ turbo }, '', '/creatives?id=2#comment_456')
+  popup.commentIdFromUrl.mockReturnValue('456')
+  mobile.save()
+
+  expect(mobile.restore()).toBe(true)
+  expect(popup.openForCreative).toHaveBeenCalledWith({ highlightId: '456' })
 })
 
 test('restores a chat without a previous entry and adds one', () => {
