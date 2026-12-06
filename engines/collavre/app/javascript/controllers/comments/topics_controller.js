@@ -1,28 +1,34 @@
-import { escapeHtmlText } from '../../lib/html_escape'
-import { reloadDeletedReservedTopic, archivedTopicControls } from './topics/reserved_topic_deletion'
-import { createDragDropRegistry } from '../../lib/dnd/registry'
-import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
-import { previewDrop, horizontalHit } from '../../lib/dnd/preview'
 import { Controller } from "@hotwired/stimulus"
 import { createSubscription } from "../../services/cable"
-import { fetchNextTopicName, createTopicWithComments, saveLastTopic } from "../../lib/api/topics"
-import { alertDialog, confirmDialog } from "../../lib/utils/dialog"
 import { invalidateCreativeTree } from '../../lib/creative_tree_invalidation'
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import TopicSelectionRestoreState from './topics/selection_restore_state'
 import ReloadTopicSelection from './topics/reload_topic_selection'
-import LastTopicSave from './topics/last_topic_save'
-import LastTopicSaveOrderState, { LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX } from './topics/save_order_state'
+import LastTopicSave, { saveLastTopicWithTimeout } from './topics/last_topic_save'
+import LastTopicSaveOrderState from './topics/save_order_state'
 import LastTopicSelfEchoState from './topics/self_echo_state'
-import { topicMarkerHtml, topicUnreadBadgeHtml, mergeListedTopic } from '../../lib/topic_markers'
+import SelfEchoClaims from './topics/self_echo_claims'
+import SelfEchoOrdering, { isLastTopicSaveFromThisTab } from './topics/self_echo_ordering'
+import { topicStripHtml } from './topics/topic_chip_html'
+import { captureCronMessageDrafts, restoreCronMessageDrafts } from './topics/cron_message_drafts'
+import * as unread from './topics/unread_counts'
+import * as scroll from './topics/topic_scroll'
+import * as dragDrop from './topics/topic_drag_drop'
+import * as mutations from './topics/topic_mutation_actions'
+import * as creation from './topics/topic_creation_actions'
+import * as topicListPopup from './topics/topic_list_popup'
+import * as inputs from './topics/topic_inline_inputs'
+import * as listUpdates from './topics/topic_list_updates'
+import * as sources from './topics/selection_sources'
+import { handleLastTopicChanged } from './topics/last_topic_broadcast'
+import { reconcileLastTopicSnapshot } from './topics/last_topic_snapshot'
 
-const ICON_ARCHIVE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>`
-const ICON_RESTORE = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6.69 3L3 13"/></svg>`
-const AMBIGUOUS_SAVE_CLAIM_TIMEOUT = 5_000
-const SAVE_REQUEST_TIMEOUT = 5_000
-const UNREAD_COUNT_REFRESH_DELAY = 250
-const TOPIC_SCROLL_DURATION = 250
-
+// Orchestrates the topic strip of the comments popup. The controller owns the
+// topic caches, the selection and its persistence, and the TopicsChannel
+// subscription; rendering, drag & drop, REST actions, unread counts, the
+// topic-list popup and the self-echo claim bookkeeping live in ./topics/*.
+// Methods other controllers, views or tests call stay on the controller,
+// most of them as one-line delegations into those modules.
 export default class extends Controller {
     static targets = ["list", "creationContainer", "topicListButton"]
 
@@ -87,7 +93,7 @@ export default class extends Controller {
 
     connect() {
         this.reloadTopicSelection = new ReloadTopicSelection(this)
-        this._registerDragDrop()
+        this.dnd = dragDrop.registerTopicDragDrop(this)
         this.topics = []
         this.canManageTopics = false
         this.canCreateTopic = false
@@ -125,7 +131,7 @@ export default class extends Controller {
         this.listTarget.removeEventListener('wheel', this.handleTopicScrollInput)
         this.listTarget.removeEventListener('touchstart', this.handleTopicScrollInput)
         this._loadTopicsVersion += 1
-        this.cancelUnreadCountRefresh()
+        unread.cancelUnreadCountRefresh(this)
         this.unsubscribe()
     }
 
@@ -173,10 +179,10 @@ export default class extends Controller {
     onPopupClosed() {
         this.cancelProgrammaticScroll()
         this._popupClosed = true
-        this.releaseAcknowledgedPendingSelfEchoes()
-        this.markPendingSelfEchoesAsPossiblyMissed()
+        this.selfEchoClaims.releaseAcknowledged()
+        this.selfEchoClaims.markPossiblyMissed()
         this._loadTopicsVersion += 1
-        this.cancelUnreadCountRefresh()
+        unread.cancelUnreadCountRefresh(this)
         // The same creative can reopen before an in-flight save broadcasts.
         // Keep that save's claim so its delayed echo remains recognisable on
         // the replacement subscription; a different creative clears it when
@@ -209,43 +215,9 @@ export default class extends Controller {
         return (this.archivedTopics || []).some(t => String(t.id) === String(id))
     }
 
-    // Move a topic between the live and archived caches without waiting for the
-    // reload. Every caller follows with loadTopics(), which clears this.topics
-    // synchronously and refills both lists when its fetch lands — so this only
-    // has to be right for the window in between, which is exactly the window
-    // isArchivedTopic is consulted in.
-    applyArchiveTransition(action, topic) {
-        const id = topic && topic.id
-        if (!id) return
+    applyArchiveTransition(action, topic) { listUpdates.applyArchiveTransition(this, action, topic) }
 
-        const key = String(id)
-        const known = [ ...(this.topics || []), ...(this.archivedTopics || []) ]
-            .find(t => String(t.id) === key)
-        const entry = { ...(known || {}), ...topic }
-
-        this.topics = (this.topics || []).filter(t => String(t.id) !== key)
-        this.archivedTopics = (this.archivedTopics || []).filter(t => String(t.id) !== key)
-
-        if (action === "archived") {
-            this.archivedTopics = [ ...this.archivedTopics, entry ]
-        } else {
-            this.topics = [ ...this.topics, entry ]
-            // Nothing archived is left to clear the badge from, so drop it here
-            // rather than leaving the toggle lit until the reload lands.
-            this.pruneArchivedBadges()
-        }
-    }
-
-    // The toggle badge is derived from set size, so an id that is no longer
-    // archived — unarchived, deleted, or left behind by a creative switch —
-    // would keep it lit with no chip to click and clear it.
-    pruneArchivedBadges() {
-        if (this.archivedWithNewMessages.size === 0) return
-        const archivedIds = new Set((this.archivedTopics || []).map(t => String(t.id)))
-        this.archivedWithNewMessages.forEach(id => {
-            if (!archivedIds.has(id)) this.archivedWithNewMessages.delete(id)
-        })
-    }
+    pruneArchivedBadges() { listUpdates.pruneArchivedBadges(this) }
 
     get creativeId() {
         if (this.creativeIdValue) return this.creativeIdValue
@@ -313,7 +285,7 @@ export default class extends Controller {
                 const unreadCounts = this._unreadCountsOverlay?.loadVersion === version
                     ? this._unreadCountsOverlay.counts
                     : null
-                const topics = this.applyUnreadCounts(Array.isArray(data) ? data : data.topics, unreadCounts)
+                const topics = unread.applyUnreadCounts(Array.isArray(data) ? data : data.topics, unreadCounts)
                 const canManage = Array.isArray(data) ? false : data.can_manage
                 const canCreateTopic = Array.isArray(data) ? false : (data.can_create_topic ?? canManage)
                 // Assigning an agent is authorized at :write, not :admin, so the
@@ -326,7 +298,7 @@ export default class extends Controller {
                 this.canManageTopics = canManage
                 this.canCreateTopic = canCreateTopic
                 this.canSetPrimaryAgent = canSetPrimaryAgent
-                this.archivedTopics = this.applyUnreadCounts(data.archived_topics || [], unreadCounts)
+                this.archivedTopics = unread.applyUnreadCounts(data.archived_topics || [], unreadCounts)
                 this.pruneArchivedBadges()
                 const effectiveCreativeId = data.effective_creative_id
                     ? String(data.effective_creative_id)
@@ -338,91 +310,15 @@ export default class extends Controller {
                 this.element.dataset.effectiveCreativeId = effectiveCreativeId
                 this.remapPendingSelfEchoesForCreative(creativeId, effectiveCreativeId)
                 this.releaseAcknowledgedPendingSelfEchoesOutside(effectiveCreativeId)
-                const staleLastTopicSnapshot = !this.observeLastTopicRevision(
+                const { skipLastTopicReconciliation, keepEmptySelection } = reconcileLastTopicSnapshot(this, {
+                    creativeId,
                     effectiveCreativeId,
-                    snapshotTopicRevision
-                )
-                const deferLastTopicReconciliation = this.hasUnacknowledgedRevisionedSaveFor(
-                    effectiveCreativeId,
-                    snapshotTopicRevision
-                )
-                if (deferLastTopicReconciliation) {
-                    this.deferredLastTopicReconciliations.add(effectiveCreativeId)
-                }
-                // Claims are keyed by their effective creative stream. Keep claims
-                // for a stream we have temporarily left: a save can still be in
-                // flight while the popup visits another creative, and returning before
-                // its echo arrives must still recognise that echo as our own.
-                // A topic picked while this fetch was in flight is newer intent
-                // than the answer coming back: last_topic_id still names the
-                // topic the user left, because the save for the pick is
-                // debounced and has not landed. Overwriting it here — and then
-                // restoring from it below — throws the click away, snapping the
-                // strip and the message list back to the previous topic.
-                // _loadTopicsVersion does not cover this: it only discards a
-                // response outrun by another loadTopics(), not by a selection.
-                //
-                // Only a pick about this creative, though. Switching creatives
-                // leaves the previous creative's chips on screen until this
-                // fetch lands, and a click on one of those is intent about the
-                // creative being left. Its id would survive as the preference,
-                // fail the lookup in restoreSelection(), drop the user on Main
-                // and then persist Main as the new creative's saved topic.
-                const skipLastTopicReconciliation = staleLastTopicSnapshot || deferLastTopicReconciliation
-                const pickWon = !skipLastTopicReconciliation && this.reloadTopicSelection.reconcile(
-                    creativeId, effectiveCreativeId, selectionEpoch, { topicId: snapshotTopicId, revision: snapshotTopicRevision }
-                )
-                let keepEmptySelection = false
-                if (skipLastTopicReconciliation) {
-                    // The GET has a server ordering token, but this save has neither
-                    // its response revision nor its echo yet. Its predecessor topic is
-                    // not an ordering token (an ABA write can repeat it), so preserve
-                    // the current selection until the request settles and retry below.
-                    // A snapshot older than an already observed revision is likewise
-                    // display data only; it must not restore an older preference.
-                } else if (pickWon) {
-                    // An interim restore can run while this fetch has the strip
-                    // empty and replace serverLastTopicId with Main. The epoch
-                    // belongs to the actual pick, so restore that picked value
-                    // rather than treating the derived fallback as its value.
-                    this.serverLastTopicId = this._pickTopicId
-                    keepEmptySelection = !this._pickTopicId
-                    // The picked value has not necessarily reached the server yet.
-                    // Keep the snapshot as the first known remote baseline so a
-                    // claim created after this load records what its pending save
-                    // actually supersedes. Never replace a newer Action Cable or
-                    // acknowledged-save baseline with this older response.
-                    if (this.lastKnownRemoteTopicIdFor(effectiveCreativeId) === undefined) {
-                        this.setLastKnownRemoteTopicId(effectiveCreativeId, snapshotTopicId)
-                    }
-                } else {
-                    const pendingTopicId = this.latestPendingSelfEchoTopicIdFor(
-                        effectiveCreativeId,
-                        snapshotTopicId,
-                        acknowledgedSaveVersion,
-                        snapshotTopicRevision
-                    )
-                    if (pendingTopicId === undefined) {
-                        this.serverLastTopicId = snapshotTopicId
-                        // An empty id is also written when a selected topic is
-                        // deleted or moved. Only the explicit server flag can
-                        // distinguish that tombstone from All Messages.
-                        keepEmptySelection = this.isPersistedAllMessagesSelection(
-                            snapshotTopicId,
-                            snapshotAllMessages
-                        )
-                        // A retained claim proves this response was an older view of
-                        // the preference. Do not let that stale snapshot roll back
-                        // the baseline used by the next save's closed-reopen check.
-                        this.setLastKnownRemoteTopicId(effectiveCreativeId, snapshotTopicId)
-                    } else {
-                        this.serverLastTopicId = pendingTopicId
-                        keepEmptySelection = !pendingTopicId
-                    }
-                }
-                if (!skipLastTopicReconciliation) {
-                    this._explicitAllMessagesSelection = keepEmptySelection
-                }
+                    selectionEpoch,
+                    acknowledgedSaveVersion,
+                    snapshotTopicId,
+                    snapshotAllMessages,
+                    snapshotTopicRevision,
+                })
                 // The archive guard only has to outlive the sources that still
                 // name the topic. Test the effective selection, not just the
                 // preference: an unchanged ?topic_id= outranks it in the getter,
@@ -535,352 +431,46 @@ export default class extends Controller {
     }
 
     renderTopics(topics, canManage = false, canCreateTopic = canManage, canSetPrimaryAgent = canManage, sourceCreativeId = this._topicsCreativeId || this.creativeId) {
-        const cronMessageDrafts = this.captureCronMessageDrafts()
-        const allMessagesLabel = this.element.dataset.topicMainText || 'All Messages'
-
-        const mainTopic = this.mainTopicId ? topics.find(t => String(t.id) === String(this.mainTopicId)) : null
-        const otherTopics = topics.filter(t => !mainTopic || String(t.id) !== String(this.mainTopicId))
-
-        let html = ''
-
-        const renderTopic = (topic) => {
-            const isActive = String(this.currentTopicId) === String(topic.id) ? 'active' : ''
-            const reorderable = canManage && !topic.read_only
-            // Session topics keep their primary agent as part of the session identity.
-            const releasableTopicId = canSetPrimaryAgent && !topic.agent_locked ? topic.id : null
-            const agentAvatar = topic.primary_agent
-                ? this.renderAgentAvatar(topic.primary_agent, releasableTopicId)
-                : ''
-            const branchIcon = topic.source_topic_id ? '<span class="topic-branch-icon" title="Branched">↗</span>' : ''
-            const unreadBadge = topicUnreadBadgeHtml(topic)
-            const cronBadge = topic.cron_badge_html || ''
-            let s = `<span class="topic-tag topic-drop-target ${isActive}" draggable="true" data-topic-reorderable="${reorderable}"
-                          data-action="click->comments--topics#select" data-dnd-read-only="${!!topic.read_only}"
-                          data-id="${topic.id}"${topic.source_topic_id ? ` data-source-topic-id="${topic.source_topic_id}"` : ''}>
-                        ${agentAvatar}${branchIcon}${topicMarkerHtml(topic, this.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.display_name || topic.name || "")}</span>${cronBadge}${unreadBadge}`
-			if (canManage && !topic.read_only) {
-				if (String(topic.id) !== String(this.mainTopicId)) s += `<button class="archive-topic-btn" data-action="click->comments--topics#archiveTopic" data-id="${topic.id}" title="Archive">${ICON_ARCHIVE}</button>`
-				s += `<button class="delete-topic-btn" data-action="click->comments--topics#deleteTopic" data-id="${topic.id}">&times;</button>`
-            }
-            return s + `</span>`
-        }
-
-        if (mainTopic) html += renderTopic(mainTopic)
-        otherTopics.forEach(topic => { html += renderTopic(topic) })
-
-        html += `<span class="topic-tag topic-drop-target topic-all-messages ${this.currentTopicId ? '' : 'active'}"
-                      data-action="click->comments--topics#select"
-                      data-id="">📋 ${allMessagesLabel}</span>`
-
-        // Archived topics section
-        if (this.archivedTopics && this.archivedTopics.length > 0) {
-            // Badges are re-applied from state on every render because innerHTML
-            // below wipes the classes set by handleNewMessage.
-            const toggleBadge = this.archivedWithNewMessages.size > 0 ? ' has-new-messages' : ''
-            html += `<span class="topic-archived-toggle${toggleBadge}" data-action="click->comments--topics#toggleArchivedTopics">
-                      ${ICON_ARCHIVE} ${this.archivedTopics.length}
-                     </span>`
-            if (this.showingArchived) {
-                this.archivedTopics.forEach(topic => {
-                    const isActive = String(this.currentTopicId) === String(topic.id) ? ' active' : ''
-                    const hasNew = this.archivedWithNewMessages.has(String(topic.id)) ? ' has-new-messages' : ''
-                    const unreadBadge = topicUnreadBadgeHtml(topic)
-                    const cronBadge = topic.cron_badge_html || ''
-                    html += `<span class="topic-tag topic-archived${isActive}${hasNew}" draggable="true"
-                                   data-action="click->comments--topics#select"
-                                   data-id="${topic.id}">
-                              ${topicMarkerHtml(topic, this.listTarget)}<span class="topic-drag-label">${escapeHtmlText(topic.name || "")}</span>${cronBadge}${unreadBadge}
-                              ${archivedTopicControls(this, topic, canManage, ICON_RESTORE)}
-                             </span>`
-                })
-            }
-        }
-
-        this.listTarget.innerHTML = html
-        this.restoreCronMessageDrafts(cronMessageDrafts)
-        // Capture the creative that owns the rendered chips for clicks and drags.
+        const cronMessageDrafts = captureCronMessageDrafts(this.listTarget)
+        this.listTarget.innerHTML = topicStripHtml(this, topics, { canManage, canSetPrimaryAgent })
+        restoreCronMessageDrafts(this.listTarget, cronMessageDrafts)
+        // Which creative the chips now on screen belong to. A click can only
+        // ever be about this one, whatever this.creativeId has since become.
         this._renderedCreativeId = sourceCreativeId
         this._topicsCreativeId = sourceCreativeId
 
-        // Keep the create button outside the scrolling strip.
-        this.renderCreationContainer(canCreateTopic)
+        // The create button lives outside the scrolling strip so it stays reachable
+        // without horizontal scrolling, no matter how many topics there are.
+        inputs.renderCreationContainer(this, canCreateTopic)
     }
 
-    captureCronMessageDrafts() {
-        const drafts = new Map()
-        this.listTarget.querySelectorAll('[data-cron-key]').forEach(task => {
-			const input = task.querySelector('[data-cron-badge-target="messageInput"]')
-			const saveOperationId = task.dataset.cronSaveOperation
-			const deleteOperationId = task.dataset.cronDeleteOperation
-			const dirty = input && input.value !== input.dataset.cronSavedMessage
-			if (!input || (!dirty && !saveOperationId && !deleteOperationId)) return
+    // --- Server actions (./topics/topic_mutation_actions, ./topics/topic_creation_actions)
 
-			drafts.set(task.dataset.cronKey, {
-				message: input.value,
-				dirty,
-				saveOperationId,
-				deleteOperationId,
-			})
-        })
-        return drafts
+    saveTopicOrder(topicIds) { return mutations.saveTopicOrder(this, topicIds) }
+
+    deleteTopic(event) { return mutations.deleteTopic(this, event) }
+
+    archiveTopic(event) { return mutations.archiveTopic(this, event) }
+
+    unarchiveTopic(event) { return mutations.unarchiveTopic(this, event) }
+
+    updateTopic(topicId, name) { return mutations.updateTopic(this, topicId, name) }
+
+    createTopic(name) { return creation.createTopic(this, name) }
+
+    createTopicAndMoveComments(commentIds, topicName = null) {
+        return creation.createTopicAndMoveComments(this, commentIds, topicName)
     }
 
-    restoreCronMessageDrafts(drafts) {
-        this.listTarget.querySelectorAll('[data-cron-key]').forEach(task => {
-            if (!drafts.has(task.dataset.cronKey)) return
+    createTopicWithAgent(agent) { return creation.createTopicWithAgent(this, agent) }
 
-            const input = task.querySelector('[data-cron-badge-target="messageInput"]')
-			if (!input) return
+    clearTopicPrimaryAgent(event) { return creation.clearTopicPrimaryAgent(this, event) }
 
-			const draft = drafts.get(task.dataset.cronKey)
-			if (draft.dirty || draft.saveOperationId) input.value = draft.message
-			if (draft.saveOperationId) {
-				task.dataset.cronSaveOperation = draft.saveOperationId
-				input.disabled = true
-				task.querySelector('[data-action~="click->cron-badge#saveMessage"]').disabled = true
-			}
-			if (draft.deleteOperationId) {
-				task.dataset.cronDeleteOperation = draft.deleteOperationId
-				task.querySelector('[data-action~="click->cron-badge#destroy"]').disabled = true
-			}
-        })
-    }
+    setTopicPrimaryAgent(topicId, agent) { return creation.setTopicPrimaryAgent(this, topicId, agent) }
 
-    // Write permission is sufficient for topic creation.
-    renderCreationContainer(canCreateTopic) {
-        if (!this.hasCreationContainerTarget) return
-        const container = this.creationContainerTarget
+    // --- Drag & drop (./topics/topic_drag_drop)
 
-        container.hidden = !canCreateTopic
-        if (!canCreateTopic) {
-            container.innerHTML = ''
-            return
-        }
-
-        // renderTopics re-runs on every topic broadcast; don't wipe a name being typed.
-        // `creating` marks an already-submitted name, whose input must give way to the button.
-        // A draft only survives re-renders of the creative it was typed for: chat-nav
-        // switches creatives without blurring, and posting it there is the wrong creative.
-        const draftIsCurrent = String(this._draftCreativeId) === String(this.creativeId)
-        if (!this.creating && draftIsCurrent && container.querySelector('.topic-input')) return
-
-        this.renderAddButton()
-    }
-
-    renderAddButton() {
-        this.creationContainerTarget.innerHTML =
-            `<button class="add-topic-btn" data-action="click->comments--topics#showInput">+</button>`
-    }
-
-    _registerDragDrop() {
-        this.dnd = createDragDropRegistry({ root: this.element, getKind: getDragKind, readData: readDragData })
-        this.dnd.registerDragSource({ selector: '.topic-tag[draggable="true"]',
-            onDragStart: this.handleTopicDragStart.bind(this),
-            onDragEnd: ({ el }) => { this.draggingTopicId = null; el.classList.remove('topic-dragging') } })
-        const selector = '.topic-drop-target:not([data-dnd-read-only="true"]), [data-comments--topics-target="creationContainer"]'
-        for (const kind of ['comments', 'agent']) {
-            this.dnd.registerDropZone({ selector, accepts: [kind], dropEffect: kind === 'agent' ? 'copy' : 'move',
-                preview: previewDrop,
-                onDrop: async ({ el, ids, payload }) => {
-                    const agent = { ...payload, id: ids[0] }
-                    if (el === this.creationContainerTarget) {
-                        if (kind === 'comments') await this.createTopicAndMoveComments(ids)
-                        else await this.createTopicWithAgent(agent)
-                    } else {
-                        const targetTopicId = el.dataset.id || this.mainTopicId
-                        if (kind === 'agent') {
-                            if (targetTopicId) await this.setTopicPrimaryAgent(targetTopicId, agent)
-                        } else this.dispatch('move-to-topic', { detail: { commentIds: ids, targetTopicId } })
-                    }
-                } })
-        }
-        this.dnd.registerDropZone({ selector: '.topic-tag[data-topic-reorderable="true"]', accepts: ['topic'],
-            hitTest: ({ el, event }) => this.draggingTopicId && el.dataset.id !== this.draggingTopicId
-                ? horizontalHit({ el, event }) : null,
-            preview: previewDrop, onDrop: this.handleTopicReorderDrop.bind(this) })
-    }
-
-    // Topic reorder drag & drop handlers
-    handleTopicDragStart({ event, el: topicEl }) {
-        const topicId = topicEl.dataset.id
-        if (!topicId) return false
-
-        const sourceCreativeId = this._renderedCreativeId
-        const canReorder = topicEl.dataset.topicReorderable === 'true' && sourceCreativeId === this.creativeId
-        this.draggingTopicId = canReorder ? topicId : null
-        const topicName = topicEl.querySelector('.topic-drag-label')?.textContent
-        writeDragData(event.dataTransfer, { kind: 'topic', ids: [topicId], payload: { sourceCreativeId, topicName } })
-        event.dataTransfer.effectAllowed = canReorder ? 'copyMove' : 'copy'
-
-        requestAnimationFrame(() => {
-            if (this.draggingTopicId === topicId) topicEl.classList.add('topic-dragging')
-        })
-    }
-
-    async handleTopicReorderDrop({ el, ids, hit }) {
-        const draggedTopicId = ids[0]
-        const targetTopicId = el.dataset.id
-        if (!draggedTopicId || !targetTopicId || String(draggedTopicId) === targetTopicId) return
-        const insertBefore = hit === 'left'
-
-        // Reorder topics array
-        const topics = [...this.topics]
-        const draggedIndex = topics.findIndex(t => String(t.id) === String(draggedTopicId))
-        const targetIndex = topics.findIndex(t => String(t.id) === String(targetTopicId))
-
-        if (draggedIndex === -1 || targetIndex === -1) return
-
-        // Remove dragged topic
-        const [draggedTopic] = topics.splice(draggedIndex, 1)
-
-        // Calculate new position
-        let newIndex = targetIndex
-        if (draggedIndex < targetIndex) {
-            newIndex = insertBefore ? targetIndex - 1 : targetIndex
-        } else {
-            newIndex = insertBefore ? targetIndex : targetIndex + 1
-        }
-
-        // Insert at new position
-        topics.splice(newIndex, 0, draggedTopic)
-
-        // Update local state and UI immediately
-        this.topics = topics
-        this.renderTopics(topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-        this.restoreSelection()
-
-        // Send to server
-        await this.saveTopicOrder(topics.map(t => t.id))
-    }
-
-    async saveTopicOrder(topicIds) {
-        if (!this.creativeId) return
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/reorder`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                },
-                body: JSON.stringify({ topic_ids: topicIds })
-            })
-
-            if (!response.ok) {
-                console.error('Failed to save topic order')
-                // Reload to restore server state
-                this.loadTopics()
-            }
-        } catch (e) {
-            console.error('Error saving topic order', e)
-            this.loadTopics()
-        }
-    }
-
-    async deleteTopic(event) {
-        event.stopPropagation()
-        // Capture the topic id BEFORE awaiting the dialog: once the click
-        // dispatch completes, event.currentTarget is reset to null, so reading
-        // it after `await` throws. confirmDialog made this handler async, which
-        // exposed the latent stale-currentTarget hazard (the old sync confirm()
-        // never yielded the event loop).
-        const topicId = event.currentTarget.dataset.id
-        const confirmText = this.listTarget.dataset.confirmDeleteText || "This will delete all messages in this topic. Are you sure?"
-        if (!(await confirmDialog(confirmText, { danger: true }))) return
-
-        if (!topicId) return
-
-        const deletingSelectedTopic = String(this.currentTopicId) === String(topicId)
-        const scrollInterruptionVersion = this._topicScrollInterruptionVersion
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/${topicId}`, {
-                method: 'DELETE',
-                headers: {
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                }
-            })
-
-            if (response.ok) {
-                // The server can broadcast "deleted" before this response. In
-                // that case removeTopic() has already cleared currentTopicId,
-                // but this local removal should still reveal All Messages.
-                // A newer wheel/touch gesture always wins, though.
-                if (deletingSelectedTopic
-					&& this._topicScrollInterruptionVersion === scrollInterruptionVersion) this._topicScrollInterrupted = false
-				if (reloadDeletedReservedTopic(this, topicId)) return
-                if (String(this.currentTopicId) === String(topicId)) {
-					// Release deep links before loadTopics restores selection.
-                    this.fallbackFromRemovedTopic(topicId)
-                    this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
-                }
-                this.loadTopics()
-            } else {
-                alertDialog(this._i18n("delete_error"))
-            }
-        } catch (e) {
-            console.error("Error deleting topic", e)
-        }
-    }
-
-    async archiveTopic(event) {
-        event.stopPropagation()
-        const topicId = event.currentTarget.dataset.id
-        if (!topicId) return
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/${topicId}/archive`, {
-                method: 'PATCH',
-                headers: {
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                }
-            })
-
-            if (response.ok) {
-                if (String(this.currentTopicId) === String(topicId)) {
-                    this._topicScrollInterrupted = false
-                    // Either reload (the local one or the archive broadcast's) can beat
-                    // the debounced fallback save and report the old topic as selected.
-                    this.archivedAwayTopicId = String(topicId)
-                    this.reloadTopicSelection.clear(this.creativeId, String(topicId))
-                    this.currentTopicId = ""
-                    this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
-                }
-                // The actor has the same stale-membership window as everyone
-                // receiving the broadcast, so close it on this side too.
-                this.applyArchiveTransition("archived", { id: topicId })
-                this.loadTopics()
-            } else {
-                alertDialog(this._i18n("archive_error"))
-            }
-        } catch (e) {
-            console.error("Error archiving topic", e)
-        }
-    }
-
-    async unarchiveTopic(event) {
-        event.stopPropagation()
-        const topicId = event.currentTarget.dataset.id
-        if (!topicId) return
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/${topicId}/unarchive`, {
-                method: 'PATCH',
-                headers: {
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                }
-            })
-
-            if (response.ok) {
-                this.applyArchiveTransition("unarchived", { id: topicId })
-                this.loadTopics()
-            } else {
-                alertDialog(this._i18n("restore_error"))
-            }
-        } catch (e) {
-            console.error("Error restoring topic", e)
-        }
-    }
+    handleTopicReorderDrop(drop) { return dragDrop.handleTopicReorderDrop(this, drop) }
 
     toggleArchivedTopics(event) {
         event.stopPropagation()
@@ -899,169 +489,18 @@ export default class extends Controller {
         this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
     }
 
-    openTopicListPopup(event) {
-        if (this.topicListToggleGuard.consume()) return
+    // --- Topic-list popup (./topics/topic_list_popup)
 
-        const btnRect = event.currentTarget.getBoundingClientRect()
+    openTopicListPopup(event) { topicListPopup.openTopicListPopup(this, event) }
 
-        const openWith = (popup) => {
-            popup.openForTopics(
-                this.topicListData(),
-                btnRect,
-                (item) => this.selectTopic(item.id, { userInitiated: true }),
-                this.element
-            )
-            this.setTopicListButtonExpanded(true)
-        }
-
-        let modal = document.getElementById('topic-list-modal')
-        if (modal) {
-            const popup = this.application.getControllerForElementAndIdentifier(modal, 'topic-list')
-            if (popup?.popup?.isOpen()) {
-                popup?.close()
-                this.setTopicListButtonExpanded(false)
-            } else if (popup) {
-                openWith(popup)
-            }
-            return
-        }
-
-        modal = document.createElement('div')
-        modal.id = 'topic-list-modal'
-        modal.className = 'common-popup'
-        modal.style.display = 'none'
-        modal.dataset.controller = 'topic-list'
-        modal.innerHTML = `
-          <button type="button" class="popup-close-btn" data-topic-list-target="close">&times;</button>
-          <input type="text" class="shared-input-surface" style="width:100%;margin-bottom:0.5em;"
-            placeholder="${this.element.dataset.topicSearchPlaceholderText || 'Search topics...'}"
-            data-topic-list-target="input">
-          <ul class="common-popup-list" data-popup-list data-topic-list-target="list"></ul>
-        `
-        // Append into the chat box (this.element === #comments-popup) so the popup
-        // is caged within it and shares its stacking context.
-        this.element.appendChild(modal)
-
-        requestAnimationFrame(() => {
-            const popup = this.application.getControllerForElementAndIdentifier(modal, 'topic-list')
-            if (popup) openWith(popup)
-            else console.error('topic-list controller not found after creation')
-        })
-    }
-
-    topicListData() {
-        return {
-            topics: this.topics || [],
-            archivedTopics: this.archivedTopics || [],
-            mainTopicId: this.mainTopicId,
-            allMessagesLabel: this.element.dataset.topicMainText || 'All Messages'
-        }
-    }
-
-    refreshOpenTopicListPopup() {
-        const modal = this.element.querySelector('#topic-list-modal')
-        const popup = modal && this.application.getControllerForElementAndIdentifier(modal, 'topic-list')
-        if (popup?.popup?.isOpen()) popup.updateTopics(this.topicListData())
-    }
-
-    scheduleUnreadCountRefresh() {
-        if (this._unreadCountRefreshInFlight) {
-            this._unreadCountRefreshQueued = true
-            return
-        }
-        if (this._unreadCountRefreshTimer) return
-
-        this._unreadCountRefreshTimer = setTimeout(() => {
-            this._unreadCountRefreshTimer = null
-            this._unreadCountRefreshInFlight = true
-            this.refreshUnreadCounts()
-                .catch(error => console.error("Failed to refresh topic unread counts", error))
-                .finally(() => {
-                    this._unreadCountRefreshInFlight = false
-                    if (!this._unreadCountRefreshQueued) return
-
-                    this._unreadCountRefreshQueued = false
-                    this.scheduleUnreadCountRefresh()
-                })
-        }, UNREAD_COUNT_REFRESH_DELAY)
-    }
-
-    cancelUnreadCountRefresh() {
-        clearTimeout(this._unreadCountRefreshTimer)
-        this._unreadCountRefreshTimer = null
-        this._unreadCountRefreshQueued = false
-    }
-
-    async refreshUnreadCounts() {
-        if (!this.creativeId) return
-
-        const creativeId = String(this.creativeId)
-        const loadVersion = this._loadTopicsVersion
-        const response = await fetch(`/creatives/${creativeId}/topics`)
-        if (!response.ok) return
-
-        const data = await response.json()
-        if (String(this.creativeId) !== creativeId || this._loadTopicsVersion !== loadVersion) return
-
-        const activeTopics = Array.isArray(data) ? data : data.topics
-        const counts = new Map(
-            [...(activeTopics || []), ...(data.archived_topics || [])]
-                .map(topic => [String(topic.id), Number(topic.unread_count) || 0])
-        )
-        this._unreadCountsOverlay = { loadVersion, counts }
-        this.topics = this.applyUnreadCounts(this.topics, counts)
-        this.archivedTopics = this.applyUnreadCounts(this.archivedTopics, counts)
-        if (this.currentTopicId) this.clearNewMessageBadge(this.currentTopicId)
-        this.refreshRenderedUnreadCounts()
-        this.refreshOpenTopicListPopup()
-    }
-
-    applyUnreadCounts(topics = [], counts = null) {
-        if (!counts) return topics
-
-        return topics.map(topic => counts.has(String(topic.id))
-            ? { ...topic, unread_count: counts.get(String(topic.id)) }
-            : topic)
-    }
-
-    refreshRenderedUnreadCounts() {
-        const topicsById = new Map(
-            [...(this.topics || []), ...(this.archivedTopics || [])]
-                .map(topic => [String(topic.id), topic])
-        )
-
-        this.listTarget.querySelectorAll('.topic-tag[data-id]').forEach(topicEl => {
-            const topic = topicsById.get(String(topicEl.dataset.id))
-            if (!topic || topicEl.querySelector('.topic-edit-input')) return
-
-            const count = Number(topic.unread_count) || 0
-            const badge = topicEl.querySelector('.topic-unread-badge')
-            if (count <= 0) {
-                badge?.remove()
-                return
-            }
-            if (badge) {
-                badge.textContent = String(count)
-                return
-            }
-
-            const newBadge = document.createElement('span')
-            newBadge.className = 'topic-unread-badge'
-            newBadge.textContent = String(count)
-            topicEl.insertBefore(newBadge, topicEl.querySelector('button'))
-        })
-    }
+    refreshOpenTopicListPopup() { topicListPopup.refreshOpenTopicListPopup(this) }
 
     get topicListToggleGuard() {
         this._topicListToggleGuard ||= new PopupToggleGuard()
         return this._topicListToggleGuard
     }
 
-    prepareTopicListToggle(event) {
-        const modal = document.getElementById('topic-list-modal')
-        const popup = modal && this.application.getControllerForElementAndIdentifier(modal, 'topic-list')
-        this.topicListToggleGuard.prepare(event, Boolean(popup?.popup?.isOpen()))
-    }
+    prepareTopicListToggle(event) { topicListPopup.prepareTopicListToggle(this, event) }
 
     finishTopicListToggle(event) {
         this.topicListToggleGuard.finish(event)
@@ -1072,52 +511,32 @@ export default class extends Controller {
     }
 
     handleTopicListClose() {
-        this.setTopicListButtonExpanded(false)
+        topicListPopup.setTopicListButtonExpanded(this, false)
     }
 
-    setTopicListButtonExpanded(expanded) {
-        if (this.hasTopicListButtonTarget) {
-            this.topicListButtonTarget.setAttribute('aria-expanded', String(expanded))
-        }
-    }
+    // --- Unread counts (./topics/unread_counts)
 
-    showInput(event) {
-        event.preventDefault()
-        if (!this.hasCreationContainerTarget) return
-        const container = this.creationContainerTarget
+    refreshUnreadCounts() { return unread.refreshUnreadCounts(this) }
 
-        this._draftCreativeId = this.creativeId
-        const placeholder = this.listTarget.dataset.newTopicPlaceholder || "New Topic"
-        container.innerHTML = `<input type="text" class="topic-input" placeholder="${placeholder}" 
-                                  data-action="keydown->comments--topics#handleInputKey blur->comments--topics#resetInput"
-                                  data-comments--topics-target="input">`
+    handleNewMessage(event) { listUpdates.handleNewMessage(this, event) }
 
-        const input = container.querySelector('input')
-        requestAnimationFrame(() => input.focus())
-    }
+    clearNewMessageBadge(topicId) { listUpdates.clearNewMessageBadge(this, topicId) }
 
-    resetInput() {
-        // Small delay to allow enter key to process first if that was the cause
-        setTimeout(() => {
-            if (this.hasCreationContainerTarget && !this.creating) {
-                this.renderAddButton()
-            }
-        }, 200)
-    }
+    // --- Inline creation and rename inputs (./topics/topic_inline_inputs)
 
-    handleInputKey(event) {
-        if (event.key === 'Enter') {
-            event.preventDefault()
-            const name = event.target.value.trim()
-            if (name) {
-                this.createTopic(name)
-            } else {
-                this.resetInput()
-            }
-        } else if (event.key === 'Escape') {
-            this.resetInput()
-        }
-    }
+    showInput(event) { inputs.showInput(this, event) }
+
+    resetInput() { inputs.resetInput(this) }
+
+    handleInputKey(event) { inputs.handleInputKey(this, event) }
+
+    showEditInput(topicEl, topicId) { inputs.showEditInput(this, topicEl, topicId) }
+
+    handleEditKey(event) { inputs.handleEditKey(this, event) }
+
+    cancelEdit(event) { inputs.cancelEdit(this, event) }
+
+    // --- Selection
 
     select(event) {
         // Ignore if clicking on delete button (though stopPropagation should handle it)
@@ -1176,89 +595,6 @@ export default class extends Controller {
         }
     }
 
-    showEditInput(topicEl, topicId) {
-        const topic = this.topics.find(t => String(t.id) === String(topicId))
-        if (!topic) return
-
-        const currentName = topic.name
-
-        // Store original HTML for restore
-        topicEl.dataset.originalHtml = topicEl.innerHTML
-
-        // Replace content with input
-        topicEl.innerHTML = `<input type="text" class="topic-edit-input" value="${currentName}"
-                              data-action="keydown->comments--topics#handleEditKey blur->comments--topics#cancelEdit"
-                              data-topic-id="${topicId}">`
-
-        const input = topicEl.querySelector('input')
-        requestAnimationFrame(() => {
-            input.focus()
-            input.select()
-        })
-    }
-
-    handleEditKey(event) {
-        if (event.key === 'Enter') {
-            event.preventDefault()
-            const name = event.target.value.trim()
-            const topicId = event.target.dataset.topicId
-            if (name) {
-                this.updateTopic(topicId, name)
-            } else {
-                this.cancelEdit(event)
-            }
-        } else if (event.key === 'Escape') {
-            event.preventDefault()
-            this.cancelEdit(event)
-        }
-    }
-
-    cancelEdit(event) {
-        // Prevent blur from firing multiple times
-        if (this.editCancelling) return
-        this.editCancelling = true
-
-        const topicEl = event.target.closest('.topic-tag')
-        if (topicEl && topicEl.dataset.originalHtml) {
-            topicEl.innerHTML = topicEl.dataset.originalHtml
-            delete topicEl.dataset.originalHtml
-            this.refreshRenderedUnreadCounts()
-        }
-
-        setTimeout(() => { this.editCancelling = false }, 100)
-    }
-
-    async updateTopic(topicId, name) {
-        if (!this.creativeId) return
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/${topicId}`, {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                },
-                body: JSON.stringify({ topic: { name } })
-            })
-
-            if (response.ok) {
-                const updatedTopic = await response.json()
-                const index = this.topics.findIndex(t => String(t.id) === String(topicId))
-                if (index !== -1) {
-                    this.topics[index] = { ...this.topics[index], ...updatedTopic }
-                }
-                this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-                this.restoreSelection()
-            } else {
-                alertDialog(this._i18n("update_error"))
-                this.loadTopics() // Reload to restore state
-            }
-        } catch (e) {
-            console.error("Error updating topic", e)
-            this.loadTopics()
-        }
-    }
-
     updateSelectionUI(id, { pick = true, persist = true, pending = false, userInitiated = false } = {}) {
         if (userInitiated) this._topicScrollInterrupted = false
         this.applySelection(id, { pick, persist, pending })
@@ -1280,49 +616,11 @@ export default class extends Controller {
         if (activeEl) this.scrollTopicIntoView(activeEl)
     }
 
-    scrollTopicIntoView(topic) {
-        if (this._popupClosed || this._topicScrollInterrupted) return
+    scrollTopicIntoView(topic) { scroll.scrollTopicIntoView(this, topic) }
 
-        this.cancelProgrammaticScroll()
-        const list = this.listTarget
-        const listRect = list.getBoundingClientRect()
-        const topicRect = topic.getBoundingClientRect()
-        const maxLeft = Math.max(0, list.scrollWidth - list.clientWidth)
-        const targetLeft = Math.max(0, Math.min(
-            maxLeft,
-            list.scrollLeft + topicRect.left + (topicRect.width / 2)
-                - listRect.left - (listRect.width / 2),
-        ))
-        const startLeft = list.scrollLeft
-        const distance = targetLeft - startLeft
-        if (Math.abs(distance) < 1) return
+    cancelProgrammaticScroll() { scroll.cancelProgrammaticScroll(this) }
 
-        const startedAt = performance.now()
-        const step = now => {
-            const progress = Math.min((now - startedAt) / TOPIC_SCROLL_DURATION, 1)
-            const easedProgress = 1 - ((1 - progress) ** 3)
-            list.scrollLeft = startLeft + (distance * easedProgress)
-            if (progress < 1) {
-                this._topicScrollFrame = requestAnimationFrame(step)
-            } else {
-                this._topicScrollFrame = null
-            }
-        }
-        this._topicScrollFrame = requestAnimationFrame(step)
-    }
-
-    cancelProgrammaticScroll() {
-        if (this._topicScrollFrame === null) return
-
-        cancelAnimationFrame(this._topicScrollFrame)
-        this._topicScrollFrame = null
-    }
-
-    handleTopicScrollInput() {
-        this._topicScrollInterruptionVersion += 1
-        this._topicScrollInterrupted = true
-        this.cancelProgrammaticScroll()
-    }
+    handleTopicScrollInput() { scroll.interruptProgrammaticScroll(this) }
 
     handleTopicMoved(event) {
         const { sourceCreativeId, topicId } = event.detail
@@ -1338,117 +636,14 @@ export default class extends Controller {
         }
     }
 
-    handleNewMessage(event) {
-        const topicId = event.detail.topicId
-        if (!topicId) return
-
-        // Don't show badge if we are currently in this topic (shouldn't happen due to list_controller logic, but safety check)
-        if (String(this.currentTopicId) === String(topicId)) return
-
-        const isArchived = this.isArchivedTopic(topicId)
-        if (isArchived) this.archivedWithNewMessages.add(String(topicId))
-
-        const topicEl = this.listTarget.querySelector(`.topic-tag[data-id="${topicId}"]`)
-        if (topicEl) topicEl.classList.add('has-new-messages')
-
-        this.scheduleUnreadCountRefresh()
-
-        // A collapsed archived section has no chip to badge, so the toggle carries
-        // the notice — otherwise a message in an archived topic is invisible.
-        if (isArchived) {
-            this.listTarget.querySelector('.topic-archived-toggle')?.classList.add('has-new-messages')
-        }
-    }
-
-    clearNewMessageBadge(topicId) {
-        const topicEl = this.listTarget.querySelector(`.topic-tag[data-id="${topicId}"]`)
-        if (topicEl) {
-            topicEl.classList.remove('has-new-messages')
-            topicEl.querySelector('.topic-unread-badge')?.remove()
-        }
-
-        const topic = [...(this.topics || []), ...(this.archivedTopics || [])]
-            .find(candidate => String(candidate.id) === String(topicId))
-        if (topic) topic.unread_count = 0
-
-        // The toggle aggregates every archived topic, so it only clears once none
-        // of them is left unread.
-        if (this.archivedWithNewMessages.delete(String(topicId)) && this.archivedWithNewMessages.size === 0) {
-            this.listTarget.querySelector('.topic-archived-toggle')?.classList.remove('has-new-messages')
-        }
-    }
-
-    async createTopic(name) {
-        if (!this.creativeId) return
-
-        this.creating = true // Prevent blur from resetting immediately
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                },
-                body: JSON.stringify({ topic: { name } })
-            })
-
-            if (response.ok) {
-                const topic = await response.json()
-                await this.selectCreatedTopic(topic.id)
-                // Dispatch change event manually since we skipped the click handler
-                this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
-            } else {
-                alertDialog(this._i18n("create_error"))
-            }
-        } catch (e) {
-            console.error("Error creating topic", e)
-        } finally {
-            this.creating = false
-        }
-    }
-
-    async selectCreatedTopic(id) {
-        this._topicScrollInterrupted = false
-        this.applySelection(id, { pending: true })
-        this.reloadTopicSelection.remember(id)
-        // Flush before loading topics so the response can include the new preference.
-        await this.flushSaveLastTopic(id)
-        await this.loadTopics()
-    }
-
     // Priority: overrideTopicId (one-shot, set by deep-link) → URL topic_id → serverLastTopicId.
-    // overrideTopicId is a plain JS property (not a Stimulus value) because it is
-    // transient per popup session and should not survive connect/disconnect cycles.
+    // See ./topics/selection_sources.
     get currentTopicId() {
-        if (this.overrideTopicId !== undefined && this.overrideTopicId !== null) {
-            return this.overrideTopicId
-        }
-
-        const urlParams = new URLSearchParams(window.location.search)
-        const urlTopicId = urlParams.get('topic_id')
-        if (urlTopicId) return urlTopicId
-
-        return this.serverLastTopicId || ""
+        return sources.currentTopicIdOf(this)
     }
 
-    // Is one of the two sources above the preference still set? Not the same
-    // question as "is the getter's answer nonempty" — an override of "" outranks
-    // the preference just as a named one does.
     get hasDeepLinkSelection() {
-        if (this.overrideTopicId !== undefined && this.overrideTopicId !== null) return true
-
-        return Boolean(new URLSearchParams(window.location.search).get('topic_id'))
-    }
-
-    // A topic leaving the strip — archived or deleted — has to leave both
-    // sources that outrank serverLastTopicId in the currentTopicId getter.
-    // Assigning "" only touches the preference, so on its own the getter goes
-    // on naming the gone topic and every later restoreSelection() finds it
-    // unknown and resets to Main, discarding whatever the user picked instead.
-    releaseDeepLinkSelection(topicId) {
-        this.clearOverrideTopicId()
-        this.clearUrlTopicId(topicId)
+        return sources.hasDeepLinkSelection(this)
     }
 
     // Deletion and move tombstones mean "fall back to Main", not that the user
@@ -1463,23 +658,11 @@ export default class extends Controller {
         // expose that same dead preference and select it again.
         const preservePreference = this.hasDeepLinkSelection &&
             String(this.serverLastTopicId) !== String(topicId)
-        this.releaseDeepLinkSelection(topicId)
+        sources.releaseDeepLinkSelection(this, topicId)
         if (!preservePreference) {
             this.serverLastTopicId = ""
             this._explicitAllMessagesSelection = false
         }
-    }
-
-    // Drop ?topic_id= when it names the topic being archived. It is a selection
-    // source in its own right and survives every reload, so leaving it would
-    // re-select the topic the user just archived out of. replaceState, not a
-    // navigation: the chat state around it must stay put.
-    clearUrlTopicId(topicId) {
-        const url = new URL(window.location.href)
-        if (url.searchParams.get('topic_id') !== String(topicId)) return
-
-        url.searchParams.delete('topic_id')
-        window.history.replaceState(window.history.state, '', url.toString())
     }
 
     setOverrideTopicId(id) {
@@ -1515,7 +698,7 @@ export default class extends Controller {
             // moved off it. Dropped only when they disagree — a deep link that
             // resolved to the topic now being selected must keep outranking the
             // stale server last_topic_id for the rest of the popup session.
-            this.releaseSelectionSourcesOtherThan(this.serverLastTopicId)
+            sources.releaseSelectionSourcesOtherThan(this, this.serverLastTopicId)
             this.selectionState.recordPick(
                 this._renderedCreativeId,
                 this.serverLastTopicId,
@@ -1551,18 +734,6 @@ export default class extends Controller {
     // lookup in restoreSelection() and persist Main in its place.
     pickOutranks(epoch, creativeId, topics, archivedTopics) {
         return this.selectionState.outranks(epoch, creativeId, topics, archivedTopics)
-    }
-
-    releaseSelectionSourcesOtherThan(id) {
-        if (this.overrideTopicId !== undefined && this.overrideTopicId !== null &&
-            String(this.overrideTopicId) !== String(id)) {
-            this.clearOverrideTopicId()
-        }
-
-        const urlTopicId = new URLSearchParams(window.location.search).get('topic_id')
-        if (urlTopicId && urlTopicId !== String(id)) {
-            this.clearUrlTopicId(urlTopicId)
-        }
     }
 
     debounceSaveLastTopic(id) {
@@ -1618,449 +789,115 @@ export default class extends Controller {
 		return this.lastTopicSave.enqueue(context)
 	}
 
-    // A timed-out fetch can still be running on Rails. Prefix each echo id with
-    // a controller-local session and monotonically increasing sequence so Rails
-    // can reject an older request if a later one from this controller commits
-    // first. The trailing nonce keeps the Action Cable echo identifier unique.
     newLastTopicSaveClientId() {
         return this.saveOrderState.nextClientId()
     }
 
-    // A request that never settles must not hold every later pick behind it.
-    // Its server outcome remains ambiguous, so the caller still retains a short
-    // lived echo claim just as it does for a rejected fetch.
     saveLastTopicWithTimeout(creativeId, topicId, clientId) {
-        const abortController = new AbortController()
-        const request = Promise.resolve(
-            saveLastTopic(creativeId, topicId, clientId, abortController.signal)
-        ).catch(() => null)
-        let timeoutId
-        const timedOutRequest = new Promise(resolve => {
-            timeoutId = setTimeout(() => {
-                // Do not advance the serialized queue while this request can still
-                // reach Rails. An abort makes fetch settle before the next save starts.
-                abortController.abort()
-                request.then(resolve)
-            }, SAVE_REQUEST_TIMEOUT)
-        })
-
-        return Promise.race([request, timedOutRequest]).finally(() => clearTimeout(timeoutId))
+        return saveLastTopicWithTimeout(creativeId, topicId, clientId)
     }
 
-    // The echo names the save it came from, so this is identity, not a guess.
-    // Matching on the topic id instead would let a sibling session that picked
-    // the same topic settle one of our claims, leaving our own echo to arrive
-    // later looking like news and revert whatever the user picked meanwhile.
-    consumeSelfEcho(clientId, lastTopicRevision) {
-        if (!clientId) return false
-
-        const index = this.pendingSelfEchoes.indexOf(clientId)
-        if (index === -1) return false
-
-        // An echo proves the save committed even when it wins the race with its
-        // HTTP response. Keep its ordering data only while an older GET can still
-        // arrive; otherwise that GET could restore the pre-save preference after
-        // the response has cleared _pendingPick.
-        this.saveAcknowledgementVersion += 1
-        this.pendingSelfEchoAcknowledgementVersions.set(
-            clientId,
-            this.saveAcknowledgementVersion
-        )
-        const normalizedRevision = this.normalizeLastTopicRevision(lastTopicRevision)
-        if (normalizedRevision) {
-            this.pendingSelfEchoRemoteRevisions.set(clientId, normalizedRevision)
-        }
-        this.acknowledgedPendingSelfEchoes.add(clientId)
-        this.pendingSelfEchoes.splice(index, 1)
-        // Keep the closed-gap marker with the tombstone. A reopened GET can be
-        // newer than this committed save even when its response races ahead of
-        // the PATCH response; releasing this marker here would make that newer
-        // sibling-session snapshot look stale and replay our old pick over it.
-        this.settledSelfEchoes.add(clientId)
-        this.discardSettledSelfEchoesNoLongerNeeded()
-        return true
-    }
-
-    releasePendingSelfEcho(clientId) {
-        const index = this.pendingSelfEchoes.indexOf(clientId)
-        if (index === -1) return false
-
-        this.pendingSelfEchoes.splice(index, 1)
-        this.discardSelfEchoMetadata(clientId)
-        return true
-    }
-
-    // A Turbo replacement clears controller-local claims while an earlier PATCH
-    // can still commit. The save-session prefix belongs to this top-level tab,
-    // so its orphaned echo remains ours and must not be applied as a sibling
-    // update over the replacement controller's newer pick.
-    isLastTopicSaveFromThisTab(clientId) {
-        const match = String(clientId || "").match(/^([A-Za-z0-9-]+)\.([1-9]\d*)\.[A-Za-z0-9-]+$/)
-        const currentName = window.name || ""
-        if (!currentName.startsWith(LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX)) return false
-
-        const sessionId = currentName.slice(LAST_TOPIC_SAVE_WINDOW_NAME_PREFIX.length)
-        return Boolean(match) && /^[A-Za-z0-9-]+$/.test(sessionId) && match[1] === sessionId
-    }
-
-    // A retired ambiguous request can still have committed after its connection
-    // failed. Its sequence is monotonic within a tab session, so one high-water
-    // mark per session keeps all older late echoes non-actionable without retaining
-    // one tombstone per failed save.
-    retirePendingSelfEcho(clientId) {
-        const released = this.releasePendingSelfEcho(clientId)
-        if (released) this.observeRetiredSelfEcho(clientId)
-        return released
-    }
-
-    lastTopicSaveClientIdParts(clientId) {
-        const match = String(clientId || "").match(/^([A-Za-z0-9-]+)\.([1-9]\d*)\.[A-Za-z0-9-]+$/)
-        if (!match) return null
-
-        return { sessionId: match[1], sequence: Number(match[2]) }
-    }
-
-    observeRetiredSelfEcho(clientId) {
-        const parts = this.lastTopicSaveClientIdParts(clientId)
-        if (!parts) return
-
-        const previous = this.retiredSelfEchoSequenceHighWaters.get(parts.sessionId) || 0
-        if (parts.sequence > previous) {
-            this.retiredSelfEchoSequenceHighWaters.set(parts.sessionId, parts.sequence)
-        }
-    }
-
-    isRetiredSelfEcho(clientId) {
-        const parts = this.lastTopicSaveClientIdParts(clientId)
-        if (!parts) return false
-
-        return parts.sequence <= (this.retiredSelfEchoSequenceHighWaters.get(parts.sessionId) || 0)
-    }
-
-    discardSelfEchoMetadata(clientId) {
-        this.cancelAmbiguousPendingSelfEchoRetirement(clientId)
-        this.pendingSelfEchoCreativeIds.delete(clientId)
-        this.pendingSelfEchoTopicIds.delete(clientId)
-        this.pendingSelfEchoPreviousTopicIds.delete(clientId)
-        this.pendingSelfEchoAcknowledgementVersions.delete(clientId)
-        this.pendingSelfEchoRemoteRevisions.delete(clientId)
-        this.possiblyMissedPendingSelfEchoes.delete(clientId)
-        this.possiblyMissedPendingSelfEchoesDuringDisconnect.delete(clientId)
-        this.acknowledgedPendingSelfEchoes.delete(clientId)
-        this.settledSelfEchoes.delete(clientId)
-    }
-
-    // A rejected fetch has an ambiguous server outcome, so retain its claim long
-    // enough for a delayed self-echo. It cannot remain forever, though: a request
-    // that never reached Rails has no echo or revision to resolve it, and would
-    // otherwise defer every later revisioned snapshot on this stream.
-    scheduleAmbiguousPendingSelfEchoRetirement(clientId) {
-        if (!this.pendingSelfEchoes.includes(clientId)) return
-
-        this.cancelAmbiguousPendingSelfEchoRetirement(clientId)
-        const timeout = setTimeout(() => {
-            this.ambiguousPendingSelfEchoRetirements.delete(clientId)
-            const creativeId = this.pendingSelfEchoCreativeIds.get(clientId)
-            if (creativeId === undefined ||
-                this.acknowledgedPendingSelfEchoes.has(clientId) ||
-                this.pendingSelfEchoRemoteRevisions.has(clientId)) return
-
-            this.retirePendingSelfEcho(clientId)
-            this.retryDeferredLastTopicReconciliation(creativeId)
-        }, AMBIGUOUS_SAVE_CLAIM_TIMEOUT)
-        this.ambiguousPendingSelfEchoRetirements.set(clientId, timeout)
-    }
-
-    cancelAmbiguousPendingSelfEchoRetirement(clientId) {
-        const timeout = this.ambiguousPendingSelfEchoRetirements.get(clientId)
-        if (timeout !== undefined) clearTimeout(timeout)
-        this.ambiguousPendingSelfEchoRetirements.delete(clientId)
-    }
-
-    get ambiguousPendingSelfEchoRetirements() {
-        return this.selfEchoState.ambiguousRetirementTimers
-    }
-
-    get retiredSelfEchoSequenceHighWaters() {
-        return this.selfEchoState.retiredSequenceHighWaters
-    }
-
-    // An early echo can be the only proof that an in-flight GET predates a
-    // committed save. Once every GET that started before it has finished, the
-    // tombstone has no ordering work left and must not accumulate in a long-lived
-    // popup controller. Compare the save version captured by each active load,
-    // not its unrelated request sequence number.
-    discardSettledSelfEchoesNoLongerNeeded() {
-        for (const clientId of [...this.settledSelfEchoes]) {
-            const acknowledgementVersion = this.pendingSelfEchoAcknowledgementVersions.get(clientId)
-            const hasOlderLoad = [...this.activeLoadAcknowledgementVersions.values()].some(
-                loadAcknowledgementVersion => loadAcknowledgementVersion < acknowledgementVersion
-            )
-            if (!hasOlderLoad) this.discardSelfEchoMetadata(clientId)
-        }
-    }
-
+    // --- Self-echo claims (./topics/self_echo_claims, ./topics/self_echo_ordering)
+    //
     // Ids of saves this client has made and not yet seen come back. The echo of
     // our own save is not news: it names what we already asked for, and by the
     // time it arrives the user may have picked something else — applying it
     // then reverts the newer pick and persists the older topic over it.
-    get pendingSelfEchoes() {
-        return this.selfEchoState.pendingIds
+
+    get selfEchoClaims() {
+        return this._selfEchoClaims || (this._selfEchoClaims = new SelfEchoClaims(this))
     }
 
-    get pendingSelfEchoCreativeIds() {
-        return this.selfEchoState.creativeIds
+    get selfEchoOrdering() {
+        return this._selfEchoOrdering || (this._selfEchoOrdering = new SelfEchoOrdering(this))
     }
 
-    get pendingSelfEchoTopicIds() {
-        return this.selfEchoState.topicIds
+    consumeSelfEcho(clientId, lastTopicRevision) { return this.selfEchoClaims.consume(clientId, lastTopicRevision) }
+
+    releasePendingSelfEcho(clientId) { return this.selfEchoClaims.release(clientId) }
+
+    retirePendingSelfEcho(clientId) { return this.selfEchoClaims.retire(clientId) }
+
+    isRetiredSelfEcho(clientId) { return this.selfEchoClaims.isRetired(clientId) }
+
+    acknowledgePendingSelfEcho(clientId) { this.selfEchoClaims.acknowledge(clientId) }
+
+    scheduleAmbiguousPendingSelfEchoRetirement(clientId) { this.selfEchoClaims.scheduleAmbiguousRetirement(clientId) }
+
+    discardSettledSelfEchoesNoLongerNeeded() { this.selfEchoClaims.discardSettledNoLongerNeeded() }
+
+    releaseAcknowledgedPendingSelfEchoesOutside(effectiveCreativeId) {
+        this.selfEchoClaims.releaseAcknowledgedOutside(effectiveCreativeId)
     }
+
+    remapPendingSelfEchoesForCreative(requestedCreativeId, effectiveCreativeId) {
+        this.selfEchoClaims.remapForCreative(requestedCreativeId, effectiveCreativeId)
+    }
+
+    isLastTopicSaveFromThisTab(clientId) { return isLastTopicSaveFromThisTab(clientId) }
+
+    latestPendingSelfEchoTopicIdFor(creativeId, snapshotTopicId, acknowledgedSaveVersion, snapshotTopicRevision) {
+        return this.selfEchoOrdering.latestTopicIdFor(creativeId, snapshotTopicId, acknowledgedSaveVersion, snapshotTopicRevision)
+    }
+
+    pendingPickWasSupersededWhileClosed(creativeId, snapshotTopicId, snapshotTopicRevision) {
+        return this.selfEchoOrdering.pendingPickWasSupersededWhileClosed(creativeId, snapshotTopicId, snapshotTopicRevision)
+    }
+
+    hasUnacknowledgedRevisionedSaveFor(creativeId, snapshotTopicRevision) {
+        return this.selfEchoOrdering.hasUnacknowledgedRevisionedSaveFor(creativeId, snapshotTopicRevision)
+    }
+
+    // State aliases. The claim state is owned by LastTopicSelfEchoState and the
+    // save ordering state by LastTopicSaveOrderState; LastTopicSave, the claim
+    // modules and the specs read it through these names.
+    get pendingSelfEchoes() { return this.selfEchoState.pendingIds }
+    get pendingSelfEchoCreativeIds() { return this.selfEchoState.creativeIds }
+    get pendingSelfEchoTopicIds() { return this.selfEchoState.topicIds }
+    get pendingSelfEchoPreviousTopicIds() { return this.selfEchoState.previousTopicIds }
+    get pendingSelfEchoAcknowledgementVersions() { return this.selfEchoState.acknowledgementVersions }
+    get pendingSelfEchoRemoteRevisions() { return this.selfEchoState.remoteRevisions }
+    // A successful response proves the request committed (see SelfEchoClaims#acknowledge).
+    get acknowledgedPendingSelfEchoes() { return this.selfEchoState.acknowledgedIds }
+    // Echoes normally remove their claims. A short-lived tombstone retains the
+    // save order for GETs already in progress when the echo arrived.
+    get settledSelfEchoes() { return this.selfEchoState.settledIds }
+    // In flight when the popup unsubscribed (see SelfEchoClaims#markPossiblyMissed).
+    get possiblyMissedPendingSelfEchoes() { return this.selfEchoState.possiblyMissedIds }
+    // In flight when Action Cable disconnected (see SelfEchoClaims#handleSubscriptionDisconnected).
+    get possiblyMissedPendingSelfEchoesDuringDisconnect() { return this.selfEchoState.possiblyMissedDuringDisconnectIds }
+    get ambiguousPendingSelfEchoRetirements() { return this.selfEchoState.ambiguousRetirementTimers }
+    get retiredSelfEchoSequenceHighWaters() { return this.selfEchoState.retiredSequenceHighWaters }
 
     // The last preference observed from the server is the baseline for a save.
     // It belongs to an effective creative stream: a controller can move between
     // creatives before the next fetch resolves, and one stream's preference is
     // never evidence about another stream.
-    get lastKnownRemoteTopicId() {
-        return this.lastKnownRemoteTopicIdFor(this.effectiveCreativeId)
-    }
-
-    set lastKnownRemoteTopicId(value) {
-        this.setLastKnownRemoteTopicId(this.effectiveCreativeId, value)
-    }
-
-    lastKnownRemoteTopicIdFor(creativeId) {
-        return this.saveOrderState.lastKnownTopicIdFor(creativeId)
-    }
-
-    setLastKnownRemoteTopicId(creativeId, value) {
-        this.saveOrderState.setLastKnownTopicId(creativeId, value)
-    }
-
-    get lastKnownRemoteTopicIds() {
-        return this.saveOrderState.lastKnownRemoteTopicIds
-    }
-
+    get lastKnownRemoteTopicId() { return this.lastKnownRemoteTopicIdFor(this.effectiveCreativeId) }
+    set lastKnownRemoteTopicId(value) { this.setLastKnownRemoteTopicId(this.effectiveCreativeId, value) }
+    lastKnownRemoteTopicIdFor(creativeId) { return this.saveOrderState.lastKnownTopicIdFor(creativeId) }
+    setLastKnownRemoteTopicId(creativeId, value) { this.saveOrderState.setLastKnownTopicId(creativeId, value) }
+    get lastKnownRemoteTopicIds() { return this.saveOrderState.lastKnownRemoteTopicIds }
     // Action Cable is ordered only within a connection. A delayed older message
     // can therefore arrive after a newer GET, response, or broadcast. Keep the
     // server-issued revision per effective stream and never apply it backward.
-    observeLastTopicRevision(creativeId, revision) {
-        return this.saveOrderState.observeRevision(creativeId, revision)
-    }
-
-    get highestLastTopicRevisions() {
-        return this.saveOrderState.highestRevisions
-    }
-
+    observeLastTopicRevision(creativeId, revision) { return this.saveOrderState.observeRevision(creativeId, revision) }
+    get highestLastTopicRevisions() { return this.saveOrderState.highestRevisions }
     // The server resolves TopicsChannel subscriptions for linked shells to their
     // origin stream. Keep that result separately from the popup-scoped dataset:
     // the latter is deliberately cleared while a replacement load is pending.
-    get knownEffectiveCreativeIds() {
-        return this.saveOrderState.knownEffectiveCreativeIds
-    }
-
-    get pendingSelfEchoPreviousTopicIds() {
-        return this.selfEchoState.previousTopicIds
-    }
-
-    get pendingSelfEchoAcknowledgementVersions() {
-        return this.selfEchoState.acknowledgementVersions
-    }
-
+    get knownEffectiveCreativeIds() { return this.saveOrderState.knownEffectiveCreativeIds }
     // The preference row id distinguishes a record recreated after clearing the
     // selection; the per-row revision orders saves made while it exists. Together
     // they are a server-issued ordering token, rather than an inference from a
     // topic id that can repeat in an ABA change (Main -> Alpha -> Main).
-    normalizeLastTopicRevision(value) {
-        return this.saveOrderState.normalizeRevision(value)
-    }
+    normalizeLastTopicRevision(value) { return this.saveOrderState.normalizeRevision(value) }
+    get activeLoadAcknowledgementVersions() { return this.saveOrderState.activeLoadAcknowledgementVersions }
+    get saveAcknowledgementVersion() { return this.saveOrderState.acknowledgementVersion }
+    set saveAcknowledgementVersion(value) { this.saveOrderState.acknowledgementVersion = value }
 
     isPersistedAllMessagesSelection(topicId, allMessages) {
         return !topicId && allMessages === true
-    }
-
-    compareLastTopicRevisions(left, right) {
-        return this.saveOrderState.compareRevisions(left, right)
-    }
-
-    get pendingSelfEchoRemoteRevisions() {
-        return this.selfEchoState.remoteRevisions
-    }
-
-    // Echoes normally remove their claims. A short-lived tombstone retains the
-    // save order for GETs already in progress when the echo arrived.
-    get settledSelfEchoes() {
-        return this.selfEchoState.settledIds
-    }
-
-    get activeLoadAcknowledgementVersions() {
-        return this.saveOrderState.activeLoadAcknowledgementVersions
-    }
-
-    get saveAcknowledgementVersion() {
-        return this.saveOrderState.acknowledgementVersion
-    }
-
-    set saveAcknowledgementVersion(value) {
-        this.saveOrderState.acknowledgementVersion = value
-    }
-
-    // These claims were already in flight when the popup unsubscribed. If their
-    // response arrives while the popup remains closed, the broadcast necessarily
-    // went into that gap. A replacement subscription can receive an echo when it
-    // reopens before the response arrives, though.
-    get possiblyMissedPendingSelfEchoes() {
-        return this.selfEchoState.possiblyMissedIds
-    }
-
-    // A broadcast sent after Action Cable disconnects is not replayed after the
-    // connection returns. Keep unresolved saves until their HTTP outcome tells us
-    // whether one could have been sent in that gap; acknowledged saves can be
-    // retired immediately because their broadcast has already been sent.
-    get possiblyMissedPendingSelfEchoesDuringDisconnect() {
-        return this.selfEchoState.possiblyMissedDuringDisconnectIds
-    }
-
-    handleTopicsSubscriptionDisconnected() {
-        const deferredCreativeIds = new Set()
-        for (const clientId of [...this.pendingSelfEchoes]) {
-            const creativeId = this.pendingSelfEchoCreativeIds.get(clientId)
-            if (creativeId === undefined) continue
-
-            if (!this.acknowledgedPendingSelfEchoes.has(clientId)) {
-                this.possiblyMissedPendingSelfEchoesDuringDisconnect.add(clientId)
-                continue
-            }
-
-            this.setLastKnownRemoteTopicId(creativeId, this.pendingSelfEchoTopicIds.get(clientId))
-            this.retirePendingSelfEcho(clientId)
-            deferredCreativeIds.add(creativeId)
-        }
-        for (const creativeId of deferredCreativeIds) {
-            this.retryDeferredLastTopicReconciliation(creativeId)
-        }
-    }
-
-    markPendingSelfEchoesAsPossiblyMissed() {
-        for (const clientId of this.pendingSelfEchoes) {
-            if (!this.acknowledgedPendingSelfEchoes.has(clientId)) {
-                this.possiblyMissedPendingSelfEchoes.add(clientId)
-            }
-        }
-    }
-
-    // A successful response means the broadcast was already sent. Once this
-    // popup unsubscribes, that echo cannot be replayed to settle its claim, so
-    // retaining the acknowledgement metadata would leak it indefinitely.
-    releaseAcknowledgedPendingSelfEchoes() {
-        for (const clientId of [...this.pendingSelfEchoes]) {
-            if (this.acknowledgedPendingSelfEchoes.has(clientId)) {
-                this.releasePendingSelfEcho(clientId)
-            }
-        }
-    }
-
-    // A new requested creative initially has no client-side effective stream
-    // entry. Its subscription may still resolve server-side to the stream of a
-    // pending save, so do not release that claim until this GET supplies the
-    // effective id. Once it does, an acknowledged claim on another stream can
-    // no longer receive an echo on this subscription and must not be retained.
-    releaseAcknowledgedPendingSelfEchoesOutside(effectiveCreativeId) {
-        const streamCreativeId = String(effectiveCreativeId)
-        for (const clientId of [...this.pendingSelfEchoes]) {
-            if (this.pendingSelfEchoCreativeIds.get(clientId) !== streamCreativeId &&
-                this.acknowledgedPendingSelfEchoes.has(clientId)) {
-                this.releasePendingSelfEcho(clientId)
-            }
-        }
-    }
-
-    // A successful response proves the request committed. A close before the
-    // response means the matching broadcast was missed and can be retired; an
-    // open popup keeps its id long enough to consume an echo still in flight,
-    // without allowing it to override a later reopen snapshot.
-    get acknowledgedPendingSelfEchoes() {
-        return this.selfEchoState.acknowledgedIds
-    }
-
-    acknowledgePendingSelfEcho(clientId) {
-        if (this.pendingSelfEchoes.includes(clientId)) {
-            this.possiblyMissedPendingSelfEchoes.delete(clientId)
-            this.acknowledgedPendingSelfEchoes.add(clientId)
-        }
-    }
-
-    latestPendingSelfEchoTopicIdFor(creativeId, snapshotTopicId, acknowledgedSaveVersion, snapshotTopicRevision) {
-        const streamCreativeId = String(creativeId)
-        let topicId = snapshotTopicId
-        let found = false
-        const orderingClaimIds = [ ...this.pendingSelfEchoes, ...this.settledSelfEchoes ]
-        const remainingClaimIds = new Set(orderingClaimIds)
-
-        // Saves are serialized, so each claim records the topic written by the
-        // previous claim. A stale response can predate more than one completed
-        // save; follow that chain instead of restoring only its first successor.
-        // A claim acknowledged before this load began describes an older snapshot
-        // and cannot advance it.
-        for (;;) {
-            const clientId = orderingClaimIds.find(id => {
-                if (!remainingClaimIds.has(id)) return false
-                const acknowledgedAfterLoadStarted =
-                    this.acknowledgedPendingSelfEchoes.has(id) &&
-                    this.pendingSelfEchoAcknowledgementVersions.get(id) > acknowledgedSaveVersion
-                const revisionComparison = this.compareLastTopicRevisions(
-                    this.pendingSelfEchoRemoteRevisions.get(id),
-                    snapshotTopicRevision
-                )
-                return this.pendingSelfEchoCreativeIds.get(id) === streamCreativeId &&
-                    (!this.acknowledgedPendingSelfEchoes.has(id) || acknowledgedAfterLoadStarted) &&
-                    (revisionComparison === null
-                        ? this.pendingSelfEchoPreviousTopicIds.get(id) === topicId
-                        : revisionComparison > 0)
-            })
-            if (!clientId) return found ? topicId : undefined
-
-            found = true
-            remainingClaimIds.delete(clientId)
-            topicId = this.pendingSelfEchoTopicIds.get(clientId)
-        }
-    }
-
-    // A pick made before this replacement load normally outranks its answer: the
-    // answer may simply predate the save. A claim that was in flight across a
-    // close is the exception. When the snapshot has advanced from that save's
-    // known baseline, the closed stream missed a newer cross-session write, so
-    // replaying the local pick would immediately write the old topic back.
-    pendingPickWasSupersededWhileClosed(creativeId, snapshotTopicId, snapshotTopicRevision) {
-        if (!this._pendingPick) return false
-
-        const streamCreativeId = String(creativeId)
-        return [ ...this.pendingSelfEchoes, ...this.settledSelfEchoes ].some(clientId => {
-            if (!this.possiblyMissedPendingSelfEchoes.has(clientId) ||
-                this.pendingSelfEchoCreativeIds.get(clientId) !== streamCreativeId ||
-                this.pendingSelfEchoTopicIds.get(clientId) !== this._pendingPick.topicId) return false
-
-            const revisionComparison = this.compareLastTopicRevisions(
-                snapshotTopicRevision,
-                this.pendingSelfEchoRemoteRevisions.get(clientId)
-            )
-            return revisionComparison === null
-                ? this.pendingSelfEchoPreviousTopicIds.get(clientId) !== snapshotTopicId
-                : revisionComparison > 0
-        })
-    }
-
-    // A revisioned snapshot can only be compared safely once every local save
-    // involved in that comparison has supplied its revision. Until then an ABA
-    // snapshot can look like the predecessor of an in-flight save by topic id.
-    hasUnacknowledgedRevisionedSaveFor(creativeId, snapshotTopicRevision) {
-        if (!snapshotTopicRevision) return false
-
-        const streamCreativeId = String(creativeId)
-        return this.pendingSelfEchoes.some(clientId =>
-            this.pendingSelfEchoCreativeIds.get(clientId) === streamCreativeId &&
-            !this.acknowledgedPendingSelfEchoes.has(clientId) &&
-            !this.pendingSelfEchoRemoteRevisions.has(clientId)
-        )
     }
 
     get deferredLastTopicReconciliations() {
@@ -2082,10 +919,6 @@ export default class extends Controller {
     // claiming its own echo when the user returns to it.
     subscriptionGenerationFor(creativeId) {
         return this.saveOrderState.subscriptionGenerationFor(creativeId)
-    }
-
-    bumpSubscriptionGenerationFor(creativeId) {
-        this.saveOrderState.bumpSubscriptionGeneration(creativeId)
     }
 
     get subscriptionGenerations() {
@@ -2126,76 +959,13 @@ export default class extends Controller {
             { channel: 'TopicsChannel', creative_id: this.creativeId },
             {
                 received: (data) => this.handleTopicMessage(data),
-                disconnected: () => this.handleTopicsSubscriptionDisconnected(),
+                disconnected: () => this.selfEchoClaims.handleSubscriptionDisconnected(),
                 // A refused subscription is different: it is not retried, so
                 // nothing outstanding or queued on this stream can ever settle.
                 // Claims for another creative may still settle if the popup returns.
-                rejected: () => this.dropPendingSelfEchoesForCreative(creativeId),
+                rejected: () => this.selfEchoClaims.dropForCreative(creativeId),
             }
         )
-    }
-
-    dropPendingSelfEchoes() {
-        const streamCreativeIds = new Set([
-            ...this.pendingSelfEchoCreativeIds.values(),
-            ...this.subscriptionGenerations.keys(),
-        ])
-        this.pendingSelfEchoes.length = 0
-        this.pendingSelfEchoCreativeIds.clear()
-        this.pendingSelfEchoTopicIds.clear()
-        this.pendingSelfEchoPreviousTopicIds.clear()
-        this.pendingSelfEchoAcknowledgementVersions.clear()
-        this.pendingSelfEchoRemoteRevisions.clear()
-        this.possiblyMissedPendingSelfEchoes.clear()
-        this.possiblyMissedPendingSelfEchoesDuringDisconnect.clear()
-        this.acknowledgedPendingSelfEchoes.clear()
-        this.settledSelfEchoes.clear()
-        this.retiredSelfEchoSequenceHighWaters.clear()
-        // Emptying the array cannot reach a claim that has not been taken yet.
-        // A save waiting its turn on the chain takes one when it runs, and by
-        // then every stream has gone; its stream generation tells it so.
-        for (const creativeId of streamCreativeIds) {
-            this.bumpSubscriptionGenerationFor(creativeId)
-        }
-    }
-
-    dropPendingSelfEchoesForCreative(creativeId) {
-        const streamCreativeId = String(creativeId)
-        const clientIds = new Set([
-            ...this.pendingSelfEchoes,
-            ...this.settledSelfEchoes,
-        ].filter(clientId => this.pendingSelfEchoCreativeIds.get(clientId) === streamCreativeId))
-
-        this.selfEchoState.pendingIds = this.pendingSelfEchoes.filter(clientId => !clientIds.has(clientId))
-        for (const clientId of clientIds) this.discardSelfEchoMetadata(clientId)
-        this.bumpSubscriptionGenerationFor(streamCreativeId)
-    }
-
-    // A save can begin before a linked shell's topics response reveals that it
-    // shares its origin's preference stream. Re-key that claim before pruning
-    // so its identified echo remains recognisable on the resolved stream.
-    remapPendingSelfEchoesForCreative(requestedCreativeId, effectiveCreativeId) {
-        const requestedId = String(requestedCreativeId)
-        const resolvedId = String(effectiveCreativeId)
-        if (requestedId === resolvedId) return
-        const requestedBaseline = this.lastKnownRemoteTopicIds.get(requestedId)
-        if (requestedBaseline !== undefined) {
-            if (!this.lastKnownRemoteTopicIds.has(resolvedId)) {
-                this.lastKnownRemoteTopicIds.set(resolvedId, requestedBaseline)
-            }
-            this.lastKnownRemoteTopicIds.delete(requestedId)
-        }
-        const requestedRevision = this.highestLastTopicRevisions.get(requestedId)
-        if (requestedRevision) {
-            this.observeLastTopicRevision(resolvedId, requestedRevision)
-            this.highestLastTopicRevisions.delete(requestedId)
-        }
-
-        for (const clientId of [ ...this.pendingSelfEchoes, ...this.settledSelfEchoes ]) {
-            if (this.pendingSelfEchoCreativeIds.get(clientId) === requestedId) {
-                this.pendingSelfEchoCreativeIds.set(clientId, resolvedId)
-            }
-        }
     }
 
     unsubscribe({ preservePendingSelfEchoes = false } = {}) {
@@ -2207,12 +977,7 @@ export default class extends Controller {
         // The stream is per creative, so echoes still owed to us on the one we
         // are leaving are not coming and nothing can settle their claims.
         // Unlike a dropped connection, there is no reconnect to wait for.
-        if (!preservePendingSelfEchoes) this.dropPendingSelfEchoes()
-    }
-
-    followBroadcastTopic(id, orphanedSelfEcho) {
-        this.reloadTopicSelection.clear(this.creativeId)
-        this.selectTopic(id, orphanedSelfEcho ? { pick: false, persist: false } : undefined)
+        if (!preservePendingSelfEchoes) this.selfEchoClaims.dropAll()
     }
 
     handleTopicMessage(data) {
@@ -2227,70 +992,7 @@ export default class extends Controller {
         }
 
         if (action === "last_topic_changed") {
-            // Broadcast is already scoped to the current user via user-specific channel
-            const newTopicId = data.last_topic_id ? String(data.last_topic_id) : ""
-            const allMessages = data.last_topic_all_messages === true
-            const lastTopicRevision = this.normalizeLastTopicRevision(data.last_topic_revision)
-            // A retired ambiguous save remains non-actionable, but it can still have
-            // committed after the request failed. Its revision must advance this
-            // stream's high-water mark so an older in-flight GET cannot restore the
-            // preference from before that save.
-            if (!this.pendingSelfEchoes.includes(data.client_id) && this.isRetiredSelfEcho(data.client_id)) {
-                this.observeLastTopicRevision(this.effectiveCreativeId, lastTopicRevision)
-                return
-            }
-            // A linked shell can receive an echo before its load resolves the origin.
-            // The claim already knows that effective stream, while effectiveCreativeId
-            // still names the shell; advance the baseline on the claimed stream.
-            const claimedEffectiveCreativeId = this.pendingSelfEchoCreativeIds.get(data.client_id) || this.effectiveCreativeId
-            const isCurrentRevision = this.observeLastTopicRevision(
-                claimedEffectiveCreativeId,
-                lastTopicRevision
-            )
-            const consumedSelfEcho = this.consumeSelfEcho(data.client_id, lastTopicRevision)
-            const orphanedSelfEcho = !consumedSelfEcho && this.isLastTopicSaveFromThisTab(data.client_id)
-            const hasNewerPendingPick = this.reloadTopicSelection.hasPendingPickFor(claimedEffectiveCreativeId)
-            if (consumedSelfEcho || (orphanedSelfEcho && hasNewerPendingPick)) {
-                if (isCurrentRevision) {
-                    this.setLastKnownRemoteTopicId(claimedEffectiveCreativeId, newTopicId)
-                }
-                this.retryDeferredLastTopicReconciliation(claimedEffectiveCreativeId)
-                return
-            }
-            if (!isCurrentRevision) return
-            this.setLastKnownRemoteTopicId(this.effectiveCreativeId, newTopicId)
-            // A deep-link restore may have queued a write even when this broadcast
-            // repeats the preference already in serverLastTopicId. The sibling
-            // session still established that preference, so the queued one-shot link
-            // must not write itself back over it.
-            if (this.hasDeepLinkSelection) this.cancelPendingSaveLastTopic()
-            const explicitSelectionChanged = allMessages !== this._explicitAllMessagesSelection
-            this._explicitAllMessagesSelection = allMessages
-            if (newTopicId !== this.serverLastTopicId || explicitSelectionChanged) {
-                this.serverLastTopicId = newTopicId
-                // Another session moved the preference; nobody clicked in this
-                // popup. A deep link outranks the preference in the getter, so
-                // following the broadcast would light a chip the getter does not
-                // name — and selectTopic() writes through the setter, which
-                // releases that link on the way. It is a one-shot pointer with
-                // nowhere to be recovered from: ?topic_id= is dropped from the
-                // URL, so not even a reload gets the linked conversation back.
-                // Record the preference, leave the view where the link put it.
-                //
-                // Every selection queues a save, restores included, so landing
-                // on the link 500ms ago left one holding the linked topic. It
-                // describes a selection this popup has just conceded is not the
-                // preference; letting it land would write the link back over
-                // what the other session set. Following the broadcast re-arms
-                // the debounce with the broadcast's own value, so only the path
-                // that does not follow has anything to cancel.
-                if (!this.hasDeepLinkSelection) {
-                    // The save belonged to the controller Turbo replaced, not to a
-                    // new pick in this one. Reflect its committed preference without
-                    // creating another pending pick or writing it back to the server.
-                    this.followBroadcastTopic(newTopicId, orphanedSelfEcho)
-                }
-            }
+            handleLastTopicChanged(this, data)
             return
         }
 
@@ -2352,102 +1054,11 @@ export default class extends Controller {
         }
     }
 
-    reorderTopicsFromServer(topicIds) {
-        if (!topicIds || !Array.isArray(topicIds)) return
+    reorderTopicsFromServer(topicIds) { listUpdates.reorderTopicsFromServer(this, topicIds) }
 
-        const reorderedTopics = []
-        topicIds.forEach(id => {
-            const topic = this.topics.find(t => String(t.id) === String(id))
-            if (topic) reorderedTopics.push(topic)
-        })
+    updateTopicInList(updatedTopic) { listUpdates.updateTopicInList(this, updatedTopic) }
 
-        // Add any topics not in the list (shouldn't happen, but safety)
-        this.topics.forEach(topic => {
-            if (!reorderedTopics.find(t => String(t.id) === String(topic.id))) {
-                reorderedTopics.push(topic)
-            }
-        })
-
-        this.topics = reorderedTopics
-        this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-        this.restoreSelection()
-    }
-
-    // Archived chips show the loop marker too, so their broadcasts apply as well.
-    updateTopicInList(updatedTopic) {
-        if (!mergeListedTopic([this.topics || [], this.archivedTopics || []], updatedTopic)) return
-
-        this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-        this.restoreSelection()
-        // A loop marker (⚡) or name change also shows in an open topic list.
-        this.refreshOpenTopicListPopup()
-    }
-
-    removeTopic(topicId) {
-        if (!topicId || reloadDeletedReservedTopic(this, topicId)) return
-
-        // loadTopics clears its cache before awaiting the response. If a
-        // deletion arrives in that window, the local filter has nothing to
-        // retain and the old response must not rebuild the deleted chip. A
-        // replacement load both invalidates that response and refills the strip.
-        const topicLoadInFlight = this.activeLoadAcknowledgementVersions.has(this._loadTopicsVersion)
-        const topics = this.topics || []
-        const archivedTopics = this.archivedTopics || []
-        const removedCurrentSelection = String(this.currentTopicId) === String(topicId)
-        if (topicLoadInFlight) {
-            if (removedCurrentSelection) {
-                this.fallbackFromRemovedTopic(topicId)
-                this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
-            }
-            // The cache is intentionally incomplete while loadTopics awaits.
-            // Restoring against it can replace a distinct preference hidden
-            // behind the removed deep link with Main. Let the replacement
-            // response provide the authoritative list before restoring.
-            this.loadTopics()
-            return
-        }
-        const nextTopics = topics.filter((topic) => String(topic.id) !== String(topicId))
-        // An archived topic is deletable and now selectable, so the "deleted"
-        // broadcast has to reach this cache too — nothing else does. It is the
-        // only removal path that runs without a loadTopics(), so a topic dropped
-        // from here would keep an openable chip and, through pruneArchivedBadges
-        // never running, a lit toggle for a conversation that no longer exists.
-        const nextArchivedTopics = archivedTopics.filter((topic) => String(topic.id) !== String(topicId))
-        if (nextTopics.length === topics.length && nextArchivedTopics.length === archivedTopics.length &&
-            !removedCurrentSelection) return
-
-        this.topics = nextTopics
-        this.archivedTopics = nextArchivedTopics
-        this.pruneArchivedBadges()
-        if (removedCurrentSelection) {
-            this.fallbackFromRemovedTopic(topicId)
-            this.dispatch("change", { detail: { topicId: "", mainTopicId: this.mainTopicId } })
-        }
-
-        this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-        this.restoreSelection()
-    }
-
-    async createTopicAndMoveComments(commentIds, topicName = null) {
-        if (!this.creativeId) return
-
-        const name = topicName || await fetchNextTopicName(this.creativeId)
-        if (!name) return
-
-        const result = await createTopicWithComments(this.creativeId, name, commentIds)
-        if (result.ok) {
-            await this.selectCreatedTopic(result.topic.id)
-            this.dispatch("change", { detail: { topicId: result.topic.id, mainTopicId: this.mainTopicId } })
-
-            // Clear selection in list controller
-            const listController = this.application.getControllerForElementAndIdentifier(
-                this.element, 'comments--list'
-            )
-            if (listController) listController.clearSelection()
-        } else {
-            alertDialog(result.error)
-        }
-    }
+    removeTopic(topicId) { listUpdates.removeTopic(this, topicId) }
 
     // Localized strings are handed down from the ERB partial as data
     // attributes; the English literals are last-resort fallbacks for when the
@@ -2464,121 +1075,5 @@ export default class extends Controller {
             restore_error: this.element.dataset.topicRestoreError || 'Unable to restore the topic.'
         }
         return translations[key] || key
-    }
-
-    // Clicking the avatar of an assigned agent releases the assignment. The avatar
-    // sits inside the topic tag, so the click must not also fall through to
-    // selecting that topic.
-    async clearTopicPrimaryAgent(event) {
-        event.preventDefault()
-        event.stopPropagation()
-
-        const topicId = event.currentTarget.dataset.id
-        if (!topicId) return
-
-        const topic = (this.topics || []).find(t => String(t.id) === String(topicId))
-        const agentName = topic?.primary_agent?.name || ''
-
-        const confirmed = await confirmDialog(
-            this._i18n('clear_agent_confirm').replace('%{name}', agentName)
-        )
-        if (!confirmed) return
-
-        await this.setTopicPrimaryAgent(topicId, null)
-    }
-
-    // Pass agent === null to release the topic's assignment.
-    async setTopicPrimaryAgent(topicId, agent) {
-        if (!this.creativeId) return
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics/${topicId}/set_primary_agent`, {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                },
-                body: JSON.stringify({ agent_id: agent ? agent.id : null })
-            })
-
-            const data = await response.json().catch(() => ({}))
-
-            if (!response.ok) {
-                alertDialog(data.error || this._i18n("set_agent_error"))
-                return
-            }
-
-            // Render the avatar from the response rather than waiting for the
-            // WebSocket broadcast. A dropped broadcast (e.g. the topics channel
-            // subscription was refused) would otherwise leave the avatar
-            // invisible until the next page load. The broadcast still runs and
-            // propagates the change to other connected users; re-applying it
-            // here is a no-op merge.
-            if (data.topic) this.updateTopicInList(data.topic)
-        } catch (e) {
-            console.error('Error setting primary agent', e)
-            alertDialog(this._i18n("set_agent_error"))
-        }
-    }
-
-    async createTopicWithAgent(agent) {
-        if (!this.creativeId) return
-
-        const topicName = `Talk to ${agent.name}`
-
-        try {
-            const response = await fetch(`/creatives/${this.creativeId}/topics`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
-                },
-                body: JSON.stringify({ topic: { name: topicName }, agent_id: agent.id })
-            })
-
-            if (response.ok) {
-                const topic = await response.json()
-                await this.selectCreatedTopic(topic.id)
-                this.dispatch("change", { detail: { topicId: topic.id, mainTopicId: this.mainTopicId } })
-            } else {
-                // Dropping an agent that has no feedback access here is now
-                // refused (it would mute the topic), and that is a user mistake
-                // with a fix — sharing the creative. A console line would leave
-                // the drop looking like it silently did nothing.
-                const data = await response.json().catch(() => ({}))
-                const message = data.errors?.[0] || data.error
-                console.error('Failed to create topic with agent', message)
-                alertDialog(message || this._i18n('create_error'))
-            }
-        } catch (e) {
-            console.error('Error creating topic with agent', e)
-            alertDialog(this._i18n('create_error'))
-        }
-    }
-
-    // When topicId is given the avatar doubles as the release control: clicking it
-    // unassigns the agent from the topic. Pass null to render it as a plain badge
-    // (viewers who cannot manage topics).
-    renderAgentAvatar(agent, topicId = null) {
-        const size = 16
-        const releasable = topicId !== null && topicId !== undefined
-        const title = releasable
-            ? this._i18n('agent_assigned_title').replace('%{name}', agent.name)
-            : agent.name
-        const releaseAttrs = releasable
-            ? ` data-action="click->comments--topics#clearTopicPrimaryAgent" data-id="${this.escapeAttr(String(topicId))}" role="button"`
-            : ''
-        let html = `<span class="avatar-wrapper topic-agent-avatar-wrapper${releasable ? ' topic-agent-avatar-releasable' : ''}"${releaseAttrs} style="width:${size}px;height:${size}px;" title="${this.escapeAttr(title)}">`
-        html += `<img src="${this.escapeAttr(agent.avatar_url)}" alt="" width="${size}" height="${size}" class="topic-agent-avatar" style="border-radius:50%;vertical-align:middle;">`
-        if (agent.default_avatar) {
-            html += `<span class="avatar-initial">${this.escapeAttr(agent.initial)}</span>`
-        }
-        html += `</span>`
-        return html
-    }
-
-    escapeAttr(str) {
-        if (!str) return ''
-        return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     }
 }

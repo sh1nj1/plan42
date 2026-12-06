@@ -1,4 +1,5 @@
 import {
+  $getSelection,
   $isRangeSelection,
   $isTextNode,
   $isRootOrShadowRoot
@@ -55,4 +56,16 @@ export function isSelectionAtDocumentEnd(selection) {
   }
 
   return !!node && $isRootOrShadowRoot(node)
+}
+
+// Whether the caret sits at the very start/end of the whole document, read from
+// the editor's current state (used for ArrowUp/ArrowDown row navigation).
+export function selectionBoundary(editor) {
+  return editor.getEditorState().read(() => {
+    const selection = $getSelection()
+    return {
+      atStart: isSelectionAtDocumentStart(selection),
+      atEnd: isSelectionAtDocumentEnd(selection)
+    }
+  })
 }

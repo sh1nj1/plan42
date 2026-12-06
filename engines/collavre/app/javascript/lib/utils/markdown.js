@@ -2,38 +2,44 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { addTableDownloadButtons } from './table_download'
 
-// Prism syntax highlighting for ALL rendered code blocks. The Lexical editor
-// highlights code with Prism (@lexical/code) and tags each token with a
-// `lexical-token-*` class (see lib/editor/code_token_theme.js). Every other
-// surface that renders a fenced block — the rendered creative description, the
-// markdown-mode preview, and chat/comments — tokenizes with the SAME Prism
-// instance, the SAME language components @lexical/code loads, and the SAME
-// token→class map, so a code block looks identical everywhere. The shared
-// code_languages module below registers the extra grammars @lexical/code omits
-// (ruby, bash, …) on the same Prism singleton and resolves each block's language
-// identically to the editor, so the tokenizers stay aligned.
-import Prism from 'prismjs'
-import 'prismjs/components/prism-clike'
-import 'prismjs/components/prism-javascript'
-import 'prismjs/components/prism-markup'
-import 'prismjs/components/prism-markdown'
-import 'prismjs/components/prism-c'
-import 'prismjs/components/prism-css'
-import 'prismjs/components/prism-objectivec'
-import 'prismjs/components/prism-sql'
-import 'prismjs/components/prism-powershell'
-import 'prismjs/components/prism-python'
-import 'prismjs/components/prism-rust'
-import 'prismjs/components/prism-swift'
-import 'prismjs/components/prism-typescript'
-import 'prismjs/components/prism-java'
-import 'prismjs/components/prism-cpp'
-import { CODE_TOKEN_THEME } from '../editor/code_token_theme'
-import { detectCodeLanguage, normalizeFenceLang } from '../editor/code_languages'
+// Syntax highlighting for ALL rendered code blocks lives in ./code_highlighter
+// (Prism + highlight.js), shared token-for-token with the Lexical editor. It is
+// large, so it is loaded on demand: the first time a code block is rendered (or
+// the inline editor starts) we import it, and blocks rendered before it arrives
+// are emitted as escaped plain code marked `data-highlight-pending`, then
+// highlighted in place once the module loads. After that, rendering is
+// synchronous and produces exactly the markup it always did.
+import '../editor/prism_manual'
+import { escapeHtmlText } from '../html_escape'
+import { normalizeFenceLang } from '../editor/code_fence_lang'
 
-// We tokenize manually; stop Prism from auto-highlighting `code[class*=language-]`
-// on DOMContentLoaded (which would double-process comment code blocks).
-Prism.manual = true
+let highlighter = null
+let highlighterPromise = null
+
+export function loadCodeHighlighter() {
+  if (!highlighterPromise) {
+    highlighterPromise = import('./code_highlighter').then((module) => {
+      highlighter = module
+      return module
+    }, (error) => {
+      highlighterPromise = null
+      throw error
+    })
+  }
+  return highlighterPromise
+}
+
+function whenHighlighterLoaded(callback) {
+  return loadCodeHighlighter().then(callback, (error) => {
+    console.warn('Code highlighter failed to load:', error)
+  })
+}
+
+// Warm the highlighter without rendering anything (e.g. when editing starts, so
+// markdown rendered for the editor is fully highlighted).
+export function prefetchCodeHighlighter() {
+  return whenHighlighterLoaded(() => {})
+}
 
 // Sanitize language identifier to prevent class attribute injection
 function sanitizeLang(lang) {
@@ -57,19 +63,49 @@ marked.use({
         return `<div class="mermaid-chart">${escaped}</div>`
       }
       // Highlight with the SAME Prism engine + `lexical-token-*` classes the
-      // editor and rendered creative description use (see highlightToLexicalHtml),
+      // editor and rendered creative description use (see code_highlighter.js highlightCode),
       // so a fenced block is colored identically across the markdown-mode preview,
       // chat/comments, the editor, and the rendered creative — one engine, one
       // palette. An explicit fence language is honored verbatim (matching the
       // editor); only genuinely unlabeled blocks are content-detected.
-      const resolved = safeLang ? normalizeFenceLang(safeLang) : detectCodeLanguage(text, '')
-      const highlighted = highlightToLexicalHtml(text, resolved)
-      const langAttr = resolved ? ` lang="${resolved}"` : ''
-      const codeClass = resolved ? ` class="language-${resolved}"` : ''
-      return `<pre${langAttr}><code${codeClass}>${highlighted}</code></pre>`
+      if (!highlighter) return pendingCodeBlock(text, safeLang)
+      const resolved = highlighter.resolveCodeLanguage(text, safeLang)
+      return codeBlockHtml(resolved, '', highlighter.highlightCode(text, resolved))
     }
   }
 })
+
+function codeBlockHtml(lang, codeAttrs, body) {
+  const langAttr = lang ? ` lang="${lang}"` : ''
+  const codeClass = lang ? ` class="language-${lang}"` : ''
+  return `<pre${langAttr}><code${codeClass}${codeAttrs}>${body}</code></pre>`
+}
+
+// Placeholder for a block rendered before the highlighter has loaded: the
+// explicit fence language is kept, content detection waits for the module.
+function pendingCodeBlock(text, lang) {
+  whenHighlighterLoaded(() => highlightPendingBlocks(document))
+  return codeBlockHtml(normalizeFenceLang(lang), ' data-highlight-pending="true"', escapeHtmlText(text))
+}
+
+// Finish blocks emitted by pendingCodeBlock: resolve the language exactly as the
+// renderer would have (detecting unlabeled blocks) and highlight in place.
+function highlightPendingBlocks(root) {
+  root.querySelectorAll('pre code[data-highlight-pending]').forEach((code) => {
+    const pre = code.closest('pre')
+    const cursor = code.querySelector('.streaming-cursor')
+    cursor?.remove()
+    const text = code.textContent
+    const resolved = highlighter.resolveCodeLanguage(text, pre.getAttribute('lang'))
+    if (resolved) {
+      pre.setAttribute('lang', resolved)
+      code.className = `language-${resolved}`
+    }
+    code.innerHTML = sanitize(highlighter.highlightCode(text, resolved))
+    if (cursor) code.append(cursor)
+    code.removeAttribute('data-highlight-pending')
+  })
+}
 
 // Allow the shared Prism `lexical-token-*` span classes through DOMPurify
 DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
@@ -123,61 +159,6 @@ export function renderCommentMarkdown(text) {
   return sanitize(html.trim())
 }
 
-function escapeHtml(text) {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-}
-
-function wrapToken(text, type) {
-  const cls = type ? CODE_TOKEN_THEME[type] : undefined
-  if (!cls) return escapeHtml(text)
-  // Mirror @lexical/code, which splits a token's text on newlines/tabs into
-  // separate highlight nodes (the whitespace between them carries no token
-  // class), so the rendered span structure matches the editor exactly — not
-  // just the colors.
-  return text
-    .split(/(\n|\t)/)
-    .map((piece) =>
-      piece === '\n' || piece === '\t' || piece === ''
-        ? escapeHtml(piece)
-        : `<span class="${cls}">${escapeHtml(piece)}</span>`
-    )
-    .join('')
-}
-
-// Flatten a Prism token stream into `lexical-token-*` span HTML, mirroring how
-// @lexical/code's registerCodeHighlighting assigns exactly ONE class (the
-// nearest enclosing token type) to each leaf text node. `type` is the enclosing
-// token type handed down to bare string leaves, so the rendered view tokenizes
-// and classes identically to the editor.
-function tokensToLexicalHtml(tokens, type) {
-  let html = ''
-  for (const token of tokens) {
-    if (typeof token === 'string') {
-      html += wrapToken(token, type)
-    } else if (typeof token.content === 'string') {
-      const leafType = token.type === 'prefix' && typeof token.alias === 'string'
-        ? token.alias
-        : token.type
-      html += wrapToken(token.content, leafType)
-    } else if (Array.isArray(token.content)) {
-      html += tokensToLexicalHtml(token.content, token.type === 'unchanged' ? undefined : token.type)
-    }
-  }
-  return html
-}
-
-function highlightToLexicalHtml(code, lang) {
-  // No grammar (unlabeled / unsupported language) → render as plaintext rather
-  // than forcing JavaScript, so a block we can't confidently classify isn't
-  // mis-colored as JS.
-  const grammar = lang ? Prism.languages[lang] : null
-  if (!grammar) return escapeHtml(code)
-  return tokensToLexicalHtml(Prism.tokenize(code, grammar), undefined)
-}
-
 // Re-tokenize server-rendered creative description code blocks with Prism.
 //
 // Creative descriptions are rendered server-side by commonmarker. We disable its
@@ -193,6 +174,8 @@ function highlightToLexicalHtml(code, lang) {
 // data migration needed. Idempotent via the `data-hljs-highlighted` marker.
 export function highlightCodeBlocks(container) {
   if (!container) return
+  if (!container.querySelector('pre code:not([data-hljs-highlighted])')) return
+  if (!highlighter) return whenHighlighterLoaded(() => highlightCodeBlocks(container))
   const blocks = container.querySelectorAll('pre code:not([data-hljs-highlighted])')
   blocks.forEach((code) => {
     const pre = code.closest('pre')
@@ -208,11 +191,11 @@ export function highlightCodeBlocks(container) {
     // blocks are content-detected. This keeps edit and view in lock-step; without
     // it the view would re-detect an explicit ```javascript to ruby while the
     // editor honored javascript, and the two would disagree.
-    const resolved = lang ? normalizeFenceLang(lang) : detectCodeLanguage(code.textContent, '')
+    const resolved = highlighter.resolveCodeLanguage(code.textContent, lang)
     // Build the markup ourselves with escaped text and only `lexical-token-*`
     // classes, then sanitize as defense-in-depth (DOMPurify keeps those spans
     // via the class hook and neutralizes anything unexpected).
-    code.innerHTML = sanitize(highlightToLexicalHtml(code.textContent, resolved))
+    code.innerHTML = sanitize(highlighter.highlightCode(code.textContent, resolved))
     code.dataset.hljsHighlighted = 'true'
     // Drop any baked-in inline background (e.g. syntect's dark `<pre style=…>`)
     // so the theme-aware --color-code-bg from code_highlight.css wins.

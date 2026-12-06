@@ -46,5 +46,5 @@ export function mergeListedTopic(lists, update) {
 }
 
 export function topicUnreadBadgeHtml(topic) {
-    return topic.unread_count > 0 ? `<span class="topic-unread-badge">${topic.unread_count}</span>` : ''
+    return topic.unread_count > 0 ? `<span class="topic-unread-badge">${Number(topic.unread_count)}</span>` : ''
 }

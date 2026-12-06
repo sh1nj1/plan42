@@ -1,38 +1,12 @@
 import { LinkNode } from "@lexical/link"
 import { $applyNodeReplacement } from "lexical"
 
-const WORKSPACE_FRAME_ID = "creative-workspace-content"
+// The URL helpers are plain functions shared with the (eagerly loaded) link
+// click navigation; they live outside this Lexical module so that importing
+// them does not pull Lexical into the initial bundle.
+import { creativeIdFromUrl } from "../utils/creative_link_url"
 
-function normalizedMountPath(mountPath) {
-  const value = String(mountPath || "").trim()
-  if (!value || value === "/") return ""
-
-  return `/${value.replace(/^\/+|\/+$/g, "")}`
-}
-
-export function collavreMountPath() {
-  return normalizedMountPath(
-    document.getElementById(WORKSPACE_FRAME_ID)?.dataset.collavreMountPath
-  )
-}
-
-export function creativeIdFromUrl(url, mountPath = collavreMountPath()) {
-  const value = String(url || "")
-  if (!value.startsWith("/") || value.startsWith("//")) return null
-
-  const parsed = new URL(value, "http://collavre.local")
-  const creativeBasePath = `${normalizedMountPath(mountPath)}/creatives`
-  const showPath = parsed.pathname.startsWith(`${creativeBasePath}/`)
-    ? parsed.pathname.slice(creativeBasePath.length)
-    : ""
-  const showMatch = showPath.match(/^\/(\d+)\/?$/)
-  if (showMatch) return Number(showMatch[1])
-
-  if (parsed.pathname.replace(/\/$/, "") !== creativeBasePath) return null
-
-  const id = parsed.searchParams.get("id")
-  return /^\d+$/.test(id || "") ? Number(id) : null
-}
+export { collavreMountPath, creativeIdFromUrl } from "../utils/creative_link_url"
 
 export class CreativeLinkNode extends LinkNode {
   __creativeId
