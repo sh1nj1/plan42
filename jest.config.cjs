@@ -13,6 +13,8 @@ module.exports = {
     // collectCoverageFrom below — but its entity naming is what keeps ratchet
     // keys stable across commits, and that is worth unit tests.
     "<rootDir>/lib",
+    // Build tooling (bundle budget check); tested but not app coverage.
+    "<rootDir>/script",
     // Served production JS outside app/javascript (PWA service worker). Needed so
     // Jest's file crawler discovers it for coverage; no tests live here.
     "<rootDir>/app/views/pwa"

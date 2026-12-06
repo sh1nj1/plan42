@@ -17,7 +17,7 @@ const alertDialog = jest.fn()
 // the session with a pending save, the way typing into Lexical would.
 let editorOptions = null
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: jest.fn((_container, options) => {
     editorOptions = options
     return {

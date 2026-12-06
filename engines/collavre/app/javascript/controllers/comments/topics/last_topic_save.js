@@ -1,3 +1,28 @@
+import { saveLastTopic } from '../../../lib/api/topics'
+
+export const SAVE_REQUEST_TIMEOUT = 5_000
+
+// A request that never settles must not hold every later pick behind it.
+// Its server outcome remains ambiguous, so the caller still retains a short
+// lived echo claim just as it does for a rejected fetch.
+export function saveLastTopicWithTimeout(creativeId, topicId, clientId) {
+	const abortController = new AbortController()
+	const request = Promise.resolve(
+		saveLastTopic(creativeId, topicId, clientId, abortController.signal)
+	).catch(() => null)
+	let timeoutId
+	const timedOutRequest = new Promise(resolve => {
+		timeoutId = setTimeout(() => {
+			// Do not advance the serialized queue while this request can still
+			// reach Rails. An abort makes fetch settle before the next save starts.
+			abortController.abort()
+			request.then(resolve)
+		}, SAVE_REQUEST_TIMEOUT)
+	})
+
+	return Promise.race([request, timedOutRequest]).finally(() => clearTimeout(timeoutId))
+}
+
 export default class LastTopicSave {
 	constructor(topics) {
 		this.topics = topics

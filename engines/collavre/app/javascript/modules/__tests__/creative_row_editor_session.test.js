@@ -9,7 +9,7 @@ import { jest } from '@jest/globals'
 const createInlineEditorMock = jest.fn()
 const createDelegatedClickHandlerMock = jest.fn()
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: createInlineEditorMock,
 }))
 jest.unstable_mockModule('../creative_row_editor_delegated_clicks', () => ({

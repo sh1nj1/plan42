@@ -11,7 +11,7 @@ const createInlineEditorMock = jest.fn()
 const saveMock = jest.fn()
 const alertDialogMock = jest.fn(() => Promise.resolve())
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: createInlineEditorMock,
 }))
 jest.unstable_mockModule('../../lib/api/creatives', () => ({
