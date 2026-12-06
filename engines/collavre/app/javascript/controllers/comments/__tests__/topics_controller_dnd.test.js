@@ -40,9 +40,9 @@ afterEach(() => {
 test('topic source preserves reorder and cross-creative move MIME and reorders from normalized data', async () => {
   const values = {}
   const source = controller.listTarget.querySelector('[data-id="1"]')
-  drag('dragstart', source, values)
+  expect(drag('dragstart', source, values).dataTransfer.effectAllowed).toBe('copyMove')
   expect(values['application/x-topic-id']).toBe('1')
-  expect(JSON.parse(values['application/x-topic-move'])).toEqual({ topicId: '1', sourceCreativeId: '42' })
+  expect(JSON.parse(values['application/x-topic-move'])).toEqual({ topicId: '1', sourceCreativeId: '42', topicName: 'First' })
   drag('drop', controller.listTarget.querySelector('[data-id="2"]'), values)
   await Promise.resolve()
   expect(controller.saveTopicOrder).toHaveBeenCalledWith([2, 1, 3])
@@ -117,4 +117,15 @@ test('topic reorder ignores stale source IDs and accepts placement before a targ
   expect(controller.saveTopicOrder).not.toHaveBeenCalled()
   await controller.handleTopicReorderDrop({ el, ids: ['2'], hit: 'left' })
   expect(controller.saveTopicOrder).toHaveBeenCalledWith([2, 1, 3])
+})
+
+test.each([[false, '1'], [true, '3']])('reference-only topic drag leaves ordering unchanged (manage=%s, topic=%s)', (canManage, topicId) => {
+  controller.renderTopics(controller.topics, canManage)
+  const source = controller.listTarget.querySelector(`[data-id="${topicId}"]`)
+  const values = {}
+  expect(drag('dragstart', source, values).dataTransfer.effectAllowed).toBe('copy')
+  expect(JSON.parse(values['application/x-topic-move'])).toMatchObject({ topicId })
+  const target = controller.listTarget.querySelector('[data-id="2"]')
+  expect(drag('drop', target, values).defaultPrevented).toBe(false)
+  expect(controller.saveTopicOrder).not.toHaveBeenCalled()
 })
