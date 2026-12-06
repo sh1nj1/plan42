@@ -71,7 +71,14 @@
     font-size: var(--text-0);
 }
 
+.comment-user-popup-status.is-offline [data-comment-user-menu-target="statusLabel"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .comment-user-popup-status-dot {
+    flex-shrink: 0;
     width: 7px;
     height: 7px;
     border-radius: 50%;

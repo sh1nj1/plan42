@@ -7,16 +7,13 @@ import csrfFetch from '../../lib/api/csrf_fetch'
 import { alertDialog } from '../../lib/utils/dialog'
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
+import ParticipantRefresh from '../../comments/participant_refresh'
 import { createUserMenu, healthStateFor, healthStateForUserId, userMenuLabels } from '../../comments/user_menu'
 
 const TYPING_TIMEOUT = 3000
 const AGENT_TASK_POLL_INTERVAL = 15000 // Poll active task statuses every 15s
 const STREAMING_HEARTBEAT_TIMEOUT = 5000 // Transition streaming → thinking if no heartbeat
 const PRESENCE_HEARTBEAT_INTERVAL = 30000
-// Agent liveness does not arrive over the presence stream: it is a gateway
-// readiness verdict the server refreshes on its own schedule, for agents nobody
-// has to be looking at. Re-reading the participant list is how it gets here.
-const AGENT_PRESENCE_REFRESH_INTERVAL = 60000
 // The only answers that are evidence the reader lost access to the creative.
 // Everything else a failed fetch can report — offline, a 500, a proxy's error
 // page — is evidence about the network, not about the participant list.
@@ -60,7 +57,7 @@ export default class extends Controller {
     this.agentTaskPollHandle = null
     this.hasPresenceConnected = false
     this.presenceHeartbeatHandle = null
-    this.agentPresenceRefreshHandle = null
+    this.participantRefresh = new ParticipantRefresh()
     this.currentUserId = document.body.dataset.currentUserId
     this.selectedTopicId = null
     this.mainTopicId = null
@@ -85,7 +82,7 @@ export default class extends Controller {
 
   disconnect() {
     this.dnd?.destroy()
-    this.stopAgentPresenceRefresh()
+    this.participantRefresh.stop()
     this._participantLoadVersion += 1
     this._closeParticipantListPopup()
     this.unsubscribe()
@@ -170,7 +167,7 @@ export default class extends Controller {
     this.renderedAllTopicIds = null
     this.renderedAllIncludesLegacy = false
     this.loadParticipants(creativeId)
-    this.startAgentPresenceRefresh()
+    this.participantRefresh.start(() => this.loadParticipants(this.creativeId, { preserveMenus: true }))
     this.subscribe()
     this.renderParticipants([])
     this.renderTypingIndicator()
@@ -237,7 +234,7 @@ export default class extends Controller {
 
   onPopupClosed() {
     this.unsubscribe()
-    this.stopAgentPresenceRefresh()
+    this.participantRefresh.stop()
     this.creativeId = null
     this.resetParticipantState()
     this.resetAgentActivity()
@@ -247,6 +244,7 @@ export default class extends Controller {
   }
 
   resetParticipantState() {
+    this.participantRefresh.clearDeadline()
     this._participantLoadVersion += 1
     this._closeParticipantListPopup()
     this.participantsData = null
@@ -300,6 +298,10 @@ export default class extends Controller {
       .then((data) => {
         if (!this._isCurrentParticipantLoad(loadVersion, creativeId)) return
         this.participantsData = data.users
+        this.participantRefresh.scheduleDeadline(data.users, () => {
+          this.renderParticipants(this.currentPresentIds, { preserveMenus: true })
+          this.dispatchPresenceChanged(this.currentPresentIds)
+        })
         this.canShare = data.can_share
         this.formController?.setCommentPermission(data.can_comment)
         this.renderParticipants(this.currentPresentIds, { preserveMenus })
@@ -325,22 +327,6 @@ export default class extends Controller {
         this.renderParticipants([])
         this.renderTypingIndicator()
       })
-  }
-
-  // A periodic reload, so it preserves the rendered menus: a user with the
-  // profile popup open must not have it torn out from under them once a minute.
-  startAgentPresenceRefresh() {
-    this.stopAgentPresenceRefresh()
-    this.agentPresenceRefreshHandle = setInterval(() => {
-      this.loadParticipants(this.creativeId, { preserveMenus: true })
-    }, AGENT_PRESENCE_REFRESH_INTERVAL)
-  }
-
-  stopAgentPresenceRefresh() {
-    if (this.agentPresenceRefreshHandle) {
-      clearInterval(this.agentPresenceRefreshHandle)
-      this.agentPresenceRefreshHandle = null
-    }
   }
 
   // Chat presence and agent liveness answer different questions and must stay

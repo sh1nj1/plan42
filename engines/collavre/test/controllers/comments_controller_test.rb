@@ -1512,6 +1512,33 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
                  "a human's presence is chat presence, and does not travel here"
   end
 
+  test "participants reports quota recovery until the agent clears its block" do
+    agent = users(:ai_bot)
+    Collavre::CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
+    retry_at = 1.hour.from_now.change(usec: 0)
+
+    [
+      [ { quota_retry_count: 1, quota_blocked_until: retry_at }, { "retry_at" => retry_at.iso8601(3), "exhausted" => false } ],
+      [ { quota_retry_count: 2, quota_blocked_until: retry_at + 1.hour }, { "retry_at" => (retry_at + 1.hour).iso8601(3), "exhausted" => false } ],
+      [ { quota_retry_count: 2, quota_blocked_until: retry_at - 2.hours }, { "retry_at" => (retry_at - 2.hours).iso8601(3), "exhausted" => false } ],
+      [ { quota_retry_count: 4, quota_blocked_until: nil, quota_retry_exhausted: true }, { "retry_at" => nil, "exhausted" => true } ],
+      [ { quota_retry_count: 0, quota_blocked_until: nil, quota_retry_exhausted: false }, nil ]
+    ].each do |attributes, quota|
+      agent.update_columns(attributes)
+      get participants_creative_comments_path(@creative), headers: { "Accept" => "application/json" }
+
+      assert_response :success
+      assert_nil participant_json(@user)["agent_quota"]
+      if quota
+        assert_equal quota, participant_json(agent)["agent_quota"]
+        assert_equal "offline", participant_json(agent)["agent_health_status"]
+        assert_equal false, participant_json(agent)["agent_online"]
+      else
+        assert_nil participant_json(agent)["agent_quota"]
+      end
+    end
+  end
+
   test "participants exposes endpoint health errors independently from dispatch" do
     agent = Collavre::User.create!(
       name: "OpenAI Agent", email: "openai-participants@ai.local", password: SecureRandom.hex(24),

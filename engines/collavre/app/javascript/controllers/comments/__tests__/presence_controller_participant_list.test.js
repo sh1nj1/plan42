@@ -29,6 +29,9 @@ describe('CommentsPresenceController — pinned add/list buttons', () => {
                data-close-label="Close"
                data-participant-online-text="Online"
                data-participant-offline-text="Offline"
+               data-participant-quota-return-text="Offline · Limit · Back %{time}"
+               data-participant-quota-checking-text="Offline · Limit · Checking"
+               data-participant-quota-unscheduled-text="Offline · Limit · Return TBD"
                data-participant-search-placeholder-text="Search users..."
                data-user-menu-open-text="Open %{name}'s profile menu"
                data-user-menu-view-profile-text="View profile"
@@ -102,6 +105,40 @@ describe('CommentsPresenceController — pinned add/list buttons', () => {
         expect(handle.contains(agentMenu.querySelector('.comment-user-popup'))).toBe(false)
         expect(agentMenu.querySelector('.comment-user-popup-guide').textContent)
             .toBe('Drag this avatar to a topic.')
+    })
+
+    test('updates the open profile at the quota deadline and on recovery', async () => {
+        jest.useFakeTimers()
+        try {
+            const retryAt = new Date(Date.now() + 1000)
+            const agent = { ...USERS[1], agent_online: true }
+            const response = (quota) => ({
+                ok: true,
+                json: async () => ({ users: [USERS[0], { ...agent, agent_quota: quota }] })
+            })
+            fetch.mockResolvedValueOnce(response({ retry_at: retryAt.toISOString(), exhausted: false }))
+            controller.currentPresentIds = [agent.id]
+            await controller.loadParticipants()
+            const status = controller.participantsTarget.querySelectorAll('[data-comment-user-menu-target="statusLabel"]')[1]
+            const menu = status.closest('.comment-user-popup')
+            menu.style.display = 'block'
+            const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(retryAt)
+            expect(status.textContent).toBe(`Offline · Limit · Back ${time}`)
+
+            jest.advanceTimersByTime(1000)
+            expect(status.textContent).toBe('Offline · Limit · Checking')
+            expect(menu.style.display).toBe('block')
+
+            fetch.mockResolvedValueOnce(response({ retry_at: null, exhausted: true }))
+            await controller.loadParticipants(undefined, { preserveMenus: true })
+            expect(status.textContent).toBe('Offline · Limit · Return TBD')
+
+            fetch.mockResolvedValueOnce(response(null))
+            await controller.loadParticipants(undefined, { preserveMenus: true })
+            expect(status.textContent).toBe('Online')
+        } finally {
+            jest.useRealTimers()
+        }
     })
 
     test('preserves an open participant menu while presence changes', () => {
