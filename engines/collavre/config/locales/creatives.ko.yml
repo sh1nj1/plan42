@@ -16,10 +16,7 @@ ko:
       index:
         new_creative: 추가
         new_creative_shortcut: 추가 (Enter)
-        new_sub_creative: 하위에 추가
         edit: 수정
-        append_as_parent_creative: 상위에 추가
-        append_below_creative: 아래에 추가
         remove_link: "링크 제거"
         are_you_sure_remove_link: "이 링크를 제거하시겠습니까? 원본 글과 하위 글은 유지됩니다."
         delete: 삭제
@@ -173,8 +170,3 @@ ko:
         go_to_creative: 현재 크리에이티브로 이동
     inbox:
       default_name: 인박스
-    creative_mailer:
-      in_stock:
-        subject: 좋은 소식!
-        message_html: "%{creative} 이 다시 이용 가능합니다."
-        unsubscribe: 구독 취소

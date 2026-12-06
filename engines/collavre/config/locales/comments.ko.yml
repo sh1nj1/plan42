@@ -5,6 +5,7 @@ ko:
       delete_confirm: 이 토픽의 모든 메시지가 삭제됩니다. 확실합니까?
       new_placeholder: 새 토픽
       no_permission: 이 작업을 수행할 권한이 없습니다.
+      invalid_topic_ids: 잘못된 토픽 순서입니다.
       archive: 아카이브
       unarchive: 복원
       archived_topics: "아카이브된 토픽 (%{count}개)"
@@ -47,7 +48,6 @@ ko:
     comments:
       creative_progress: Creative 진행률
       agent_model:
-        label: "에이전트 모델"
         help: "이 에이전트의 모든 채팅에 적용되는 기본 모델과 추론 수준을 저장합니다. 채팅창의 임시 선택과는 별개입니다."
         save: "에이전트 설정 저장"
         saved: "에이전트 설정을 저장했습니다."
@@ -55,7 +55,6 @@ ko:
       agent_run_options:
         button_title: CLI Proxy 에이전트 실행 옵션
         help: 이 토픽에서 보내는 메시지로 호출되는 CLI Proxy 에이전트에 적용됩니다. 에이전트 설정 자체는 바뀌지 않습니다.
-        effort_label: Thinking 레벨
         agent_default: 에이전트 기본값
         priority_help: "채팅 설정 → 에이전트 기본값 → 로컬 Codex·Claude 설정 순으로 적용됩니다. 높은 레벨은 더 깊이 생각하며 시간이 더 걸릴 수 있습니다. 모델이 지원하지 않는 레벨은 건너뜁니다."
         labels:
@@ -254,7 +253,6 @@ ko:
         no_agent: "이 토픽에 사용할 수 있는 AI 에이전트가 없습니다. 먼저 AI 에이전트를 지정해 주세요."
         started: "⏳ 토픽 메세지를 요약하는 중..."
         summary_title: "토픽 요약 — %{topic}"
-        failed: "요약 실패"
       topic_command:
         missing_name: '토픽 이름을 따옴표로 지정하세요: /topic "토픽 이름"'
         not_authorized: 토픽의 Primary Agent를 변경하려면 쓰기 권한이 필요합니다.
@@ -307,7 +305,6 @@ ko:
         download_all: 전체 다운로드
         delete: 삭제
         delete_confirm: 이 이미지를 삭제하시겠습니까?
-        counter: "%{current} / %{total}"
       chat_input_hint: "메시지를 입력하거나 /로 명령어를 사용해보세요"
       empty_state:
         title: 시작해보세요

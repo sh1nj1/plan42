@@ -56,16 +56,6 @@ module Collavre
         head :unprocessable_entity
       end
 
-      def append_as_parent
-        @parent_creative = Creative.find_by(id: params[:parent_id]).parent
-        redirect_to new_creative_path(parent_id: @parent_creative&.id, child_id: params[:parent_id], tags: params[:tags])
-      end
-
-      def append_below
-        target = Creative.find_by(id: params[:creative_id])
-        redirect_to new_creative_path(parent_id: target&.parent_id, after_id: target&.id, tags: params[:tags])
-      end
-
       def children
         parent = Creative.find(params[:id])
         effective = parent.effective_origin

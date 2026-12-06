@@ -5,6 +5,7 @@ en:
       delete_confirm: This will delete all messages in this topic. Are you sure?
       new_placeholder: New Topic
       no_permission: You don't have permission to perform this action.
+      invalid_topic_ids: Invalid topic order.
       archive: Archive
       unarchive: Restore
       archived_topics: "Archived topics (%{count})"
@@ -47,7 +48,6 @@ en:
     comments:
       creative_progress: Creative progress
       agent_model:
-        label: "Agent model"
         help: "Saves this agent’s default model and Thinking level for all chats, independently of the chat’s temporary choice."
         save: "Save agent settings"
         saved: "Agent settings saved."
@@ -55,7 +55,6 @@ en:
       agent_run_options:
         button_title: Run options for CLI Proxy agents
         help: Applies to CLI Proxy agents mentioned in your messages in this topic. The agent's own settings are unchanged.
-        effort_label: Thinking level
         agent_default: Agent default
         priority_help: "Applied in order: chat setting → agent default → local Codex/Claude settings. Higher levels allow deeper reasoning and may take longer. Levels unsupported by the model are skipped."
         labels:
@@ -257,7 +256,6 @@ en:
         no_agent: "No AI agent is available for this topic. Please assign an AI agent first."
         started: "⏳ Compressing topic messages..."
         summary_title: "Topic Summary — %{topic}"
-        failed: "Compress failed"
       topic_command:
         missing_name: 'Please specify a topic name in quotes: /topic "topic name"'
         not_authorized: "You need write permission to change a topic's primary agent."
@@ -310,7 +308,6 @@ en:
         download_all: Download all
         delete: Delete
         delete_confirm: Delete this image?
-        counter: "%{current} / %{total}"
       chat_input_hint: "Type a message, or use / for commands"
       empty_state:
         title: Get started

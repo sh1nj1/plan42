@@ -505,6 +505,13 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ topic3.id, @topic.id, topic2.id ], @creative.topics.reload.pluck(:id)
   end
 
+  test "reorder rejects missing topic ids with a translated error" do
+    post reorder_creative_topics_url(@creative), params: { topic_ids: "" }, as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal I18n.t("collavre.topics.invalid_topic_ids"), response.parsed_body["error"]
+  end
+
   test "should not reorder topics without permission" do
     topic2 = @creative.topics.create!(name: "Topic 2", user: @user)
     other_user = users(:two)

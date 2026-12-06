@@ -221,16 +221,6 @@ module Collavre
 
     def new
       @creative = Creative.new
-      if params[:parent_id].present?
-        @parent_creative = Creative.find_by(id: params[:parent_id])
-        @creative.parent = @parent_creative if @parent_creative
-      end
-      if params[:child_id].present?
-        @child_creative = Creative.find_by(id: params[:child_id])
-      end
-      if params[:after_id].present?
-        @after_creative = Creative.find_by(id: params[:after_id])
-      end
     end
 
     def create
