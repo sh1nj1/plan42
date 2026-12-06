@@ -234,8 +234,8 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build JavaScript assets
-        run: npm run build
+      - name: Build production JavaScript assets for system tests
+        run: NODE_ENV=production npm run build
 
       - name: Read system test Chrome version
         id: chrome-version

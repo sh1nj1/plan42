@@ -22,6 +22,7 @@
     <%= collavre_stylesheets %>
     <%= stylesheet_link_tag "collavre/landing", "data-turbo-track": "reload" %>
 
+    <%= javascript_include_tag "collavre_history", "data-turbo-track": "reload", defer: true %>
     <%= javascript_include_tag "application", "data-turbo-track": "reload", defer: true, type: "module" %>
 
     <%# Admin-configured default themes for users without personal theme %>
