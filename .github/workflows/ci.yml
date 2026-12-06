@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check initial JavaScript bundle size
+        run: npm run build -- --check-budget
+
       - name: Run Jest tests with coverage
         run: npm run test:coverage
 

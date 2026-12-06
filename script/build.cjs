@@ -197,10 +197,19 @@ const enginePlugins = Object.entries(resolvedEngines)
 // ESBUILD CONFIGURATION
 // ============================================================================
 
+const production = process.env.RAILS_ENV === 'production' ||
+    process.env.NODE_ENV === 'production' || process.argv.includes('--minify');
+const checkBudget = process.argv.includes('--check-budget');
+
 const config = {
     entryPoints: entryPoints,
     bundle: true,
     sourcemap: true,
+    minify: production || checkBudget,
+    splitting: production || checkBudget,
+    // Propshaft keeps pre-digested names used by esbuild's imports.
+    chunkNames: '[name]-[hash].digested',
+    metafile: checkBudget,
     format: 'esm',
     jsx: 'automatic',
     outdir: 'app/assets/builds',
@@ -230,5 +239,13 @@ if (watch) {
             process.exit(1);
         });
 } else {
-    esbuild.build(config).catch(() => process.exit(1));
+    esbuild.build(config).then(({ metafile }) => {
+        if (checkBudget) {
+            const { checkBundleBudget } = require('./bundle_budget.cjs');
+            checkBundleBudget(metafile.outputs);
+        }
+    }).catch(error => {
+        console.error(error.message);
+        process.exitCode = 1;
+    });
 }

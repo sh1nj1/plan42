@@ -15,7 +15,7 @@
     <%= stylesheet_link_tag 'collavre/tables', media: 'all' %>
     <%= stylesheet_link_tag 'collavre/attachment_card', media: 'all' %>
     <%= javascript_include_tag 'actioncable', defer: true %>
-    <%= javascript_include_tag 'slide_view', defer: true %>
+    <%= javascript_include_tag 'slide_view', defer: true, type: 'module' %>
     <%= render 'collavre/shared/custom_theme_style' %>
   </head>
   <body class="<%= class_names(body_theme_class, creative_description_alignment_class) %>">
