@@ -113,6 +113,22 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     assert_nil page.evaluate_script("history.state.collavreMobileChat")
   end
 
+  test "X closes a topic deep link without restoring the Turbo page" do
+    path = collavre.creatives_path(id: @creative.id, topic_id: @topic.id)
+    visit path
+    assert_saved_topic
+
+    page.execute_script(<<~JS)
+      window.chatHistoryVisits = 0;
+      document.addEventListener('turbo:visit', () => { window.chatHistoryVisits += 1; });
+    JS
+    find("#close-comments-btn").click
+    assert_no_selector "#comments-popup"
+    assert_current_path path
+    assert_nil page.evaluate_script("history.state.collavreMobileChat")
+    assert_equal 0, page.evaluate_script("window.chatHistoryVisits")
+  end
+
   test "reopening after Turbo Back reuses the popup entry and X closes it locally" do
     open_chat
     original_url = page.current_url

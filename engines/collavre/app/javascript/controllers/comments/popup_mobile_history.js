@@ -3,9 +3,7 @@ const HISTORY_KEY = 'collavreMobileChat'
 
 let activePopup
 
-// The application imports this module before Turbo registers its window
-// listener. A popup traversal must be consumed before Turbo starts a visit.
-window.addEventListener('popstate', event => activePopup?.pop(event))
+window.addEventListener('collavre:before-popstate', event => activePopup?.pop(event.detail))
 
 export default class PopupMobileHistory {
   constructor(popup) {
