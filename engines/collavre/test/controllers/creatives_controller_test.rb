@@ -20,6 +20,18 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "workspace root shows the navigation and list headings in both locales" do
+    { en: [ "Browse", "All Items" ], ko: [ "탐색", "모든 항목" ] }.each do |locale, (tree_title, list_title)|
+      users(:one).update!(locale: locale)
+
+      get creatives_path
+
+      assert_response :success
+      assert_select "#creative-workspace-tree h2", text: tree_title
+      assert_select "creative-tree-row[is-title] template[data-part='description']", text: list_title
+    end
+  end
+
   test "workspace restores merged root preferences without changing stored rows" do
     allow_legacy_root_duplicates!
     root = Creative.create!(user: users(:one), description: "Root")

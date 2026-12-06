@@ -5,7 +5,7 @@ en:
       drag_drop:
         partial_failure: Some links were created. Retry only the missing links.
       workspace:
-        tree_title: Creative tree
+        tree_title: Browse
         tree_label: Creative navigation tree
         toggle_tree: Toggle creative tree
         empty: No creatives with children found.
@@ -47,7 +47,7 @@ en:
         delete_selection: Delete selected
         are_you_sure_delete_selection: Are you sure you want to delete selected Creatives?
           This cannot be undone.
-        creatives: Creatives
+        creatives: All Items
         breadcrumb: Breadcrumb
         root_breadcrumb: Top
         slide_view: Slide View
