@@ -197,6 +197,7 @@ ko:
       batch_delete_no_selection: 삭제할 메시지를 선택해주세요.
       batch_delete_not_found: 일부 선택한 메시지를 찾을 수 없습니다.
       topic_search_placeholder: 토픽 검색...
+      topic_reference: "토픽 %{id}"
       topic_main: 전체 메세지
       topic_list: 토픽 목록
       participant_list: 사용자 목록

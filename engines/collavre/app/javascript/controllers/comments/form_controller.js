@@ -1,7 +1,5 @@
-import { getCreativeLabelFromDom } from '../../lib/dnd/creative_label'
-import { createDragDropRegistry } from '../../lib/dnd/registry'
-import { getDragKind, readDragData } from '../../lib/dnd/envelope'
-import { previewDrop } from '../../lib/dnd/preview'
+import { registerMessageLinkDrop, insertMarkdownLinks } from './message_link_drop'
+import { getDragKind } from '../../lib/dnd/envelope'
 import { Controller } from '@hotwired/stimulus'
 import { renderMarkdownInContainer } from '../../lib/utils/markdown'
 import { wrapHtmlInCodeBlocks } from '../../lib/html_code_block_wrapper'
@@ -50,13 +48,7 @@ export default class extends Controller {
   }
 
   connect() {
-    this.dnd = createDragDropRegistry({ root: this.formTarget, getKind: getDragKind, readData: readDragData })
-    this.dnd.registerDropZone({ selector: '#new-comment-form', accepts: ['creative'],
-      preview: previewDrop, dropEffect: 'copy',
-      onDrop: ({ ids, event }) => {
-        event.stopPropagation()
-        this.insertCreativeLinks(ids.map(id => ({ id, label: this.getCreativeLabelFromDom(id) || `Creative #${id}` })))
-      } })
+    this.dnd = registerMessageLinkDrop(this)
     this.creativeId = null
     this.editingId ??= null
     this.sending = false
@@ -824,23 +816,8 @@ export default class extends Controller {
     this.updateAttachmentList()
   }
 
-  getCreativeLabelFromDom(creativeId) {
-    return getCreativeLabelFromDom(creativeId)
-  }
-
   insertCreativeLinks(creatives) {
-    if (!creatives.length) return
-    const link = creatives.map(({ id, label }) => `[${label}](/creatives/${id})`).join(' ')
-    const textarea = this.textareaTarget
-    const pos = textarea.selectionStart
-    const before = textarea.value.substring(0, pos)
-    const after = textarea.value.substring(pos)
-    const needsSpace = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n')
-    textarea.value = `${before}${needsSpace ? ' ' : ''}${link}${after ? '' : ' '}${after}`
-    const newPos = pos + (needsSpace ? 1 : 0) + link.length + (after ? 0 : 1)
-    textarea.setSelectionRange(newPos, newPos)
-    textarea.dispatchEvent(new Event('input', { bubbles: true }))
-    this.focusTextarea({ explicit: true })
+    insertMarkdownLinks(this, creatives.map(({ id, label }) => `[${label}](/creatives/${id})`))
   }
 
   extractImageFiles(dataTransfer) {
