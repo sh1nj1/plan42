@@ -93,12 +93,16 @@ function pendingCodeBlock(text, lang) {
 function highlightPendingBlocks(root) {
   root.querySelectorAll('pre code[data-highlight-pending]').forEach((code) => {
     const pre = code.closest('pre')
-    const resolved = highlighter.resolveCodeLanguage(code.textContent, pre.getAttribute('lang'))
+    const cursor = code.querySelector('.streaming-cursor')
+    cursor?.remove()
+    const text = code.textContent
+    const resolved = highlighter.resolveCodeLanguage(text, pre.getAttribute('lang'))
     if (resolved) {
       pre.setAttribute('lang', resolved)
       code.className = `language-${resolved}`
     }
-    code.innerHTML = sanitize(highlighter.highlightCode(code.textContent, resolved))
+    code.innerHTML = sanitize(highlighter.highlightCode(text, resolved))
+    if (cursor) code.append(cursor)
     code.removeAttribute('data-highlight-pending')
   })
 }

@@ -51,6 +51,24 @@ describe('lazy code highlighting', () => {
     expect(el.querySelector('.lexical-token-attr, [class^="lexical-token-"]')).not.toBeNull()
   })
 
+  test('deferred highlighting preserves a streaming cursor outside the code text', async () => {
+    const md = await freshMarkdown()
+    const source = '```ruby\nx = 1\n```'
+    const el = mount(md.renderCommentMarkdown(source))
+    const code = el.querySelector('code[data-highlight-pending]')
+    const cursor = document.createElement('span')
+    cursor.className = 'streaming-cursor'
+    cursor.textContent = '▍'
+    code.append(cursor)
+
+    await md.loadCodeHighlighter()
+    await flush()
+
+    expect(code.lastChild).toBe(cursor)
+    cursor.remove()
+    expect(el.innerHTML).toBe(md.renderCommentMarkdown(source))
+  })
+
   test('an unlabeled block is content-detected once the highlighter loads', async () => {
     const md = await freshMarkdown()
     const source = '```\nclass Foo < Bar\n  def baz\n    puts "hi"\n  end\nend\n```'
