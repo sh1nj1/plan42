@@ -57,7 +57,7 @@ export default class extends Controller {
 
     this.handleSubmit = this.handleSubmit.bind(this)
     this.handleSend = this.handleSend.bind(this)
-    this.defaultSubmitHTML ??= this.submitTarget.innerHTML
+    this.defaultSubmitNodes ??= this.submitTarget.cloneNode(true)
     this.handlePointerSend = this.handlePointerSend.bind(this)
     this.handleTouchSend = this.handleTouchSend.bind(this)
     this.handleCancel = this.handleCancel.bind(this)
@@ -285,7 +285,7 @@ export default class extends Controller {
   resetForm() {
     this.formTarget.reset()
     this.editingId = null
-    this.submitTarget.innerHTML = this.defaultSubmitHTML
+    this.submitTarget.replaceChildren(...this.defaultSubmitNodes.cloneNode(true).childNodes)
     this.submitTarget.disabled = false
     this.submitTarget.classList.remove('review-submit-btn')
     this.submitTarget.classList.remove('inbox-reply-btn')
@@ -1089,7 +1089,7 @@ export default class extends Controller {
   _updateSubmitButton() {
     const state = this._reviewStore.buttonState
     if (state === 'normal') {
-      this.submitTarget.innerHTML = this.defaultSubmitHTML
+      this.submitTarget.replaceChildren(...this.defaultSubmitNodes.cloneNode(true).childNodes)
       this.submitTarget.classList.remove('review-submit-btn')
       return
     }
@@ -1131,7 +1131,7 @@ export default class extends Controller {
       this._inboxReplyMode = false
       // Reset submit button if not in review mode
       if (!this._reviewStore || this._reviewStore.isEmpty) {
-        this.submitTarget.innerHTML = this.defaultSubmitHTML
+        this.submitTarget.replaceChildren(...this.defaultSubmitNodes.cloneNode(true).childNodes)
         this.submitTarget.classList.remove('inbox-reply-btn')
       }
       if (this._inboxReplyIndicator) {

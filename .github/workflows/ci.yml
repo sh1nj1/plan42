@@ -145,10 +145,8 @@ jobs:
           git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           bin/complexity_check --base "origin/$BASE_REF" $ALLOW_BUDGET_CHANGE
 
-      - name: Check for new unsafe JavaScript HTML sinks
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: node bin/js_output_safety.mjs "origin/$BASE_REF"
+      - name: Check JavaScript HTML insertion sites
+        run: node bin/js_output_safety.mjs
 
   # Production runs PostgreSQL while dev/test run SQLite, so db/schema.rb is
   # dumped from SQLite and can silently pick up SQLite-only constructs (e.g.

@@ -133,6 +133,18 @@ bin/rails test:system     # System tests
 **No merge without CI passing.** See [testing.md](testing.md) for the full test
 conventions.
 
+### JavaScript HTML Output
+
+Use DOM text and node APIs for labels and UI state. Use the shared `safeHtml`
+tag for text and quoted plain-text attributes in static markup. Use the
+Markdown and description sanitizers for user-authored markup.
+
+Run `node bin/js_output_safety.mjs` to check tracked application JavaScript.
+The [allowlist](../bin/js_output_safety_allowlist.json) records remaining HTML
+insertion expressions, the files that contain them, and their permitted
+occurrence counts. Review the source of any HTML passed to an existing entry
+when changing its caller or producer. Remove entries when their sinks go away.
+
 ### Complexity Ratchet
 
 No class, module, function, method, or block may grow past the size it has at

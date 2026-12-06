@@ -22,6 +22,7 @@ DOMPurify.addHook('uponSanitizeElement', (node, data) => {
 // Mirrors the iframe attributes in EMBED_ALLOWED_ATTRS server-side.
 const PURIFY_CONFIG = {
   ADD_TAGS: ['iframe'],
+  FORBID_ATTR: ['data-action', 'data-controller'],
   ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder']
 }
 

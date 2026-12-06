@@ -14,7 +14,7 @@
  *     onDragStart(items) {},            // return false to cancel
  *     onDrop(targetEl) {},              // called when dropped on a valid target
  *     onCancel() {},
- *     proxyContent(items) { return '...' }  // HTML for the drag proxy badge
+ *     proxyContent(items) { return '...' }  // Text or a DOM node for the drag proxy badge
  *     getDropTargets() {},              // optional live target resolver
  *     hitTest(el, point, previousHit) {}, // null rejects; otherwise domain hit
  *     onTargetChange(el, { hit, clientX, clientY }) {},
@@ -225,7 +225,7 @@ export default class TouchDragHandler {
     this._proxy.setAttribute('aria-hidden', 'true')
     const content = this.proxyContent?.(items) ?? `${items.length}`
     if (content instanceof Node) this._proxy.appendChild(content)
-    else this._proxy.innerHTML = content
+    else this._proxy.textContent = content
     document.body.appendChild(this._proxy)
     this._moveDrag(touch)
     if (this.autoScroll) this._scheduleScroll()

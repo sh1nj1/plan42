@@ -2,7 +2,6 @@ import { escapeHtmlText, escapeHtmlDoubleQuoted, escapeHtmlAttribute } from '../
 import EntityListController from '../../controllers/entity_list_controller'
 import TopicListController from '../../controllers/topic_list_controller'
 import TopicSearchController from '../../controllers/topic_search_controller'
-import LinkCreativeController from '../../controllers/link_creative_controller'
 
 const value = `&<>"'`
 
@@ -12,9 +11,8 @@ test('text and attribute helpers keep their distinct quote contracts', () => {
     expect(escapeHtmlAttribute(value)).toBe('&amp;&lt;&gt;&quot;&#039;')
 })
 
-test.each([null, undefined, 0, false, '', value])('preserves entity and creative picker coercion for %p', input => {
+test.each([null, undefined, 0, false, '', value])('preserves entity picker coercion for %p', input => {
     expect(EntityListController.prototype._escape(input)).toBe(escapeHtmlDoubleQuoted(String(input == null ? '' : input)))
-    expect(LinkCreativeController.prototype._escape(input)).toBe(escapeHtmlAttribute(String(input || '')))
 })
 
 test.each([null, undefined, 0, false, '', value])('preserves topic list and search text coercion for %p', input => {

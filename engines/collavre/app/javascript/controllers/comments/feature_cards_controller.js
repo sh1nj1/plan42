@@ -69,7 +69,7 @@ export default class extends Controller {
 
   _showMinimal() {
     if (!this.hasMinimalTemplateTarget) return
-    this.element.innerHTML = this.minimalTemplateTarget.innerHTML
+    this.element.replaceChildren(this.minimalTemplateTarget.content.cloneNode(true))
   }
 
   _reloadComments() {

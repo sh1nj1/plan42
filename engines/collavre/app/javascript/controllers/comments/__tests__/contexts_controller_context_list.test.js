@@ -128,6 +128,15 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         expect(controller.contextListItems().map(item => item.iconKey)).toEqual(['pin', 'rule', 'rule', 'context'])
     })
 
+    test('preserves quotes and ampersands in context tooltips', () => {
+        const label = 'Use "Review & Reply"'
+        controller.listTarget.dataset.ruleContextLabel = label
+        controller.contexts = [{ id: 1, description: 'Automation', rule_count: 1 }]
+        controller.renderContexts()
+
+        expect(controller.listTarget.querySelector('.context-chip[data-context-id="1"]').title).toBe(label)
+    })
+
     test('uses the translated rule context label from the list', () => {
         controller.listTarget.dataset.ruleContextLabel = '자동화 규칙'
         controller.contexts = [{ id: 1, description: 'Automation', disabled: false, inherited: false, rule_count: 1 }]

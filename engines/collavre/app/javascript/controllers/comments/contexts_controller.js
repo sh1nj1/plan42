@@ -1,3 +1,4 @@
+import { escapeHtmlAttribute, escapeHtmlText } from '../../lib/html_escape.js'
 import { entityListPopup, closeEntityListPopup, toggleEntityListPopup } from '../../lib/entity_list_popup'
 import { createDragDropRegistry } from '../../lib/dnd/registry'
 import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
@@ -169,27 +170,28 @@ export default class extends Controller {
         // Current creative self-context toggle (always first)
         const selfDisabled = this.selfContextDisabled
         const selfClass = selfDisabled ? 'context-disabled' : ''
-        const selfLabel = this._escapeHtml(this.currentCreativeSnippet || 'Self')
+        const selfLabel = escapeHtmlText(this.currentCreativeSnippet || 'Self')
         html += `<span class="context-chip context-self ${selfClass}"
                       data-action="click->comments--contexts#toggleSelfContext"
-                      title="${this.selfContextLabel}">
+                      title="${escapeHtmlAttribute(this.selfContextLabel)}">
                     ${this.constructor.ICON_CONTEXT_PIN} ${selfLabel}
                  </span>`
 
         this.contexts.forEach(ctx => {
             const draggable = this.canManage && !ctx.inherited && !ctx.order_locked ? 'draggable="true"' : ''
             const { icon, title, classes } = contextChip(ctx, this.listTarget.dataset)
+            const id = escapeHtmlAttribute(String(ctx.id))
 
             html += `<span class="context-chip ${classes}" ${draggable}
                           data-action="click->comments--contexts#toggleContext"
-                          data-context-id="${ctx.id}"
-                          title="${this._escapeHtml(title)}">
-                        ${icon} ${this._escapeHtml(ctx.description)}`
+                          data-context-id="${id}"
+                          title="${escapeHtmlAttribute(title)}">
+                        ${icon} ${escapeHtmlText(String(ctx.description ?? ''))}`
 
-            html += `<button class="navigate-context-btn" data-action="click->comments--contexts#navigateToContext" data-context-id="${ctx.id}" title="${this.navigateLabel}">\u2192</button>`
+            html += `<button class="navigate-context-btn" data-action="click->comments--contexts#navigateToContext" data-context-id="${id}" title="${escapeHtmlAttribute(this.navigateLabel)}">\u2192</button>`
 
             if (this.canManage && !ctx.inherited) {
-                html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${ctx.id}">&times;</button>`
+                html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${id}">&times;</button>`
             }
 
             html += `</span>`
@@ -567,9 +569,4 @@ export default class extends Controller {
         this.popupDnd = null
     }
 
-    _escapeHtml(text) {
-        const div = document.createElement('div')
-        div.textContent = text
-        return div.innerHTML
-    }
 }
