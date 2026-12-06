@@ -410,6 +410,36 @@ class UsersControllerAiTest < ActionDispatch::IntegrationTest
     assert_select "input[type='checkbox'][name='searchable'][checked]", count: 0
   end
 
+  test "new ai form selects and submits the auto trigger by default" do
+    get new_ai_users_url
+
+    assert_response :success
+    assert_select "input#trigger_auto[checked]"
+    routing_expression = css_select("input[name='routing_expression']").sole["value"]
+    assert_equal 'event_name == "comment_created"', routing_expression
+
+    post create_ai_users_url, params: {
+      ai_id: "auto-trigger-bot",
+      name: "Auto Trigger Bot",
+      system_prompt: "Respond to comments.",
+      llm_model: "gemini-2.5-flash",
+      routing_expression: routing_expression
+    }
+
+    assert_redirected_to user_path(@admin, tab: "contacts")
+    assert_equal routing_expression, Collavre::User.find_by!(email: "auto-trigger-bot@ai.local").routing_expression
+  end
+
+  test "copying an ai user preserves its trigger" do
+    @ai_user.update!(created_by_id: @admin.id, routing_expression: nil)
+
+    get new_ai_users_url, params: { copy_from: @ai_user.id }
+
+    assert_response :success
+    assert_select "input#trigger_auto[checked]", count: 0
+    assert_select "input[name='routing_expression'][value='']"
+  end
+
   test "creating an ai user remembers its model" do
     assert_difference("Collavre::LlmModel.count", 1) do
       post create_ai_users_url, params: {
@@ -432,7 +462,8 @@ class UsersControllerAiTest < ActionDispatch::IntegrationTest
         name: "",
         system_prompt: "Use the configured model.",
         llm_vendor: "openai",
-        llm_model: "unsaved-model"
+        llm_model: "unsaved-model",
+        routing_expression: 'chat.content contains "help"'
       }
     end
 
