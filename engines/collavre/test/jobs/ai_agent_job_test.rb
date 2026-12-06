@@ -61,6 +61,43 @@ class AiAgentJobTest < ActiveJob::TestCase
     assert_equal @agent.id, reply.user_id
   end
 
+  %w[codex claude].product(%i[mention expression]).each do |engine, routing|
+    test "a signed-out #{engine} agent creates a login card through #{routing} routing" do
+      gateway = Collavre::AgentGateway.create!(
+        owner: @owner, name: "Local proxy", base_url: "https://proxy.example.com",
+        admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32
+      )
+      gateway.update!(health_status: :degraded, health_checked_at: Time.current,
+                      health_engines: { "mode" => "host", "items" => {
+                        "codex" => { "state" => "unauthenticated" },
+                        "claude" => { "state" => "unauthenticated" }
+                      } })
+      @agent.update!(llm_vendor: "cli_proxy", llm_model: "paperclip/#{engine}_local", agent_gateway: gateway, created_by_id: @owner.id)
+      CreativeShare.create!(creative: @creative, user: @agent, permission: :feedback)
+      topic = Topic.create!(name: "CLI sign-in", creative: @creative, user: @owner)
+      content = routing == :mention ? "@#{@agent.name}: Hello" : "Hello"
+      comment = Comment.create!(creative: @creative, topic: topic, user: @owner, content: content, skip_dispatch: true)
+
+      workspace = Collavre::AgentWorkspace.resolve!(agent: @agent, user: @owner)
+      error = Collavre::CliProxy::EngineUnauthenticatedError.new(engine: engine, workspace: workspace)
+      client = FakeAiClient.new
+      client.define_singleton_method(:chat) { |*args, **kwargs| raise error }
+      client.define_singleton_method(:handed_off?) { false }
+
+      AiClient.stub(:new, client) do
+        perform_enqueued_jobs(only: AiAgentJob) do
+          assert_equal [ @agent ], Collavre::Orchestration::AgentOrchestrator.dispatch("comment_created", comment.dispatch_payload)
+        end
+      end
+
+      task = Task.find_by!(topic_id: topic.id, agent: @agent, trigger_event_name: "comment_created")
+      assert_equal({ "engine" => engine, "workspace_id" => workspace.id, "retryable" => true },
+                   task.trigger_event_payload["engine_login"])
+      assert Collavre::CliProxy::InlineLogin.new(task.reply_comment, @owner).manageable?
+      assert_not task.reply_comment.private?
+    end
+  end
+
   test "skips an agent that went offline after dispatch" do
     @agent.update!(endpoint_health_status: :offline)
 

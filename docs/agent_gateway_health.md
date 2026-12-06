@@ -148,24 +148,17 @@ take every agent on an entirely healthy older gateway offline. The fallback
 must identify itself as a CLI proxy liveness response; an arbitrary successful
 JSON response is recorded as `unreachable`.
 
-## From gateway status to one agent's dot
+## From gateway status to agent availability
 
-`User#agent_online?` uses Claude Channel presence, gateway readiness, or a fresh
-positive endpoint verdict. `gateway_online?` asks `AgentGateway#health_serves_engine?` for the engine this
-agent's model spends (`CliProxy::AdapterEngine`).
+A CLI proxy agent is online when its gateway is active, has a fresh readiness
+verdict of `ok` or `degraded`, and has a connected tunnel if it uses reverse
+transport. A verdict of `down` or `unreachable` takes all agents on the gateway
+offline.
 
-- `down` and `unreachable` take every agent on the gateway offline.
-- `degraded` is the normal steady state of most installs and cannot mean offline
-  on its own. What decides is the state of the agent's own engine: only an
-  explicit `unauthenticated` reads as offline.
-- `unknown` is **not** a failure. A healthy macOS host reports `claude` that way
-  forever, because the credential is in a keychain the proxy cannot read.
-- Under `mode: "per-user"` the engines live in each worker's `HOME`, so the
-  gateway probed a machine the agent's runs never touch. It did prove the
-  gateway routes, and calling that offline would black out every per-user agent
-  permanently.
-- An unrecognized engine, an engine absent from `items`, and the summary-only
-  response all fall back to the rollup, which is already `ok` or `degraded`.
+Engine authentication is tracked separately from availability. A signed-out
+agent can receive work, and an engine authentication error opens the chat
+sign-in flow. CLI OpenAI Proxy 0.4.1 and later report `degraded` when all
+engines need to sign in and the gateway can still serve the login API.
 
 ## Why it is not chat presence
 

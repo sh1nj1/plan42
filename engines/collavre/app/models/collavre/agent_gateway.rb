@@ -80,28 +80,6 @@ module Collavre
       active? && health_fresh? && (health_ok? || health_degraded?)
     end
 
-    # Whether an agent bound to `engine` can expect its runs to work.
-    #
-    # `degraded` is the normal steady state of most installs, so it cannot mean
-    # offline on its own; what decides is the state of the one engine this
-    # agent actually spends.
-    def health_serves_engine?(engine)
-      return false unless health_reachable?
-      # Per-user routing keeps engine credentials in each worker's HOME, so this
-      # process probed a machine the agent's runs never touch. It did prove the
-      # gateway routes, and calling that offline would black out every per-user
-      # agent permanently — the same fail-closed mistake `unknown` avoids.
-      return true if health_engines["mode"] == "per-user"
-
-      # Anything other than an explicit `unauthenticated` falls back to the
-      # rollup, which is already ok or degraded here: an unrecognized engine, an
-      # engine absent from `items`, and the summary response that carries only a
-      # ready count all read as nil. `unknown` is deliberately not a failure
-      # either — a healthy macOS host reports `claude` that way forever, because
-      # the credential sits in a keychain the proxy cannot read.
-      health_engines.dig("items", engine.to_s, "state") != "unauthenticated"
-    end
-
     def completion_base_url
       "#{proxy_base_url}/v1"
     end

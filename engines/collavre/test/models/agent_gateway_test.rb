@@ -403,7 +403,7 @@ class AgentGatewayTest < ActiveSupport::TestCase
     assert_not gateway.health_reachable?
   end
 
-  test "down and unreachable take every engine offline" do
+  test "down and unreachable gateways stay offline" do
     gateway = build_gateway.tap(&:save!)
 
     [ 3, 4 ].each do |status|
@@ -412,54 +412,9 @@ class AgentGatewayTest < ActiveSupport::TestCase
         health_checked_at: Time.current,
         health_engines: { "mode" => "host", "items" => { "claude" => { "state" => "authenticated" } } }
       )
-      assert_not gateway.health_serves_engine?("claude"),
+      assert_not gateway.health_reachable?,
                  "expected health_status=#{status} to override a per-engine verdict"
     end
-  end
-
-  test "degraded serves every engine but the one that is explicitly logged out" do
-    gateway = build_gateway.tap(&:save!)
-    gateway.update_columns(
-      health_status: 2,
-      health_checked_at: Time.current,
-      health_engines: {
-        "mode" => "host",
-        "items" => {
-          "claude" => { "state" => "unknown" },
-          "codex" => { "state" => "authenticated" },
-          "codex_custom" => { "state" => "unauthenticated" }
-        }
-      }
-    )
-
-    assert gateway.health_serves_engine?("codex")
-    assert gateway.health_serves_engine?("claude"), "unknown is not a failure — see the proxy's health docs"
-    assert_not gateway.health_serves_engine?("codex_custom")
-    assert gateway.health_serves_engine?("engine_this_collavre_has_never_heard_of")
-    assert gateway.health_serves_engine?(nil), "an unmapped model falls back to the rollup"
-  end
-
-  test "per-user routing reports the gateway itself, not any one worker's credential" do
-    gateway = build_gateway.tap(&:save!)
-    gateway.update_columns(
-      health_status: 1,
-      health_checked_at: Time.current,
-      health_engines: { "mode" => "per-user" }
-    )
-
-    assert gateway.health_serves_engine?("codex"),
-           "the gateway proved it routes; the engine lives in a worker HOME it cannot probe"
-  end
-
-  test "a summary-only response falls back to the rollup" do
-    gateway = build_gateway.tap(&:save!)
-    gateway.update_columns(
-      health_status: 2,
-      health_checked_at: Time.current,
-      health_engines: { "ready" => 1, "total" => 3 }
-    )
-
-    assert gateway.health_serves_engine?("codex")
   end
 
   private

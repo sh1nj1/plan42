@@ -22,7 +22,7 @@ module Collavre
     #
     #   result = CandidateFilter.new.call(candidates)
     #   result.kept        # => [#<User id: 3>]
-    #   result.rejections  # => { 5 => :quota_blocked, 9 => :gateway_unauthenticated }
+    #   result.rejections  # => { 5 => :quota_blocked, 9 => :gateway_unreachable }
     class CandidateFilter
       Result = Data.define(:kept, :rejections)
 
@@ -44,8 +44,7 @@ module Collavre
 
       # nil when the agent may be offered to the judge, otherwise the first
       # reason it may not. Checked most specific first, so the decision log
-      # names the cause rather than its symptom (a quota block and a logged-out
-      # gateway engine both also read as offline).
+      # records the specific quota or gateway failure before generic offline status.
       def rejection_reason(agent)
         return :not_agent unless agent.ai_user?
         return :quota_exhausted if agent.quota_retry_exhausted?
@@ -56,17 +55,10 @@ module Collavre
 
       private
 
-      # A gateway-backed agent spends one engine's credential on the proxy.
-      # gateway_online? folds both cases into one boolean; split them so an
-      # unreachable host and a logged-out engine are told apart.
       def gateway_reason(agent)
         return unless agent.cli_proxy_agent?
 
-        gateway = agent.agent_gateway
-        return :gateway_unreachable unless gateway.health_reachable?
-
-        engine = CliProxy::AdapterEngine.for_model(agent.llm_model)
-        :gateway_unauthenticated unless gateway.health_serves_engine?(engine)
+        :gateway_unreachable unless agent.gateway_online?
       end
 
       def online?(agent)
