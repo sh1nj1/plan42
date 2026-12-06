@@ -1,4 +1,8 @@
-import { renderMarkdown, renderCommentMarkdown, highlightCodeBlocks } from "../markdown"
+import { renderMarkdown, renderCommentMarkdown, highlightCodeBlocks, loadCodeHighlighter } from "../markdown"
+
+// The highlighter is a lazily loaded chunk; load it up front so rendering is
+// synchronous, as it is in the app once the chunk has arrived.
+beforeAll(() => loadCodeHighlighter())
 
 // The renderers run with marked's `breaks: true` so a single newline becomes a
 // <br> (GitHub/Slack style), matching the canonical markdown_source which stores

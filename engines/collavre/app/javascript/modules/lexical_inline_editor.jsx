@@ -1,6 +1,12 @@
+// The real inline editor: React + Lexical. Loaded on demand by the facade in
+// ./lazy_inline_editor.js so neither library ships in the initial bundle.
+import "../lib/editor/prism_core"
 import { createRoot } from "react-dom/client"
 import { $getRoot } from "lexical"
 import InlineLexicalEditor from "../components/InlineLexicalEditor"
+
+// Re-exported so the facade can answer caret-boundary queries for the editor.
+export { selectionBoundary } from "../lib/lexical/selection_boundary"
 
 const DEFAULT_KEY = "creative-inline-editor"
 
@@ -8,7 +14,7 @@ export function createInlineEditor(container, {
   onChange,
   onKeyDown,
   onEnterKey,
-  onUploadStateChange
+  onUploadStateChange, initialContent
 } = {}) {
   if (!container) {
     throw new Error("Lexical editor container not found")
@@ -78,7 +84,7 @@ export function createInlineEditor(container, {
     )
   }
 
-  render("")
+  render(...initialRenderArgs(initialContent))
 
   return {
     load(html, key) {
@@ -132,7 +138,10 @@ export function createInlineEditor(container, {
   }
 }
 
-
+// Content queued by the lazy facade before this module loaded, if any.
+function initialRenderArgs(content) {
+  return [content?.html ?? "", content?.key]
+}
 
 function editorLabels(container) {
   return {

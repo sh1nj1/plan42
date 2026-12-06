@@ -7,7 +7,9 @@
 // registered on the shared `prismjs` singleton up front. The side-effect imports
 // below add the common languages @lexical/code omits (ruby, bash, json, yaml,
 // go, php); importing this module anywhere makes them available to BOTH surfaces.
-// `prismjs` core must load first — the component files mutate the global Prism.
+// Prism core must load first — the component files mutate the global Prism.
+// prism_core.js comes first of all; see there for the code-splitting reason.
+import "./prism_core"
 import "prismjs"
 import "prismjs/components/prism-ruby"
 import "prismjs/components/prism-bash"
@@ -33,6 +35,10 @@ import bash from "highlight.js/lib/languages/bash"
 import sql from "highlight.js/lib/languages/sql"
 import go from "highlight.js/lib/languages/go"
 import java from "highlight.js/lib/languages/java"
+
+import { FENCE_ALIAS, normalizeFenceLang } from "./code_fence_lang"
+
+export { normalizeFenceLang }
 
 const DETECT_LANGUAGES = {
   javascript, typescript, ruby, python, css, xml, json, yaml, bash, sql, go, java
@@ -77,32 +83,6 @@ export function isLanguageResolved(editor, key) {
 
 export function clearLanguageResolved(editor) {
   importResolvedLanguages.delete(editor)
-}
-
-// Canonicalize fence aliases to the Prism grammar name. highlight.js uses a few
-// different names (xml↔markup, shell↔bash) so detection results are mapped too.
-const FENCE_ALIAS = {
-  rb: "ruby",
-  py: "python",
-  yml: "yaml",
-  sh: "bash",
-  shell: "bash",
-  zsh: "bash",
-  ts: "typescript",
-  js: "javascript",
-  jsx: "javascript",
-  tsx: "typescript",
-  html: "markup",
-  htm: "markup",
-  xml: "markup",
-  golang: "go"
-}
-
-export function normalizeFenceLang(lang) {
-  if (!lang) return ""
-  const l = String(lang).trim().toLowerCase()
-  if (!/^[\w+-]+$/.test(l)) return ""
-  return FENCE_ALIAS[l] || l
 }
 
 // Bridge an imported HTML fragment so @lexical/code's importer picks up the

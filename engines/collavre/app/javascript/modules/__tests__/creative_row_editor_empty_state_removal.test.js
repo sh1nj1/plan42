@@ -11,7 +11,7 @@ const destroyMock = jest.fn()
 const archiveMock = jest.fn()
 const unarchiveMock = jest.fn()
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: createInlineEditorMock,
 }))
 jest.unstable_mockModule('../../lib/api/creatives', () => ({

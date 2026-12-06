@@ -16,7 +16,7 @@ const linkPicker = { open: jest.fn() }
 // The editor reads window.Stimulus when it is imported.
 window.Stimulus = { getControllerForElementAndIdentifier: (_el, id) => (id === 'link-creative' ? linkPicker : null) }
 
-jest.unstable_mockModule('../lexical_inline_editor', () => ({
+jest.unstable_mockModule('../lazy_inline_editor', () => ({
   createInlineEditor: createInlineEditorMock,
 }))
 jest.unstable_mockModule('../../lib/api/creatives', () => ({

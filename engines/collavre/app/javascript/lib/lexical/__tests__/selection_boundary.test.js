@@ -8,7 +8,8 @@ import {
 import { registerRichText } from "@lexical/rich-text"
 import {
   isSelectionAtDocumentStart,
-  isSelectionAtDocumentEnd
+  isSelectionAtDocumentEnd,
+  selectionBoundary
 } from "../selection_boundary"
 
 function buildEditor() {
@@ -84,5 +85,31 @@ describe("selection boundary helpers", () => {
   it("does NOT treat mid-text cursor as document end", () => {
     const r = setup(["line1"], { paragraphIndex: 0, offset: 2 })
     expect(r.atEnd).toBe(false)
+  })
+})
+
+describe("selectionBoundary", () => {
+  function editorWithCaret(lines, paragraphIndex, offset) {
+    const editor = buildEditor()
+    editor.update(() => {
+      const root = $getRoot()
+      const texts = lines.map((line) => {
+        const p = $createParagraphNode()
+        const t = $createTextNode(line)
+        p.append(t)
+        root.append(p)
+        return t
+      })
+      texts[paragraphIndex].select(offset, offset)
+    }, { discrete: true })
+    return editor
+  }
+
+  it("reports the caret at the document start", () => {
+    expect(selectionBoundary(editorWithCaret(["a", "b"], 0, 0))).toEqual({ atStart: true, atEnd: false })
+  })
+
+  it("reports the caret at the document end", () => {
+    expect(selectionBoundary(editorWithCaret(["a", "b"], 1, 1))).toEqual({ atStart: false, atEnd: true })
   })
 })

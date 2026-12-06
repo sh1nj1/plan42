@@ -8,6 +8,11 @@
   padding: var(--space-2);
 }
 
+/* The editor chunk loads on first edit; hold one line so the form does not jump. */
+.lexical-inline-editor:empty {
+  min-height: 1.5em;
+}
+
 .inline-edit-form-shell {
   background: var(--surface-section, var(--surface-bg));
   border: 1px solid var(--border-color);
