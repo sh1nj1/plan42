@@ -1,5 +1,7 @@
 <%= render 'collavre/users/app_header' %>
 
+<%= tag.div(flash[:alert], class: "flash-alert") if flash[:alert] %>
+
 <% if defined?(@invitation) && @invitation.present? %>
   <p>
     <strong><%= t('collavre.creatives.index.share_creative') %>:</strong>

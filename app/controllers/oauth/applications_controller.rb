@@ -3,7 +3,7 @@ module Oauth
     layout "application"
 
     before_action :authenticate_user!
-    before_action :set_application, only: %i[show create_access_token show_access_token destroy_access_token]
+    before_action :set_application, only: %i[show edit update destroy create_access_token show_access_token destroy_access_token]
     before_action :set_token, only: %i[show_access_token destroy_access_token]
 
     def index

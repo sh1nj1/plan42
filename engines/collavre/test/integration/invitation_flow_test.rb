@@ -184,5 +184,8 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to collavre.new_user_path
     assert_equal I18n.t("collavre.invites.invalid"), flash[:alert]
+
+    follow_redirect!
+    assert_select ".flash-alert", text: I18n.t("collavre.invites.invalid")
   end
 end
