@@ -59,8 +59,8 @@ class EngineBoundaryTest < ActiveSupport::TestCase
   # nor a gemspec entry.
   LOADER_METHODS = %w[require require_relative require_dependency load autoload].freeze
 
-  # Two core migrations reach a satellite by constant, and a migration that has
-  # run in production cannot be edited. Recording them is the honest option:
+  # One core migration reaches a satellite by constant, and a migration that has
+  # run in production cannot be edited. Recording it is the honest option:
   # narrowing the scan to hide them would also hide every migration written
   # from here on.
   #

@@ -54,6 +54,7 @@ AI agent integration via OpenClaw Gateway.
 
 ### Models
 - `CollavreOpenclaw::PendingCallback` - Async request tracking
+- `CollavreOpenclaw::ProcessedAiRun` - Idempotency ledger for processed AI runs
 
 ### Key Classes
 - `CollavreOpenclaw::OpenclawAdapter` - API client
@@ -64,7 +65,8 @@ AI agent integration via OpenClaw Gateway.
 
 ### Routes
 ```
-/openclaw/callbacks    # Webhook receiver
+/openclaw/callback/:user_id    # Async callback receiver
+/openclaw/health              # Gateway health check
 ```
 
 ---
@@ -77,6 +79,8 @@ Connect GitHub repositories and receive webhook events.
 ### Models
 - `CollavreGithub::Account` - OAuth tokens and GitHub credentials
 - `CollavreGithub::RepositoryLink` - Creative ↔ GitHub repository mapping
+- `CollavreGithub::GithubPrChannel` - PR discussion channel attached to a topic
+- `CollavreGithub::WebhookDelivery` - Webhook delivery idempotency ledger
 
 ### Key Classes
 - `CollavreGithub::Client` - GitHub API wrapper
@@ -84,10 +88,14 @@ Connect GitHub repositories and receive webhook events.
 - `CollavreGithub::Tools::GithubPrDetailsService` - Fetch PR details
 - `CollavreGithub::Tools::GithubPrDiffService` - Fetch PR diffs
 - `CollavreGithub::Tools::GithubPrCommitsService` - Fetch PR commits
+- `CollavreGithub::Tools::PrMonitorService` - Attach a PR channel to a topic
+- `CollavreGithub::Tools::PrStateSetService` - Update tracked PR state
 
 ### Routes
 ```
 /github/...                  # GitHub integration UI
+/github/webhooks             # Webhook receiver
+/github/api/token            # API token exchange
 /auth/github/callback        # OAuth callback
 ```
 
@@ -101,6 +109,7 @@ Sync comments with Slack channels.
 - `CollavreSlack::SlackAccount` - OAuth tokens per workspace
 - `CollavreSlack::SlackChannelLink` - Creative ↔ Slack channel mapping
 - `CollavreSlack::SlackCommentLink` - Comment ↔ Slack message mapping
+- `CollavreSlack::SlackInboundReservation` - Inbound event deduplication
 - `CollavreSlack::SlackMessageLog` - Sent message audit log
 - `CollavreSlack::SlackUserMapping` - Collavre user ↔ Slack user mapping
 
@@ -144,6 +153,8 @@ Plans timeline and tagging for creatives.
 /plans                       # Plans index
 /creative_plan               # Plan association for a creative
 ```
+
+---
 
 ## Translation Engine (`engines/collavre_translation/`)
 

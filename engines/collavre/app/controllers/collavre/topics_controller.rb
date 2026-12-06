@@ -195,7 +195,7 @@ module Collavre
     def reorder
       topic_ids = params[:topic_ids]
       unless topic_ids.is_a?(Array) && topic_ids.present?
-        render json: { error: "Invalid topic_ids" }, status: :unprocessable_entity and return
+        render json: { error: I18n.t("collavre.topics.invalid_topic_ids") }, status: :unprocessable_entity and return
       end
 
       Topic.transaction do
@@ -355,10 +355,6 @@ module Collavre
     # stale avatar on screen instead of removing it.
     def topic_json_with_agent(topic, agent)
       Topics::Serializer.with_agent(topic, agent)
-    end
-
-    def agent_json(agent)
-      view_context.user_json(agent)
     end
 
     def broadcast_topic_event(action, creative: @creative, **payload)

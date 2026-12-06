@@ -4,10 +4,11 @@ import { alertDialog } from "collavre/lib/utils/dialog"
 
 function showCopyFeedback(btn, success) {
   if (!btn) return
-  const originalText = btn.innerText
+  btn.dataset.originalText ||= btn.innerText
   btn.innerText = success ? 'Copied!' : 'Failed'
-  setTimeout(function() {
-    btn.innerText = originalText
+  clearTimeout(btn._copyFeedbackTimer)
+  btn._copyFeedbackTimer = setTimeout(function() {
+    btn.innerText = btn.dataset.originalText
   }, 2000)
 }
 

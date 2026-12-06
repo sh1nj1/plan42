@@ -958,11 +958,11 @@ export default class extends Controller {
         this.loadInitialComments()
       } else {
         const data = await response.json()
-        alertDialog(data.error || 'Failed to move comments')
+        alertDialog(data.error || this.element.dataset.moveErrorText || 'Failed to move comments')
       }
     } catch (error) {
       console.error('Error moving comments to topic:', error)
-      alertDialog('Failed to move comments')
+      alertDialog(this.element.dataset.moveErrorText || 'Failed to move comments')
     }
   }
 
@@ -1135,7 +1135,7 @@ export default class extends Controller {
       })
       .catch((error) => {
         console.error(error)
-        alertDialog(this.element.dataset.updateErrorText || 'Failed to update action')
+        alertDialog(this.element.dataset.actionUpdateErrorText || 'Failed to update action')
       })
       .finally(() => { if (submitButton) submitButton.disabled = false })
   }

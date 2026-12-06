@@ -43,7 +43,7 @@ class CreativesControllerRequestPermissionTest < ActionDispatch::IntegrationTest
     expected_short_title = ApplicationController.helpers.strip_tags(creative.effective_origin.description).truncate(10)
     expected_link = "[#{expected_short_title}](#{Collavre::Engine.routes.url_helpers.creative_path(creative, open_comments: true)})"
     expected_message = I18n.t(
-      "inbox.write_permission_requested",
+      "collavre.inbox.write_permission_requested",
       user: users(:two).display_name,
       short_title: expected_link,
       locale: users(:one).locale || "en"
@@ -69,7 +69,7 @@ class CreativesControllerRequestPermissionTest < ActionDispatch::IntegrationTest
     expected_short_title = ApplicationController.helpers.strip_tags(creative.effective_origin.description).truncate(10)
     expected_link = "[#{expected_short_title}](#{Collavre::Engine.routes.url_helpers.creative_path(creative, open_comments: true)})"
     expected_message = I18n.t(
-      "inbox.write_permission_requested",
+      "collavre.inbox.write_permission_requested",
       user: users(:two).display_name,
       short_title: expected_link,
       locale: users(:one).locale || "en"

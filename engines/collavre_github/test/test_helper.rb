@@ -125,6 +125,11 @@ module GithubPrServiceTestSetup
         github_account: @account,
         repository_full_name: "owner/repo"
       )
+      Collavre::Current.user = @user
+    end
+
+    teardown do
+      Collavre::Current.user = nil
     end
 
     test "returns error when creative not found" do
@@ -137,6 +142,17 @@ module GithubPrServiceTestSetup
     test "returns error when repository link not found for different repo" do
       service = self.class.const_get(:SERVICE_CLASS).new
       result = service.call(creative_id: @creative.id, repo: "other/repo", pr_number: 1)
+
+      assert_equal "GitHub account not found for this creative and repository", result[:error]
+    end
+
+    test "returns error when the caller cannot read the creative" do
+      outsider = users(:two)
+      assert_not @creative.has_permission?(outsider, :read)
+      Collavre::Current.user = outsider
+
+      service = self.class.const_get(:SERVICE_CLASS).new
+      result = service.call(creative_id: @creative.id, repo: "owner/repo", pr_number: 1)
 
       assert_equal "GitHub account not found for this creative and repository", result[:error]
     end

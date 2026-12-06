@@ -23,7 +23,7 @@ The Async API Queue is a robust mechanism designed to handle creative updates in
 
 ## Architecture
 
-### `ApiQueueManager` (`app/javascript/lib/api/queue_manager.js`)
+### `ApiQueueManager` (`engines/collavre/app/javascript/lib/api/queue_manager.js`)
 The core class managing the queue. It is a singleton instance exported as `apiQueue`.
 
 - **`enqueue(request)`**: Adds a request to the queue. Handles deduplication and merging.
@@ -31,7 +31,7 @@ The core class managing the queue. It is a singleton instance exported as `apiQu
 - **`initialize(userId)`**: Sets the storage key based on the user ID and loads persisted items.
 - **`removeByDedupeKey(key)`**: Allows cancelling pending requests (used when deleting a creative to prevent 404s).
 
-### Integration (`app/javascript/creative_row_editor.js`)
+### Integration (`engines/collavre/app/javascript/modules/creative_row_editor.js`)
 The inline editor integrates with the queue for all state-changing operations.
 
 - **Initialization**: Calls `apiQueue.initialize(currentUserId)` and `apiQueue.start()` on `turbo:load`.
@@ -64,7 +64,7 @@ The inline editor integrates with the queue for all state-changing operations.
 ## Testing
 
 ### Unit Tests (Jest)
-Located in `app/javascript/lib/api/__tests__/queue_manager.test.js`.
+Located in `engines/collavre/app/javascript/lib/api/__tests__/queue_manager.test.js`.
 - Verifies queue persistence, deduplication, retry logic, and FormData handling.
 - Run with: `npm test`
 

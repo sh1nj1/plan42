@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Collavre
-  # Registry for third-party integrations (Slack, GitHub, Notion, etc.)
+  # Registry for third-party integrations (Slack, GitHub, etc.)
   # Allows extensions to register themselves and provide UI components
   # without modifying the core Collavre engine.
   #

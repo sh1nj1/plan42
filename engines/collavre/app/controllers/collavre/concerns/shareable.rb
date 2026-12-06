@@ -20,7 +20,7 @@ module Collavre
 
         inbox_creative = Creative.inbox_for(creative.user)
         system_topic = inbox_creative.system_topic(fallback_user: creative.user)
-        i18n_key = already_has_read_access ? "inbox.write_permission_requested" : "inbox.permission_requested"
+        i18n_key = already_has_read_access ? "collavre.inbox.write_permission_requested" : "inbox.permission_requested"
         msg = I18n.t(
           i18n_key,
           user: Current.user.display_name,

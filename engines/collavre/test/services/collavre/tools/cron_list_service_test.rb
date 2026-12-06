@@ -54,6 +54,24 @@ module Collavre
         end
       end
 
+      test "filters by creative_id without matching ids that share a prefix" do
+        other_key = "cron_#{@creative.id}0_listtest"
+        SolidQueue::RecurringTask.create!(
+          key: other_key,
+          class_name: "Collavre::CronActionJob",
+          schedule: "0 9 * * *",
+          static: false,
+          arguments: [ { creative_id: Creative.create!(user: @user, description: "Other").id, message: "unrelated" } ]
+        )
+
+        result = CronListService.new.call(creative_id: @creative.id)
+
+        keys = result[:cron_jobs].map { |j| j[:key] }
+        assert_includes keys, @task.key
+        assert_not_includes keys, other_key
+        assert(result[:cron_jobs].all? { |j| j[:creative_id] == @creative.id })
+      end
+
       test "returns error for nonexistent creative" do
         result = CronListService.new.call(creative_id: 999_999)
         assert result[:error]

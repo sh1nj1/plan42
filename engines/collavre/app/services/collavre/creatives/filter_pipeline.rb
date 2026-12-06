@@ -48,10 +48,6 @@ module Creatives
       )
     end
 
-    def any_filter_active?
-      FILTERS.any? { |klass| klass.new(params: params, scope: scope, user: user).active? }
-    end
-
     # Public: the raw filter/search matches, skipping ancestor + progress
     # resolution. Lets lightweight callers (the picker's flat search) avoid the
     # full-page work in #call when they only need the matched rows.

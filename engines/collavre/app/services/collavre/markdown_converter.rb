@@ -133,7 +133,7 @@ module Collavre
         markdown.gsub!(/([\\*\[\]()!#~+\-])/) { "\\#{$1}" }
 
         # Restore placeholders
-        placeholders.each { |k, v| markdown.gsub!(k, v) }
+        placeholders.each { |k, v| markdown.gsub!(k) { v } }
 
         # Strip remaining HTML tags
         markdown.gsub!(/<[^>]+>/, "")
@@ -333,7 +333,7 @@ module Collavre
         end
 
         rewritten = yield(protected_text)
-        segments.each { |token, original| rewritten.sub!(token, original) }
+        segments.each { |token, original| rewritten.sub!(token) { original } }
         rewritten
       end
 

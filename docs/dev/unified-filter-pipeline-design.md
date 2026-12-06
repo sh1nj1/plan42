@@ -74,7 +74,7 @@ The original `IndexQuery` had scattered filter logic across multiple branches:
 
 ### FilterPipeline
 
-**Location**: `app/services/creatives/filter_pipeline.rb`
+**Location**: `engines/collavre/app/services/collavre/creatives/filter_pipeline.rb`
 
 **Result Structure**:
 - `matched_ids`: IDs directly matching filters

@@ -141,12 +141,6 @@ module Collavre
       source_type == "github_markdown"
     end
 
-    def content_topic(fallback_user: user)
-      topics.find_or_create_by!(name: CONTENT_TOPIC_NAME) do |topic|
-        topic.user = fallback_user
-      end
-    end
-
     # Find or create the inbox creative for a given user.
     # Places it as a root creative (no parent) owned by the user.
     def self.inbox_for(user)

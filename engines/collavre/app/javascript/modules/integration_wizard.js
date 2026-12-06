@@ -1,7 +1,7 @@
 /**
  * Integration Wizard — shared helpers for integration modal wizards.
  *
- * Provides common utilities used across Slack, Notion, and future
+ * Provides common utilities used across Slack, GitHub, and future
  * integration wizard UIs: CSRF handling, error display, step management,
  * OAuth popups, fetch wrappers, and modal close behavior.
  *

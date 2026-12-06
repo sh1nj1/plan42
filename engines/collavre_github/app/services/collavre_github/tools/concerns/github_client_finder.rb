@@ -17,7 +17,7 @@ module CollavreGithub
         # @return [CollavreGithub::Client, nil] GitHub client or nil if not found
         def find_github_client(creative_id, repo)
           creative = Collavre::Creative.find_by(id: creative_id)
-          return nil unless creative
+          return nil unless creative&.has_permission?(Collavre::Current.user, :read)
 
           origin = creative.effective_origin
           link = CollavreGithub::RepositoryLink

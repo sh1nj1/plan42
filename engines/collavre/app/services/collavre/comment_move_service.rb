@@ -69,25 +69,30 @@ module Collavre
 
         comments.each do |comment|
           validate_source_comment!(comment, locked_topics, locked_source_creative)
-          same_creative = comment.creative_id == target_origin.id
-          next if same_creative && comment.topic_id.to_s == new_topic_id.to_s
-
-          if same_creative
-            preserve_unread_state_for_topic_move(comment, new_topic_id)
-            comment.update!(topic_id: new_topic_id)
-          else
-            preserve_unread_state_for_topic_move(
-              comment,
-              new_topic_id || target_origin.main_topic.id,
-              destination_creative: target_origin
-            )
-            comment.update!(creative: target_origin, topic_id: new_topic_id)
-            broadcast_move_removal(comment, comment.creative)
-          end
-          moved_count += 1
+          moved_count += 1 if move_comment!(comment, target_origin, new_topic_id)
         end
       end
       moved_count
+    end
+
+    # Returns false when the comment is already in the destination topic.
+    def move_comment!(comment, target_origin, new_topic_id)
+      if comment.creative_id == target_origin.id
+        return false if comment.topic_id.to_s == new_topic_id.to_s
+
+        preserve_unread_state_for_topic_move(comment, new_topic_id)
+        comment.update!(topic_id: new_topic_id)
+      else
+        preserve_unread_state_for_topic_move(
+          comment,
+          new_topic_id || target_origin.main_topic.id,
+          destination_creative: target_origin
+        )
+        source_creative = comment.creative
+        comment.update!(creative: target_origin, topic_id: new_topic_id)
+        broadcast_move_removal(comment, source_creative)
+      end
+      true
     end
 
     def lock_legacy_source_creative(comments)

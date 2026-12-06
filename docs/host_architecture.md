@@ -67,7 +67,7 @@ collavre/
 - **Slack (`engines/collavre_slack/`)** — Slack OAuth and channel linking,
   comment/reaction dispatch to Slack channels, and inbound event handling.
 - **Completion API (`engines/collavre_completion_api/`)** — an OpenAI-compatible
-  `/v1/chat/completions` and `/v1/models` endpoint, mounted at the root path.
+  `/api/v1/chat/completions` and `/api/v1/models` endpoint, mounted at the root path.
 - **Plan (`engines/collavre_plan/`)** — plan tagging on creatives, the plans
   timeline view, and navigation/toolbar view extensions.
 - **Translation (`engines/collavre_translation/`)** — translates creatives and
@@ -88,7 +88,7 @@ module CollavreSlack
 end
 ```
 
-Models are namespaced: `Collavre::Creative`, `CollavreOpenclaw::OpenclawAccount`.
+Models are namespaced: `Collavre::Creative`, `CollavreOpenclaw::PendingCallback`.
 
 ### Cross-Engine Associations
 
