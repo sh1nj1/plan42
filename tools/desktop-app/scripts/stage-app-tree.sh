@@ -22,6 +22,11 @@ mkdir -p "$STAGING"
 git -C "$APP_ROOT" ls-files -z | \
   rsync -a --from0 --files-from=- "$APP_ROOT/" "$STAGING/"
 
+# Keep the packaged runtime on its bundled Bundler. A self-restart to match
+# the lockfile can misquote the Ruby executable path inside a macOS app bundle.
+mkdir -p "$STAGING/.bundle"
+printf '%s\n' '---' 'BUNDLE_VERSION: "system"' > "$STAGING/.bundle/config"
+
 # assets:precompile deliberately writes these two directories outside Git.
 # They must be included after the tracked-file export: Propshaft serves the
 # manifest/digested assets from public/assets, and the generated JavaScript is
