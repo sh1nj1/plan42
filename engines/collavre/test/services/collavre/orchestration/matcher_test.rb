@@ -43,6 +43,25 @@ module Collavre
         assert_equal [ @ai_agent ], result
       end
 
+      test "a human mention routes a logged-out Codex agent on a reachable gateway" do
+        gateway = AgentGateway.create!(owner: @user, name: "Local proxy", base_url: "https://proxy.example.com",
+                                       admin_key: "admin", completion_key: "completion", identity_secret: "i" * 32)
+        @ai_agent.update!(llm_vendor: "cli_proxy", llm_model: "paperclip/codex_local", agent_gateway: gateway, created_by_id: @user.id,
+                          routing_expression: "true")
+        gateway.update!(health_status: :degraded, health_checked_at: Time.current,
+                        health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "unauthenticated" } } })
+        comment = Comment.create!(creative: @creative, user: @user, content: "Hello")
+        context = { "event_name" => "comment_created", "creative" => { "id" => @creative.id },
+                    "comment" => { "id" => comment.id } }
+
+        assert_empty Matcher.new(context).match
+        context["chat"] = { "mentioned_user" => { "id" => @ai_agent.id } }
+        assert_equal [ @ai_agent ], Matcher.new(context).match
+
+        gateway.update!(health_checked_at: nil)
+        assert_empty Matcher.new(context).match
+      end
+
       test "returns empty array when human is mentioned" do
         context = {
           "event_name" => "comment_created",

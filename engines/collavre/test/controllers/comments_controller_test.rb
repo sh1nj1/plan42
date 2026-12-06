@@ -1503,11 +1503,13 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     gateway.update_columns(
       health_status: 1,
       health_checked_at: Time.current,
-      health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "authenticated" } } }
+      health_engines: { "mode" => "host", "items" => { "codex" => { "state" => "unauthenticated" } } }
     )
 
     get participants_creative_comments_path(@creative), headers: { "Accept" => "application/json" }
     assert_equal true, participant_json(agent)["agent_online"]
+    assert_equal "online", participant_json(agent)["agent_health_status"]
+    refute agent.reload.agent_online?, "automated dispatch still requires engine readiness"
     assert_equal false, participant_json(@user)["agent_online"],
                  "a human's presence is chat presence, and does not travel here"
   end

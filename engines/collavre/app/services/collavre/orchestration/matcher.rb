@@ -222,7 +222,7 @@ module Collavre
         # Dropping the ineligible ones still leaves this exclusive — an empty
         # result blocks rather than falling through, so an unroutable mention
         # cannot turn into an ambient event answered by someone else entirely.
-        agents.select { |agent| routable?(agent) }
+        agents.select { |agent| routable?(agent, allow_inline_login: true) }
       end
 
       # The mentioned users, in mention order — empty when nobody was mentioned
@@ -302,14 +302,30 @@ module Collavre
         matched_topic&.session_id.present? && matched_topic.primary_agent_id == agent.id
       end
 
-      def routable?(agent)
+      def routable?(agent, allow_inline_login: false)
         return false unless has_creative_permission?(agent) && eligible_in_inbox?(agent)
 
         live_ids = live_claude_agent_ids if agent.claude_channel_agent?
         return true if agent.agent_online?(live_claude_agent_ids: live_ids)
 
+        return true if allow_inline_login && inline_login_routable?(agent)
+
         Rails.logger.debug { "[Matcher] Skipping offline agent #{agent.id}" }
         false
+      end
+
+      # A human mention can reach the existing chat login flow when the
+      # gateway is available and only the engine credential is missing.
+      def inline_login_routable?(agent)
+        return false unless agent.cli_proxy_agent?
+
+        author = matched_comment&.user
+        return false unless author && !author.ai_user?
+        return false if Quota::Recovery.window_blocked?(agent)
+
+        gateway = agent.agent_gateway
+        engine = CliProxy::AdapterEngine.for_model(agent.llm_model)
+        gateway.health_reachable? && !gateway.health_serves_engine?(engine)
       end
 
       def live_claude_agent_ids
