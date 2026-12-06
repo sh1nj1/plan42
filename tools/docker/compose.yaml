@@ -1,0 +1,61 @@
+name: collavre-local
+
+x-collavre: &collavre
+  image: collavre-local:source
+  build: ../..
+  environment:
+    COLLAVRE_LOCAL_DOCKER: "true"
+    DEFAULT_URL_HOST: 127.0.0.1
+    DEFAULT_URL_PORT: "3792"
+    SOLID_QUEUE_IN_PUMA: "true"
+  entrypoint: ["/bin/sh", "/rails/tools/docker/collavre-entrypoint.sh"]
+
+services:
+  setup:
+    <<: *collavre
+    command: ["setup"]
+    volumes:
+      - collavre-data:/rails/storage
+      - proxy-data:/gateway
+
+  collavre:
+    <<: *collavre
+    command: ["./bin/thrust", "./bin/rails", "server", "-b", "0.0.0.0"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:3792:80"
+    volumes:
+      - collavre-data:/rails/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/up"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  proxy:
+    build:
+      context: .
+      dockerfile: proxy.Dockerfile
+    depends_on:
+      collavre:
+        condition: service_healthy
+    environment:
+      COLLAVRE_URL: http://collavre
+      TUNNEL_ALLOW_INSECURE: "true"
+      TUNNEL_CREDENTIAL_FILE: /gateway/credential.json
+      AUTH_TRUST_COMPLETION_CALLERS: "1"
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - proxy-data:/gateway
+      - proxy-home:/home/node
+    restart: unless-stopped
+
+volumes:
+  collavre-data:
+  proxy-data:
+  proxy-home:

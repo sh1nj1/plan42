@@ -75,7 +75,7 @@ module Collavre
       }
 
       # Override for production where we typically just use a host without port
-      if Rails.env.production?
+      if Rails.env.production? && ENV["COLLAVRE_LOCAL_DOCKER"] != "true"
         url_options = {
           host: ENV.fetch("DEFAULT_URL_HOST", "collavre.com"),
           protocol: "https"

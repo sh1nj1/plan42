@@ -60,11 +60,16 @@ Rails.application.configure do
       :local
     end
 
-  # Assume all access to the app is happening through a SSL-terminating reverse proxy.
-  config.assume_ssl = true
+  # Production uses a TLS-terminating proxy. The local Compose stack uses HTTP.
+  local_docker = ENV["COLLAVRE_LOCAL_DOCKER"] == "true"
+  config.assume_ssl = !local_docker
 
   # Force all access to the app over SSL, use Strict-Transport-Security, and use secure cookies.
-  config.force_ssl = true
+  config.force_ssl = !local_docker
+
+  if local_docker
+    config.hosts = [ "127.0.0.1", "localhost", "collavre" ]
+  end
 
   # Skip http-to-https redirect for the default health check endpoint.
   # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
