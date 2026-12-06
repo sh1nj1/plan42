@@ -175,6 +175,26 @@ module CollavreGithub
 
     # --- Update (PATCH) ---
 
+    %w[localhost 127.0.0.1].each do |hostname|
+      test "links a repository without calling GitHub webhook APIs on #{hostname}" do
+        sign_in_as(@user)
+        stub_github_repository("testuser/repo1", id: 101)
+        config = Rails.application.config.action_mailer
+
+        config.stub(:default_url_options, { host: hostname, port: 3792, protocol: "http" }) do
+          assert_difference -> { @creative.effective_origin.github_repository_links.count }, 1 do
+            patch "/github/creatives/#{@creative.id}/integration",
+                  params: { repositories: [ "testuser/repo1" ] }, as: :json
+          end
+        end
+
+        assert_response :success
+        data = response.parsed_body
+        assert_equal [ "testuser/repo1" ], data["selected_repositories"]
+        assert_empty data["webhooks"]
+      end
+    end
+
     test "update links repositories" do
       sign_in_as(@user)
 
@@ -890,6 +910,24 @@ module CollavreGithub
     end
 
     # --- Destroy (DELETE) ---
+
+    test "destroy removes a loopback link without calling GitHub webhook APIs" do
+      sign_in_as(@user)
+      link = @creative.effective_origin.github_repository_links.create!(
+        github_account: @account,
+        repository_full_name: "testuser/repo1",
+        repository_id: 101
+      )
+      config = Rails.application.config.action_mailer
+
+      config.stub(:default_url_options, { host: "localhost", port: 3792 }) do
+        delete "/github/creatives/#{@creative.id}/integration",
+               params: { repositories: [ link.repository_full_name ] }, as: :json
+      end
+
+      assert_response :success
+      assert_not CollavreGithub::RepositoryLink.exists?(link.id)
+    end
 
     test "destroy removes selected repositories" do
       sign_in_as(@user)

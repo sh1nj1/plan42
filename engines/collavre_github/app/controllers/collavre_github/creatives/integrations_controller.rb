@@ -426,13 +426,7 @@ module CollavreGithub
       def serialize_webhooks(links)
         return {} if links.blank?
 
-        url = github_webhook_url
-        links.each_with_object({}) do |link, hash|
-          hash[link.repository_full_name] = {
-            url: url,
-            secret: link.webhook_secret
-          }
-        end
+        WebhookEndpoint.details_for(links, github_webhook_url)
       end
     end
   end

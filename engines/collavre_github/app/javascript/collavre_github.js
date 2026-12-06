@@ -396,7 +396,9 @@ if (!githubIntegrationInitialized) {
         return;
       }
       summaryEmpty.style.display = 'none';
-      if (summaryInstructions) summaryInstructions.style.display = 'block';
+      if (summaryInstructions) {
+        summaryInstructions.style.display = repos.some(fullName => webhookDetails[fullName]?.url) ? 'block' : 'none';
+      }
       repos.forEach(function (fullName) {
         const li = document.createElement('li');
         const title = document.createElement('strong');

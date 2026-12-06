@@ -112,6 +112,20 @@ docker compose run --rm setup setup reregister
 docker compose up -d
 ```
 
+### Connect GitHub from local Docker
+
+1. Create a GitHub OAuth App. Use `http://127.0.0.1:3792` as the homepage URL and
+   `http://127.0.0.1:3792/auth/github/callback` as the authorization callback URL.
+2. Save the Client ID and Client Secret in Collavre's admin integration settings.
+   From `tools/docker`, run `docker compose restart collavre`.
+3. Open the creative's GitHub integration, sign in at GitHub, then select and
+   save your repositories.
+
+Collavre skips webhook registration when `DEFAULT_URL_HOST` is `localhost` or
+`127.0.0.1`. Active PR monitoring channels can receive updates through periodic
+polling. Features triggered by webhooks, such as Markdown sync on push, require a
+publicly reachable webhook endpoint.
+
 ## Quick start from source
 
 Requires the Ruby version pinned in [mise.toml](mise.toml), Node.js 24 or newer,
