@@ -70,8 +70,11 @@ module CollavreGithub
     #                      between the two. Also reported when this run created a
     #                      hook, lost the registration race to a sibling doing
     #                      the same concurrently, and deleted the hook it made.
+    #   :skipped_loopback - the webhook URL points to the local machine
     #   :failed          - Octokit/Faraday error OR Client returned nil
     def ensure_for_links(links)
+      return links.map { |link| [ link, :skipped_loopback ] } if WebhookEndpoint.loopback?(webhook_url)
+
       links.map { |link| [ link, ensure_webhook(link) ] }
     end
 
@@ -82,6 +85,8 @@ module CollavreGithub
     # NULL-id links fail closed: their name may have been reassigned and cannot
     # safely identify a repository for an outbound mutation.
     def remove_for_links(links)
+      return if WebhookEndpoint.loopback?(webhook_url)
+
       links
         .select { |link| link.repository_id.present? }
         .group_by { |link| link.repository_id.to_s }
@@ -297,14 +302,14 @@ module CollavreGithub
     def legacy_hook?(hook)
       return false if legacy_webhook_path.blank?
 
-      url_path(hook_url(hook)) == legacy_webhook_path
+      WebhookEndpoint.path(hook_url(hook)) == legacy_webhook_path
     end
 
     # Reporting only — never a reuse decision. See `remove_webhook`.
     def find_same_path_hook(hooks)
       hooks.find do |hook|
         url = hook_url(hook)
-        url != webhook_url && url_path(url) == webhook_path
+        url != webhook_url && WebhookEndpoint.path(url) == webhook_path
       end
     end
 
@@ -565,19 +570,11 @@ module CollavreGithub
     def own_legacy_hook?(hook, registered_ids)
       return true if registered_ids.include?(hook.id.to_s)
 
-      same_origin?(hook_url(hook), webhook_url)
-    end
-
-    def same_origin?(url, other)
-      a = URI.parse(url)
-      b = URI.parse(other)
-      a.host.present? && a.host == b.host && a.port == b.port
-    rescue URI::InvalidURIError
-      false
+      WebhookEndpoint.same_origin?(hook_url(hook), webhook_url)
     end
 
     def webhook_path
-      @webhook_path ||= url_path(webhook_url)
+      @webhook_path ||= WebhookEndpoint.path(webhook_url)
     end
 
     # `/github/webhooks` -> `/github/webhook`. Blank when `webhook_url` does not
@@ -614,7 +611,7 @@ module CollavreGithub
       message = "[CollavreGithub] reusing registered hook #{url} " \
                 "for #{repository_full_name}; not creating #{webhook_url}"
 
-      if same_origin?(url, webhook_url)
+      if WebhookEndpoint.same_origin?(url, webhook_url)
         Rails.logger.info(message)
         return
       end
@@ -637,16 +634,6 @@ module CollavreGithub
 
       summary = [ response["status"], response["code"] ].compact_blank.join(" ")
       summary.presence || "not reported"
-    end
-
-    # Trailing slashes are insignificant to Rails routing but not to string
-    # comparison, so normalize them away before matching.
-    def url_path(url)
-      path = URI.parse(url).path.to_s
-      path = path.chomp("/") if path.length > 1
-      path
-    rescue URI::InvalidURIError
-      ""
     end
 
     def create_webhook(repository_full_name, secret)
