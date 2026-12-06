@@ -144,11 +144,12 @@ describe('CommentsPresenceController — gateway-backed agent liveness', () => {
         jest.useFakeTimers()
         const reload = jest.spyOn(controller, 'loadParticipants').mockImplementation(() => {})
 
-        controller.startAgentPresenceRefresh()
+        controller.onPopupOpened({ creativeId: '42' })
+        reload.mockClear()
         jest.advanceTimersByTime(60000)
         expect(reload).toHaveBeenCalledWith('42', { preserveMenus: true })
 
-        controller.stopAgentPresenceRefresh()
+        controller.onPopupClosed()
         reload.mockClear()
         jest.advanceTimersByTime(180000)
         expect(reload).not.toHaveBeenCalled()

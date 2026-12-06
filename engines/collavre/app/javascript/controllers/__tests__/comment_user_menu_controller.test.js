@@ -216,6 +216,18 @@ describe('CommentUserMenuController', () => {
     expect(controller.statusLabelTarget.textContent).toBe('Online')
   })
 
+  test('refreshes the participant snapshot when an agent profile opens', () => {
+    const presence = { loadParticipants: jest.fn() }
+    jest.spyOn(application, 'getControllerForElementAndIdentifier').mockReturnValue(presence)
+
+    controller.refreshAgentPresence()
+    expect(presence.loadParticipants).not.toHaveBeenCalled()
+
+    controller.element.dataset.controller += ' comment-agent-model'
+    controller.refreshAgentPresence()
+    expect(presence.loadParticipants).toHaveBeenCalledWith(undefined, { preserveMenus: true })
+  })
+
   test('shows a checker error returned by the presence controller', () => {
     const presence = {
       userHealthState: jest.fn(() => ({ online: false, kind: 'check_error', label: 'Health check error' }))

@@ -207,6 +207,9 @@ en:
       participant_search_placeholder: Search users...
       participant_online: Online
       participant_offline: Offline
+      participant_quota_return: "Offline · Limit · Back %{time}"
+      participant_quota_checking: "Offline · Limit · Checking"
+      participant_quota_unscheduled: "Offline · Limit · Return TBD"
       participant_health_unknown: Health status unavailable
       participant_health_check_error: Health check error
       user_menu:

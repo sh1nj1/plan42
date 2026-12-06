@@ -1,6 +1,7 @@
 <div class="popup-menu-wrapper comment-user-menu"
      data-controller="popup-menu comment-user-menu<%= " comment-agent-model" if user.ai_user? %>"
      data-comment-agent-model-url-value="<%= helpers.collavre.user_agent_model_path(user) %>"
+     data-action="popup-menu:open->comment-user-menu#refreshAgentPresence"
      data-comment-user-menu-user-id-value="<%= user.id %>"
      data-comment-user-menu-user-name-value="<%= user.display_name %>">
   <button type="button"
