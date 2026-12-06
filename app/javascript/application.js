@@ -1,3 +1,4 @@
+import "collavre/controllers/comments/popup_mobile_history.js"
 import "./cable_config"
 import "@hotwired/turbo-rails"
 import "./controllers"

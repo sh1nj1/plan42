@@ -15,6 +15,7 @@ describe('CommentsPopupController', () => {
     let controller
 
     beforeEach(() => {
+        history.replaceState(null, '', '/')
         window.localStorage.clear()
         document.body.dataset.currentUserId = '9'
         container = document.createElement('div')
@@ -49,10 +50,50 @@ describe('CommentsPopupController', () => {
         })
     })
 
-    afterEach(() => {
+    afterEach(async () => {
         document.body.innerHTML = ''
+        await Promise.resolve()
         delete document.body.dataset.currentUserId
         application.stop()
+    })
+
+    test('keeps floating mobile fullscreen on the popup entry', async () => {
+        const popup = controller.element
+        const originalState = history.state
+        const back = jest.spyOn(history, 'back').mockImplementation(() => {})
+        try {
+            controller.dockedMediaQuery = { matches: false, removeEventListener() {} }
+            await controller.open(document.getElementById('trigger-btn'))
+            const depth = history.length
+            const url = location.href
+
+            controller.toggleFullscreen()
+            expect(popup.dataset.fullscreen).toBe('true')
+            controller.toggleFullscreen()
+            expect(popup.dataset.fullscreen).toBe('false')
+            controller.toggleFullscreen()
+            expect(history.length).toBe(depth)
+            expect(location.href).toBe(url)
+
+            controller.close()
+            history.replaceState(originalState, '')
+            window.dispatchEvent(new PopStateEvent('popstate', { state: originalState }))
+            expect(popup.dataset.fullscreen).toBe('false')
+            expect(popup.style.display).toBe('none')
+            expect(location.href).toBe(url)
+            expect(back).toHaveBeenCalledTimes(1)
+        } finally {
+            back.mockRestore()
+            history.replaceState(originalState, '')
+        }
+    })
+
+    test('does not add popup history when opening the fullscreen route', async () => {
+        controller.dockedMediaQuery = { matches: false, removeEventListener() {} }
+        controller.element.dataset.creativeId = '123'
+        const depth = history.length
+        await controller.openForCreative({ trackHistory: false })
+        expect(history.length).toBe(depth)
     })
 
     test('ignores creative chat events without a trigger', () => {
@@ -898,12 +939,18 @@ describe('CommentsPopupController', () => {
         const triggerBtn = document.getElementById('trigger-btn')
         popup.dataset.docked = 'true'
         controller.dockedMediaQuery.matches = false
+        const originalState = history.state
+        const back = jest.spyOn(history, 'back').mockImplementation(() => {})
         await controller.open(triggerBtn)
 
         document.dispatchEvent(new CustomEvent('creative-comments-click', {
             detail: { button: triggerBtn, creativeId: '456', workspaceSync: true },
         }))
 
+        expect(back).toHaveBeenCalledTimes(1)
+        back.mockRestore()
+        history.replaceState(originalState, '')
+        window.dispatchEvent(new PopStateEvent('popstate', { state: originalState }))
         expect(popup.style.display).toBe('none')
         expect(popup.dataset.creativeId).toBe('123')
     })

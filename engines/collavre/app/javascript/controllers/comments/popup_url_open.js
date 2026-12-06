@@ -20,3 +20,44 @@ export function clearPendingOpenFromUrl(controller) {
     controller.openFromUrlTimeout = null
   }
 }
+
+export function openFromUrl(popup) {
+  if (popup.mobileHistory.restore()) return
+  const params = new URLSearchParams(window.location.search)
+  const openComments = params.get('open_comments') === 'true'
+  const commentId = popup.commentIdFromUrl()
+
+  let creativeId = params.get('id')
+  if (!creativeId) {
+    const pathCreativeMatch = window.location.pathname.match(/\/creatives\/(\d+)/)
+    if (pathCreativeMatch) {
+      creativeId = pathCreativeMatch[1]
+    }
+  }
+
+  // Need either open_comments flag or comment_id, plus creativeId
+  if ((!commentId && !openComments) || !creativeId) return
+  const selector = `[name="show-comments-btn"][data-creative-id="${creativeId}"]`
+  const tryOpenWithButton = () => {
+    const button = document.querySelector(selector)
+    if (!button) return false
+    popup.clearPendingOpenFromUrl()
+    popup.open(button, { highlightId: commentId || undefined })
+    return true
+  }
+
+  if (tryOpenWithButton()) return
+
+  if (popup.openFromUrlObserver) popup.openFromUrlObserver.disconnect()
+  popup.openFromUrlObserver = new MutationObserver(() => {
+    if (tryOpenWithButton()) {
+      popup.clearPendingOpenFromUrl()
+    }
+  })
+  popup.openFromUrlObserver.observe(document.body, { childList: true, subtree: true })
+
+  if (popup.openFromUrlTimeout) window.clearTimeout(popup.openFromUrlTimeout)
+  popup.openFromUrlTimeout = window.setTimeout(() => {
+    popup.clearPendingOpenFromUrl()
+  }, 5000)
+}

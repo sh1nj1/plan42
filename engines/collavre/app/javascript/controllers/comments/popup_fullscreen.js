@@ -121,7 +121,7 @@ export default class PopupFullscreen {
     this.scrollToBottom()
   }
 
-  exitState() {
+  exitState({ updateUrl = true } = {}) {
     if (!this.active) return
 
     this.cancelEnterCleanup()
@@ -136,7 +136,7 @@ export default class PopupFullscreen {
 
     const creativeId = el.dataset.creativeId
     const backUrl = this.previousUrl || (creativeId ? `/creatives/${creativeId}${window.location.search}` : null)
-    if (backUrl) {
+    if (updateUrl && backUrl) {
       const url = new URL(backUrl, window.location.origin)
       url.searchParams.delete('open_comments')
       url.searchParams.delete('comment_id')
