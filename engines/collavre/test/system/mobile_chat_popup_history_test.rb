@@ -113,7 +113,7 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     assert_nil page.evaluate_script("history.state.collavreMobileChat")
   end
 
-  test "Turbo navigation leaves the next page and its Back navigation working" do
+  test "reopening after Turbo Back reuses the popup entry and X closes it locally" do
     open_chat
     original_url = page.current_url
     next_path = collavre.creatives_path(id: @creative.id)
@@ -124,6 +124,15 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     page.go_back
     assert_current_path original_url, url: true
     assert_no_selector "#comments-popup"
+    assert page.evaluate_script("Boolean(history.state.collavreMobileChat)")
+
+    open_chat
+    page.execute_script("document.body.dataset.backTest = 'same-document'")
+    find("#close-comments-btn").click
+    assert_no_selector "#comments-popup"
+    assert_current_path original_url, url: true
+    assert_selector "body[data-back-test='same-document']"
+    assert_nil page.evaluate_script("history.state.collavreMobileChat")
   end
 
   test "Back closes the popup when expanded to fullscreen" do

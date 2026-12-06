@@ -42,6 +42,11 @@ export default class PopupMobileHistory {
   open({ previousEntryUrl } = {}) {
     if (!this.eligible || this.ownsEntry) return
 
+    // A Turbo restoration can reconnect the controller on a marked entry.
+    // Adopt it only when the popup opens, leaving navigation alone while closed.
+    this.entryUrl = history.state?.[HISTORY_KEY]
+    if (this.entryUrl) return
+
     this.entryUrl = previousEntryUrl || location.href
 
     const state = { ...history.state, [HISTORY_KEY]: this.entryUrl }

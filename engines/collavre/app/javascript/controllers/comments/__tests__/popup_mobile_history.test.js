@@ -59,6 +59,23 @@ test('uses one entry, preserves Turbo metadata, and consumes same-page Back', ()
   expect(back).not.toHaveBeenCalled()
 })
 
+test('reuses the marked entry when reopening after Turbo restores the page', () => {
+  mobile.open()
+  const length = history.length
+  const restoredState = history.state
+
+  mobile = new PopupMobileHistory(popup)
+  mobile.open()
+  expect(history.length).toBe(length)
+  expect(history.state).toEqual(restoredState)
+  expect(mobile.close()).toBe(true)
+  expect(back).toHaveBeenCalledTimes(1)
+
+  history.replaceState({ turbo }, '')
+  expect(pop()).toBe(true)
+  expect(popup.close).toHaveBeenCalledTimes(1)
+})
+
 test('direct close goes back once and closes only after traversal', () => {
   mobile.open()
   expect(mobile.close()).toBe(true)
