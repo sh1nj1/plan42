@@ -35,6 +35,8 @@ module CollavreGithub
       assert_response :ok
       assert_includes response.body, "wizard"
       assert_includes response.body, @creative.id.to_s
+      assert_select "script:not([src])", count: 0
+      assert_select "script[defer][src^='/assets/collavre_github/setup'][src$='.js']", count: 1
     end
 
     test "setup returns bad_request without creative_id" do
