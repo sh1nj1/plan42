@@ -97,10 +97,19 @@ module CollavreGithub
     def attached_message
       Collavre::Channel::InjectedMessage.new(
         speaker: channel_bot_user,
-        message: t("attached_message", label: label, url: pr_url),
+        message: attached_message_text,
         label: label,
         link: pr_url
       )
+    end
+
+    # Without a webhook (localhost install) events arrive by polling, so the
+    # user is told updates can lag by up to one poll interval.
+    def attached_message_text
+      text = t("attached_message", label: label, url: pr_url)
+      return text unless CollavreGithub::WebhookEndpoint.loopback?
+
+      "#{text}\n\n#{t('polling_notice')}"
     end
 
     # Shown when GitHub's delivery could not be authenticated. Renders this

@@ -117,6 +117,7 @@ ko:
         review_submitted_message: "**@%{author}**님이 %{label}에 리뷰를 제출했습니다 (`%{state}`):\n\n%{body}"
         closed_message: "%{label}이(가) **%{verb}** 되었습니다. 채널을 해제합니다."
         attached_message: "%{label} 모니터링이 시작되었습니다.\n\n%{url}"
+        polling_notice: "로컬 주소로 실행 중이라 새 댓글과 리뷰는 5분마다 확인합니다."
         merge_conflict_message: "%{label}에 병합 충돌이 있습니다.\n\n%{url}"
         failed_checks_message: "%{label}에서 CI 검사에 실패했습니다: %{checks}.\n\n%{url}/checks"
         reopened_message: "%{label}이(가) 재오픈되어 모니터링이 재개되었습니다.\n\n%{url}"

@@ -24,6 +24,9 @@ module CollavreGithub
       tool_param :topic_id, description: "The Collavre topic id to attach the PR channel to."
       tool_param :pr_url, description: "Full GitHub PR URL, e.g. https://github.com/owner/repo/pull/123"
 
+      POLLING_NOTICE = "Webhooks are not registered for a localhost URL, so new PR comments " \
+        "and reviews arrive through polling every 5 minutes."
+
       sig { params(topic_id: Integer, pr_url: String).returns(T::Hash[Symbol, T.untyped]) }
       def call(topic_id:, pr_url:)
         repo, pr_number = parse_pr_url(pr_url)
@@ -51,6 +54,7 @@ module CollavreGithub
         }
         warning = ensure_webhook_events(topic, repo)
         result[:webhook_warning] = warning if warning
+        result[:delivery_notice] = POLLING_NOTICE if CollavreGithub::WebhookEndpoint.loopback?(github_webhook_url)
         result
       end
 
@@ -187,9 +191,7 @@ module CollavreGithub
       end
 
       def github_webhook_url
-        CollavreGithub::Engine.routes.url_helpers.webhooks_url(
-          Rails.application.config.action_mailer.default_url_options
-        )
+        CollavreGithub::WebhookEndpoint.url
       end
     end
   end

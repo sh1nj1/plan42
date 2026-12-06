@@ -117,6 +117,7 @@ en:
         review_submitted_message: "**@%{author}** submitted a review (`%{state}`) on %{label}:\n\n%{body}"
         closed_message: "%{label} was **%{verb}**. Detaching channel."
         attached_message: "%{label} monitoring started.\n\n%{url}"
+        polling_notice: "Running on a local address, so new comments and reviews are checked every 5 minutes."
         merge_conflict_message: "%{label} has a merge conflict.\n\n%{url}"
         failed_checks_message: "%{label} has failed CI checks: %{checks}.\n\n%{url}/checks"
         reopened_message: "%{label} was reopened. Monitoring resumed.\n\n%{url}"
