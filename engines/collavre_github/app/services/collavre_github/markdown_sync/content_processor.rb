@@ -79,7 +79,8 @@ module CollavreGithub
       def download_and_upload(resolved_path)
         return @image_cache[resolved_path] if @image_cache.key?(resolved_path)
 
-        raw = @client.file_content(@repo, resolved_path, ref: @branch)
+        # The GitHub client tags decoded content as UTF-8 for Markdown callers.
+        raw = @client.file_content(@repo, resolved_path, ref: @branch)&.b
         unless raw.present?
           @image_cache[resolved_path] = nil
           return nil
