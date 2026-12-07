@@ -2,6 +2,11 @@ module CollavreGithub
   class Client
     MOCK_SERVER_DEFAULT = "http://localhost:4567"
     RepositoryIdentity = Data.define(:id, :full_name)
+    TreeSnapshot = Data.define(:commit_sha, :entries, :truncated) do
+      def complete?
+        truncated == false && entries.is_a?(Array) && commit_sha.present?
+      end
+    end
 
     def initialize(account)
       options = { access_token: account.token }
@@ -164,14 +169,19 @@ module CollavreGithub
       "main"
     end
 
-    # Fetch the full recursive tree for a given branch/sha
+    # Keep the entry-only interface for import and webhook callers.
     def tree(repo_full_name, branch)
+      tree_snapshot(repo_full_name, branch)&.entries || []
+    end
+
+    # Resolve the branch once so callers can reconcile and fetch from one commit.
+    def tree_snapshot(repo_full_name, branch)
       sha = client.ref(repo_full_name, "heads/#{branch}").object.sha
       result = client.tree(repo_full_name, sha, recursive: true)
-      result.tree
+      TreeSnapshot.new(commit_sha: sha, entries: result[:tree], truncated: result[:truncated])
     rescue Octokit::Error, Faraday::Error => e
       Rails.logger.warn("GitHub tree fetch failed: #{e.message}")
-      []
+      nil
     end
 
     # Fetch file content (decoded) for a given path and ref

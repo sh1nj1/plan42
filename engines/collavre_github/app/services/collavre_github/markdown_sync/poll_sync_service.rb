@@ -19,18 +19,17 @@ module CollavreGithub
         return false unless @link.markdown_sync_enabled? && @link.markdown_root_creative
 
         branch = @link.markdown_sync_branch
-        tree = @client.tree(@link.repository_full_name, branch)
-        # Client#tree also returns [] when the fetch fails; treating that as an
-        # empty branch would archive every synced file.
-        return false if tree.empty?
+        snapshot = @client.tree_snapshot(@link.repository_full_name, branch)
+        # Only a complete tree can prove that a previously synced path is gone.
+        return false unless snapshot&.complete?
 
-        changes = diff(tree)
+        changes = diff(snapshot.entries)
         return false if changes.values.all?(&:empty?)
 
         IncrementalSyncService.new(
           repository_link: @link,
           push_payload: { "ref" => "refs/heads/#{branch}", "commits" => [ changes ] },
-          tree: tree
+          tree_snapshot: snapshot
         ).call
         true
       end

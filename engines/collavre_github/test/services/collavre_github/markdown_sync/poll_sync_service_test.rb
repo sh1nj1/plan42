@@ -4,9 +4,11 @@ module CollavreGithub
   module MarkdownSync
     class PollSyncServiceTest < ActiveSupport::TestCase
       TreeEntry = Struct.new(:path, :sha, :type)
+      API_REPO = "https://api.github.com/repos/owner/repo"
+      COMMIT_SHA = "a" * 40
 
       class FakeClient
-        attr_accessor :files, :extra_entries, :fail_tree
+        attr_accessor :files, :extra_entries
         attr_reader :tree_calls, :content_calls
 
         def initialize(files)
@@ -18,9 +20,11 @@ module CollavreGithub
 
         def tree(_repo, _branch)
           @tree_calls += 1
-          return [] if fail_tree
-
           @files.keys.map { |path| TreeEntry.new(path, "sha-#{@files[path].hash}", "blob") } + extra_entries
+        end
+
+        def tree_snapshot(repo, branch)
+          Client::TreeSnapshot.new(commit_sha: COMMIT_SHA, entries: tree(repo, branch), truncated: false)
         end
 
         def file_content(_repo, path, ref: nil)
@@ -86,10 +90,58 @@ module CollavreGithub
 
       test "a failed tree fetch archives nothing" do
         import!
-        @client.fail_tree = true
+        stub_request(:get, "#{API_REPO}/git/refs/heads/main").to_return(status: 503)
 
-        assert_not poll!
+        assert_not poll_with_http_stubs!
         assert_nil file_creative("README.md").archived_at
+      end
+
+      test "a nonempty truncated GitHub tree does not archive or update Markdown" do
+        import!
+        stub_branch_tree([ tree_blob("docs/guide.md", "new-blob") ], truncated: true)
+
+        assert_not poll_with_http_stubs!
+
+        assert_nil file_creative("README.md").archived_at
+        assert_equal "# Guide\n", file_creative("docs/guide.md").data.dig("source", "markdown")
+      end
+
+      test "a complete empty GitHub tree archives previously synced Markdown" do
+        import!
+        readme = file_creative("README.md")
+        guide = file_creative("docs/guide.md")
+        stub_branch_tree([], truncated: false)
+
+        assert poll_with_http_stubs!
+
+        assert readme.reload.archived_at.present?
+        assert guide.reload.archived_at.present?
+      end
+
+      test "a poll reads added and changed Markdown and repository images from the resolved commit" do
+        import!
+        guide = "# Guide\n\n![Preview](preview.png)\n"
+        png = Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNQ0AAAAASUVORK5CYII=")
+        stub_branch_tree([
+          tree_blob("README.md", file_creative("README.md").data.dig("source", "sha")),
+          tree_blob("docs/guide.md", "guide-blob"),
+          tree_blob("docs/preview.png", "png-blob"),
+          tree_blob("docs/new.md", "new-blob")
+        ], truncated: false)
+        branch_read = stub_file("docs/guide.md", ref: "main", content: "# Advanced branch\n")
+        guide_read = stub_file("docs/guide.md", ref: COMMIT_SHA, content: guide)
+        new_read = stub_file("docs/new.md", ref: COMMIT_SHA, content: "# New at the resolved commit\n")
+        image_read = stub_file("docs/preview.png", ref: COMMIT_SHA, content: png)
+
+        assert poll_with_http_stubs!
+
+        assert_equal [ "guide-blob", guide ], file_creative("docs/guide.md").data.fetch("source").values_at("sha", "markdown")
+        assert_equal "new-blob", file_creative("docs/new.md").data.dig("source", "sha")
+        assert_equal png, ActiveStorage::Blob.find_by!(filename: "preview.png").download
+        assert_requested guide_read
+        assert_requested new_read
+        assert_requested image_read
+        assert_not_requested branch_read
       end
 
       test "skips links with Markdown sync disabled or never imported" do
@@ -112,6 +164,30 @@ module CollavreGithub
       end
 
       private
+
+      def tree_blob(path, sha)
+        { path: path, sha: sha, type: "blob" }
+      end
+
+      def stub_branch_tree(entries, truncated:)
+        stub_json("#{API_REPO}/git/refs/heads/main", object: { sha: COMMIT_SHA })
+        stub_json("#{API_REPO}/git/trees/#{COMMIT_SHA}?recursive=true", tree: entries, truncated: truncated)
+      end
+
+      def stub_file(path, ref:, content:)
+        stub_json("#{API_REPO}/contents/#{path}?ref=#{ref}", encoding: "base64", content: Base64.strict_encode64(content))
+      end
+
+      def stub_json(url, body)
+        stub_request(:get, url).to_return(body: body.to_json, headers: { "Content-Type" => "application/json" })
+      end
+
+      def poll_with_http_stubs!
+        WebMock.disable_net_connect!
+        PollSyncService.new(repository_link: @link).call
+      ensure
+        WebMock.allow_net_connect!
+      end
 
       def import!
         CollavreGithub::Client.stub(:new, @client) do

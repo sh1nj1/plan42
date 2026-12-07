@@ -19,12 +19,12 @@ module CollavreGithub
         end
       end
 
-      # `tree` lets a caller that already fetched the branch tree (the polling
-      # sync) skip a second GitHub API call.
-      def initialize(repository_link:, push_payload:, tree: nil)
+      # Polling passes a resolved tree snapshot to reuse its blob SHAs and
+      # pin content reads. Webhook callers retain their branch-based behavior.
+      def initialize(repository_link:, push_payload:, tree_snapshot: nil)
         @link = repository_link
         @payload = push_payload
-        @tree = tree
+        @tree_snapshot = tree_snapshot
         @client = CollavreGithub::Client.new(repository_link.github_account)
         @repo = repository_link.repository_full_name
         @user = repository_link.creative.user
@@ -60,14 +60,14 @@ module CollavreGithub
 
         return if added_paths.empty? && modified_paths.empty? && removed_paths.empty?
 
-        branch = @link.markdown_sync_branch
+        content_ref = sync_content_ref
 
         # Pre-fetch tree once for SHA lookups (avoid per-file API calls)
-        @tree_cache = blob_shas(branch)
+        @tree_cache = blob_shas(content_ref)
 
         @synced_creatives = load_synced_creatives
         processor = ContentProcessor.new(
-          client: @client, repo: @repo, branch: branch,
+          client: @client, repo: @repo, branch: content_ref,
           path_to_creative_map: @synced_creatives
         )
 
@@ -84,7 +84,7 @@ module CollavreGithub
           creative = @synced_creatives[path]
           next unless creative
 
-          content = @client.file_content(@repo, path, ref: branch)
+          content = @client.file_content(@repo, path, ref: content_ref)
           next if content.blank?
 
           source = creative.data["source"].merge(
@@ -108,7 +108,7 @@ module CollavreGithub
 
           parent, new_dirs = ensure_parent_directories(parts, root)
           created.concat(new_dirs)
-          content = @client.file_content(@repo, path, ref: branch)
+          content = @client.file_content(@repo, path, ref: content_ref)
           next if content.blank?
 
           filename = path.split("/").last
@@ -149,8 +149,12 @@ module CollavreGithub
         branch == @link.markdown_sync_branch
       end
 
-      def blob_shas(branch)
-        (@tree || @client.tree(@repo, branch)).each_with_object({}) do |entry, h|
+      def sync_content_ref
+        @tree_snapshot&.commit_sha || @link.markdown_sync_branch
+      end
+
+      def blob_shas(content_ref)
+        (@tree_snapshot&.entries || @client.tree(@repo, content_ref)).each_with_object({}) do |entry, h|
           h[entry.path] = entry.sha
         end
       end
