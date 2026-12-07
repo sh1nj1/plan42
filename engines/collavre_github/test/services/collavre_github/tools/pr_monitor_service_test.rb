@@ -33,6 +33,18 @@ module CollavreGithub
         assert_equal 77, channel.pr_number
       end
 
+      test "tells the caller that a localhost install receives PR events by polling" do
+        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+        assert_nil result[:delivery_notice]
+
+        Rails.application.config.action_mailer.stub(:default_url_options, { host: "127.0.0.1", port: 3792 }) do
+          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+        end
+
+        assert result[:ok]
+        assert_equal PrMonitorService::POLLING_NOTICE, result[:delivery_notice]
+      end
+
       test "returns a tagged channel reference and semantic destination context" do
         creative = creatives(:unconvert_target)
         topic = Collavre::Topic.create!(name: "Review", creative: creative, user: @user)

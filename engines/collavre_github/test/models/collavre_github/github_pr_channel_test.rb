@@ -266,5 +266,16 @@ module CollavreGithub
       assert_equal "owner/repo", @channel.reload.repo_full_name
       assert_empty broadcasts
     end
+
+    test "attached message adds a polling notice only on a localhost install" do
+      assert_not_includes @channel.attached_message.message, I18n.t("collavre_github.channel.pr.polling_notice")
+
+      Rails.application.config.action_mailer.stub(:default_url_options, { host: "localhost", port: 3792 }) do
+        message = @channel.attached_message.message
+
+        assert message.start_with?(I18n.t("collavre_github.channel.pr.attached_message", label: "PR #42", url: @channel.pr_url))
+        assert message.end_with?(I18n.t("collavre_github.channel.pr.polling_notice"))
+      end
+    end
   end
 end

@@ -1,7 +1,21 @@
 module CollavreGithub
   module WebhookEndpoint
-    def self.loopback?(url)
-      %w[localhost 127.0.0.1].include?(URI.parse(url).host&.downcase)
+    LOOPBACK_HOSTS = %w[localhost 127.0.0.1].freeze
+
+    # The webhook URL this deployment registers, built from the app's default
+    # URL options (DEFAULT_URL_HOST and friends).
+    def self.url
+      CollavreGithub::Engine.routes.url_helpers.webhooks_url(
+        Rails.application.config.action_mailer.default_url_options
+      )
+    end
+
+    # True when GitHub cannot reach `url` (defaults to this deployment's
+    # webhook URL), so webhooks are skipped and polling takes over.
+    def self.loopback?(url = self.url)
+      LOOPBACK_HOSTS.include?(URI.parse(url.to_s).host&.downcase)
+    rescue URI::InvalidURIError
+      false
     end
 
     def self.details_for(links, url)
