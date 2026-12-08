@@ -563,6 +563,26 @@ describe('applyPendingQuoteSource', () => {
     expect(painted()).toEqual(['Late text'])
   })
 
+  test.each([
+    ['Escape', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), undefined],
+    ['another block', () => click(row('3')), undefined],
+    ['another quote', () => {
+      const html = '<div class="comment-content"><blockquote>gamma</blockquote></div>'
+      const item = message({ creativeId: 2, anchors: gamma }, html)
+      click(item.querySelector('blockquote'))
+    }, ['gamma']],
+  ])('cancels a pending quote on %s before its source renders', async (_action, dismiss, expected) => {
+    pending([{ kind: 'creative', text: 'Late text', ranges: [], scopeId: 77 }])
+    applyPendingQuoteSource()
+    dismiss()
+    document.body.insertAdjacentHTML('beforeend',
+      '<creative-tree-row creative-id="77"><div class="creative-content">Late text</div></creative-tree-row>')
+    await Promise.resolve()
+
+    expect(painted()).toEqual(expected)
+    expect(row('77').classList.contains(SOURCE_CLASS)).toBe(false)
+  })
+
   test('gives up after a while', () => {
     jest.useFakeTimers()
     try {

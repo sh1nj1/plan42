@@ -32,6 +32,7 @@ const COMMENT_BODY_SELECTOR = '.comment-content'
 const QUESTION_MARK = /^\s*❓\s*/u
 
 let state = null
+let stopPendingActivation = null
 let installed = null
 
 function sourceElement(kind, id, doc) {
@@ -226,6 +227,7 @@ function sourceChanged(blocks, records) {
 }
 
 export function clearQuoteSource() {
+  stopPendingActivation?.()
   if (!state) return
   state.observer?.disconnect()
   state.blocks.forEach(block => block.classList.remove(SOURCE_CLASS))
@@ -286,16 +288,17 @@ export function applyPendingQuoteSource(doc = document, win = window) {
   if (!quotes?.length) return false
   if (activateQuoteSource(quotes, { doc, win })) return true
 
+  stopPendingActivation?.()
   const Observer = win.MutationObserver
   if (!Observer) return false
-  const observer = new Observer(() => {
-    if (activateQuoteSource(quotes, { doc, win })) stop()
-  })
+  const observer = new Observer(() => activateQuoteSource(quotes, { doc, win }))
   const timer = win.setTimeout(() => stop(), PENDING_WAIT_MS)
   function stop() {
     observer.disconnect()
     win.clearTimeout(timer)
+    stopPendingActivation = null
   }
+  stopPendingActivation = stop
   observer.observe(doc.body, { childList: true, subtree: true })
   return false
 }
@@ -339,9 +342,8 @@ function handleClick(event, doc, win) {
     handleTrigger(event, trigger, doc, win)
     return
   }
-  if (!state) return
   if (target.closest('#close-comments-btn')) return
-  if (state.blocks.some(block => block.contains(target))) return
+  if (state?.blocks.some(block => block.contains(target))) return
   clearQuoteSource()
 }
 
