@@ -12,7 +12,7 @@ module Collavre
     PROXY_INSTALLED = "local_proxy_installed.collavre"
     GATEWAY_CONNECTED = "agent_gateway_connected.collavre"
     INTEGRATIONS_UPDATED = "integration_settings_updated.collavre"
-    FCM_CREDENTIAL_KEYS = %i[firebase_service_account_json fcm_wif_service_account_email].freeze
+    FCM_WIF_KEYS = %i[fcm_wif_audience fcm_wif_credential_source].freeze
 
     module_function
 
@@ -86,10 +86,26 @@ module Collavre
       agent.llm_vendor == "cli_proxy" && gateway&.reverse? && gateway.owner_id == user.id
     end
 
-    # Server push needs the project and one way to authenticate as it.
+    # Server push needs the project and one credential source that
+    # config/fcm_configuration.rb can actually build.
     def fcm_configured?(_user = nil)
-      fcm_setting(:firebase_project_id).present? &&
-        FCM_CREDENTIAL_KEYS.any? { |key| fcm_setting(key).present? }
+      fcm_setting(:firebase_project_id).present? && fcm_credentials_configured?
+    end
+
+    def fcm_credentials_configured?
+      fcm_setting(:firebase_service_account_json).present? || fcm_wif_configured? || fcm_adc_configured?
+    end
+
+    # WIF needs an explicit audience and credential source, or the production
+    # fallback that derives both from the project number (Sender ID).
+    def fcm_wif_configured?
+      FCM_WIF_KEYS.all? { |key| fcm_setting(key).present? } ||
+        (Rails.env.production? && fcm_setting(:fcm_sender_id).present?)
+    end
+
+    def fcm_adc_configured?
+      path = fcm_setting(:google_application_credentials)
+      path.present? && File.exist?(path)
     end
 
     def fcm_setting(key)

@@ -22,14 +22,40 @@ module Collavre
       end
     end
 
-    test "FCM counts as configured with a project and either credential" do
-      values = {}
-      IntegrationSettings::Resolver.stub(:get, ->(key) { values[key] }) do
+    test "FCM counts as configured with a project and a service account key" do
+      with_fcm_settings(firebase_project_id: "demo") do |values|
         refute OnboardingNotices.fcm_configured?
-        values[:firebase_project_id] = "demo"
-        refute OnboardingNotices.fcm_configured?
-        values[:fcm_wif_service_account_email] = "push@demo.iam.gserviceaccount.com"
+        values[:firebase_service_account_json] = "{}"
         assert OnboardingNotices.fcm_configured?
+        values[:firebase_project_id] = nil
+        refute OnboardingNotices.fcm_configured?
+      end
+    end
+
+    test "a WIF service account email alone does not configure FCM" do
+      with_fcm_settings(firebase_project_id: "demo", fcm_wif_service_account_email: "push@demo.iam.gserviceaccount.com") do |values|
+        refute OnboardingNotices.fcm_configured?
+        values[:fcm_wif_audience] = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/q"
+        refute OnboardingNotices.fcm_configured?
+        values[:fcm_wif_credential_source] = "{}"
+        assert OnboardingNotices.fcm_configured?
+      end
+    end
+
+    test "the Sender ID enables the default WIF only in production" do
+      with_fcm_settings(firebase_project_id: "demo", fcm_sender_id: "123") do
+        refute OnboardingNotices.fcm_configured?
+        Rails.env.stub(:production?, true) { assert OnboardingNotices.fcm_configured? }
+      end
+    end
+
+    test "an ADC path counts only when the file exists" do
+      with_fcm_settings(firebase_project_id: "demo", google_application_credentials: "/nonexistent/adc.json") do |values|
+        refute OnboardingNotices.fcm_configured?
+        Tempfile.create("adc") do |file|
+          values[:google_application_credentials] = file.path
+          assert OnboardingNotices.fcm_configured?
+        end
       end
     end
 
@@ -37,6 +63,13 @@ module Collavre
       IntegrationSettings::Registry.instance.stub(:find, nil) do
         assert_nil OnboardingNotices.fcm_setting(:firebase_project_id)
       end
+    end
+
+    private
+
+    def with_fcm_settings(initial = {})
+      values = initial.dup
+      IntegrationSettings::Resolver.stub(:get, ->(key) { values[key] }) { yield values }
     end
   end
 end
