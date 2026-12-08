@@ -15,6 +15,15 @@ function slideIdsOf(form) {
   return ids
 }
 
+// Unused slide quotes are dropped only after the new quote is in, so the store
+// never goes empty in between: appendReviewQuote flushes the ordinary draft
+// when the store is empty, and the empty review textarea would overwrite it.
+function dropQuotes(form, quotes) {
+  if (quotes.length === 0) return
+  quotes.forEach(quote => form._reviewStore.remove(quote.id))
+  form._renderReviewQuoteChips()
+}
+
 function activateQuote(form, quote) {
   form._reviewStore.activate(quote.id)
   form.textareaTarget.value = quote.feedback || ''
@@ -36,15 +45,17 @@ export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [
 
   const ids = slideIdsOf(form)
   const sameSlide = quote => String(quote.creativeId) === String(creativeId)
-  store.quotes
-    .filter(quote => ids.has(quote.id) && !quote.feedback && !sameSlide(quote))
-    .forEach(quote => store.remove(quote.id))
+  const unused = store.quotes.filter(quote => ids.has(quote.id) && !quote.feedback && !sameSlide(quote))
 
   const existing = store.quotes.find(sameSlide)
-  if (existing) return activateQuote(form, existing)
+  if (existing) {
+    dropQuotes(form, unused)
+    return activateQuote(form, existing)
+  }
 
   form.appendReviewQuote(null, text, { type: 'review', creativeId, label, ancestorIds })
   ids.add(store.quotes[store.quotes.length - 1].id)
+  dropQuotes(form, unused)
 }
 
 export function quoteSlideSelection(form, creativeId, text, { label = '', ancestorIds = [], kind = 'review', ranges = [] } = {}) {
@@ -54,17 +65,17 @@ export function quoteSlideSelection(form, creativeId, text, { label = '', ancest
 
   const sameSlide = quote => String(quote.creativeId) === String(creativeId)
   const ids = slideIdsOf(form)
-  store.quotes
-    .filter(quote => ids.has(quote.id) && !quote.feedback && sameSlide(quote))
-    .forEach((quote) => {
-      store.remove(quote.id)
-      ids.delete(quote.id)
-    })
+  const unused = store.quotes.filter(quote => ids.has(quote.id) && !quote.feedback && sameSlide(quote))
+  unused.forEach(quote => ids.delete(quote.id))
 
   // Picking the same passage again reuses its quote, as the action just chosen.
-  const existing = store.quotes.find(quote => sameSlide(quote) && quote.text === text)
+  const existing = store.quotes.find(quote => !unused.includes(quote) && sameSlide(quote) && quote.text === text)
   if (existing && existing.type !== kind) store.toggleType(existing.id)
-  if (existing) return activateQuote(form, existing)
+  if (existing) {
+    dropQuotes(form, unused)
+    return activateQuote(form, existing)
+  }
 
   form.appendReviewQuote(null, text, { type: kind, creativeId, label, ancestorIds, ranges })
+  dropQuotes(form, unused)
 }

@@ -925,6 +925,43 @@ describe('FormController - Review Quote Chips', () => {
       expect(getQuotes(controller).map(q => q.feedback)).toEqual(['Shorten the title'])
     })
 
+    test('paging past an unused slide quote leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlide(controller, 12, 'Slide three')
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(container.querySelectorAll('.review-quote-chip')).toHaveLength(1)
+    })
+
+    test('picking a passage in place of the unused slide quote leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft'
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlideSelection(controller, 11, 'two', { kind: 'question' })
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => [q.text, q.type])).toEqual([['two', 'question']])
+    })
+
+    test('picking the whole unused slide text replaces its quote with a passage quote', () => {
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlideSelection(controller, 11, 'Slide two', { kind: 'question' })
+
+      expect(getQuotes(controller).map(q => [q.text, q.type])).toEqual([['Slide two', 'question']])
+    })
+
     test('cancelling an edit brings the slide quote back', () => {
       quoteSlide(controller, 11, 'Slide two')
       controller.startEditing({ id: 7, content: 'Old message' })
