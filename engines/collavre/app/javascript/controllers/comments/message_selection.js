@@ -8,3 +8,32 @@ export function toggleSelectionFromMessage(event, target) {
 
   content.closest('.comment-item')?.querySelector('.comment-select-checkbox')?.click()
 }
+
+export function checkboxesInTextSelection(list, selection) {
+  if (!selection?.rangeCount || selection.isCollapsed) return []
+  if (!selection.toString().trim()) return []
+
+  const range = selection.getRangeAt(0)
+  return Array.from(list.querySelectorAll('.comment-select-checkbox')).filter((checkbox) => {
+    const content = checkbox.closest('.comment-item')?.querySelector('.comment-content')
+    return !checkbox.checked && content && range.intersectsNode(content)
+  })
+}
+
+export function setMessageSelection(checkbox, selection) {
+  if (checkbox.checked) {
+    selection.add(checkbox.value)
+  } else {
+    selection.delete(checkbox.value)
+  }
+
+  const item = checkbox.closest('.comment-item')
+  if (!item) return
+
+  item.classList.toggle('selected-for-move', checkbox.checked)
+  if (checkbox.checked) {
+    item.draggable = true
+  } else {
+    item.removeAttribute('draggable')
+  }
+}
