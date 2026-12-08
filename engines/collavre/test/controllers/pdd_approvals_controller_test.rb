@@ -112,4 +112,20 @@ class PddApprovalsControllerTest < ActionDispatch::IntegrationTest
     get pdd_approval_creative_path(@deck), as: :json
     assert_response :forbidden
   end
+
+  test "the slide view's toggle cannot approve a slide that has sub-slides" do
+    Collavre::Creative.where(id: @detail.id).update_all(progress: 0.0)
+
+    patch creative_url(@section, format: :json),
+      params: { creative: { progress: 1 }, slide_approval: "1" }
+
+    assert_response :conflict
+    assert_equal I18n.t("collavre.pdd.approval.has_sub_slides"), JSON.parse(response.body)["error"]
+    assert_equal 0.0, @detail.reload.progress
+
+    patch creative_url(@problem, format: :json),
+      params: { creative: { progress: 1 }, slide_approval: "1" }
+    assert_response :success
+    assert_equal 1.0, @problem.reload.progress
+  end
 end

@@ -15,6 +15,7 @@ ko:
         reopen_title: 이 슬라이드를 다시 검토로 돌립니다(진행률 0)
         rate: "%{approved}/%{total} 확정"
         failed: 슬라이드 확정 상태를 바꾸지 못했습니다.
+        has_sub_slides: 이 슬라이드에 하위 슬라이드가 생겼습니다. 하위 슬라이드를 하나씩 확정하세요.
       template:
         title: PDD 템플릿
         intro: >-

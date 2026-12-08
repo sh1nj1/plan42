@@ -21,6 +21,20 @@ module Collavre
         progress.to_f >= COMPLETE_PROGRESS
       end
 
+      # A bulk completion (update_all) skips the callbacks below, so it picks
+      # the containers it is about to complete and raises their events after.
+      def containers_completing(targets)
+        parent_ids = Creative.active.where(parent_id: targets.select(:id)).select(:parent_id)
+        targets.where(progress: ...COMPLETE_PROGRESS).where(id: parent_ids).to_a
+               .reject { |creative| creative.workflow_rule? || creative.inbox? }
+      end
+
+      def enqueue_bulk_completed(containers)
+        ActiveRecord.after_all_transactions_commit do
+          containers.each { |creative| CreativeCompletedJob.perform_later(creative.id) if creative.send(:contexts_in_ancestry?) }
+        end
+      end
+
       private
 
       def mark_completion_pending
