@@ -237,6 +237,8 @@ describe('clicking a quote', () => {
   test.each([
     ['Release status: **deployed** today.', 'Release status: deployed today.'],
     ['Release status: **deployed** today.\n\nUnrelated paragraph.', 'Release status: deployed today.'],
+    ['- Release status: **deployed** today.\n\n- Unrelated item.', 'Release status: deployed today.'],
+    ['- Release status: deployed today.\n\n- Release status: rolled back.', ''],
     ['<pre>Release status: deployed today.</pre>', ''],
   ])('highlights the revised comment paragraph in %s', (markdown, expected) => {
     const source = document.querySelector('[data-comment-id="50"] .comment-content')

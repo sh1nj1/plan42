@@ -115,15 +115,19 @@ function revisedParagraph(quote, elements, text) {
     const paragraphs = [...body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')]
     // Single-line comments are rendered without a paragraph wrapper.
     if (quote.kind === 'comment' && !body.querySelector(`:not(${INLINE_COMMENT_TAGS})`)) paragraphs.push(body)
-    return paragraphs.flatMap(paragraph => {
+    const matchesByStart = new Map()
+    for (const paragraph of paragraphs) {
       const current = bodyText(paragraph).trim()
-      if (!compactText(current).startsWith(compactText(label))) return []
-      if (compactText(current) === compactText(label)) return []
+      if (!compactText(current).startsWith(compactText(label))) continue
+      if (compactText(current) === compactText(label)) continue
       const range = body.ownerDocument.createRange()
       range.selectNodeContents(paragraph)
       const offsets = rangeOffsetsIn(body, range)
-      return offsets ? [{ element, body, ...offsets, paragraph }] : []
-    })
+      // A nested paragraph follows its list item in DOM order. Prefer the
+      // narrower match when both start at the same source text.
+      if (offsets) matchesByStart.set(offsets.start, { element, body, ...offsets, paragraph })
+    }
+    return [...matchesByStart.values()]
   })
   return matches.length === 1 ? matches : []
 }
