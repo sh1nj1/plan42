@@ -2,6 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { renderCommentMarkdown, renderMermaidDiagrams } from '../lib/utils/markdown'
 import { addTableDownloadButtons } from '../lib/utils/table_download'
 import QuoteSelectionPopup, { quoteActionItems } from '../lib/quote_selection_popup'
+import { commentQuoteRanges } from '../lib/creative_quote'
 import csrfFetch from '../lib/api/csrf_fetch'
 import { alertDialog, confirmDialog } from '../lib/utils/dialog'
 
@@ -276,6 +277,7 @@ export default class extends Controller {
 
       // Show the review / ask popup below the selection
       const rect = range.getBoundingClientRect()
+      this._pendingQuoteRanges = commentQuoteRanges(this.element.dataset.commentId, contentEl, range)
       this.showReviewPopup(rect, selectedText)
     })
   }
@@ -298,7 +300,7 @@ export default class extends Controller {
     // Clear the message selection before focus so WebKit keeps the typing caret.
     window.getSelection().removeAllRanges()
     if (formController) {
-      formController.appendReviewQuote(commentId, this._pendingQuoteText, { type })
+      formController.appendReviewQuote(commentId, this._pendingQuoteText, { type, ranges: this._pendingQuoteRanges })
     }
     this.hideReviewPopup()
   }
@@ -322,11 +324,13 @@ export default class extends Controller {
       return
     }
     const commentId = this.element.dataset.commentId
+    const ranges = commentQuoteRanges(commentId, this.element.querySelector('.comment-content'),
+                                      window.getSelection().getRangeAt(0))
     const formController = this.findFormController()
     // Clearing ranges after focus removes the textarea's typing caret in WebKit.
     window.getSelection().removeAllRanges()
     if (formController) {
-      formController.appendReviewQuote(commentId, selectedText)
+      formController.appendReviewQuote(commentId, selectedText, { ranges })
       const textarea = formController.textareaTarget
       if (textarea) {
         textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })

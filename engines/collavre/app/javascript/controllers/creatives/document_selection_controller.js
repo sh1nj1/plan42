@@ -47,7 +47,9 @@ export default class extends Controller {
     if (!quote) return
 
     const form = await this.openChat(quote.creativeId)
-    form?.appendReviewQuote(null, quote.text, { type, creativeId: quote.creativeId, label: quote.label })
+    form?.appendReviewQuote(null, quote.text, {
+      type, creativeId: quote.creativeId, label: quote.label, ranges: quote.ranges,
+    })
   }
 
   // The quote goes to the chat that is open; a closed chat opens on the page's

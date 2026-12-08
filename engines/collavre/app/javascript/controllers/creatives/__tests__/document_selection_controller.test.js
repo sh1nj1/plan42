@@ -101,7 +101,9 @@ describe('showing the popup', () => {
     expect(popup).not.toBeNull()
     expect(popup.style.display).toBe('block')
     expect([...popup.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Revise', 'Ask it'])
-    expect(controllerOf(root).pendingQuote).toEqual({ creativeId: '2', text: 'Second paragraph', label: 'Second paragraph' })
+    expect(controllerOf(root).pendingQuote).toEqual({
+      creativeId: '2', text: 'Second paragraph', label: 'Second paragraph', ranges: [{ id: 2, start: 0, end: 16, text: 'Second paragraph' }],
+    })
   })
 
   test('reuses one popup and hides it when the next mouseup has no selection', async () => {
@@ -162,7 +164,9 @@ describe('picking an action', () => {
     await flush()
 
     expect(openChat).not.toHaveBeenCalled()
-    expect(appendReviewQuote).toHaveBeenCalledWith(null, 'Second paragraph', { type: 'question', creativeId: '2', label: 'Second paragraph' })
+    expect(appendReviewQuote).toHaveBeenCalledWith(null, 'Second paragraph', {
+      type: 'question', creativeId: '2', label: 'Second paragraph', ranges: [{ id: 2, start: 0, end: 16, text: 'Second paragraph' }],
+    })
     expect(selection.rangeCount).toBe(0)
     expect(quotePopup().style.display).toBe('none')
     expect(controllerOf(root).pendingQuote).toBeNull()
@@ -177,7 +181,9 @@ describe('picking an action', () => {
     await flush()
 
     expect(openChat).toHaveBeenCalledWith(root.querySelector('.title-btn'))
-    expect(appendReviewQuote).toHaveBeenCalledWith(null, 'Second paragraph', { type: 'review', creativeId: '2', label: 'Second paragraph' })
+    expect(appendReviewQuote).toHaveBeenCalledWith(null, 'Second paragraph', {
+      type: 'review', creativeId: '2', label: 'Second paragraph', ranges: [{ id: 2, start: 0, end: 16, text: 'Second paragraph' }],
+    })
   })
 
   test('without a title button, opens the chat from the quoted row', async () => {

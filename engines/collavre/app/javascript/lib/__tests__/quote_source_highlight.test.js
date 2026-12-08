@@ -1,0 +1,484 @@
+/**
+ * @jest-environment jsdom
+ */
+import { jest } from '@jest/globals'
+import {
+  HIGHLIGHT_NAME,
+  PENDING_KEY,
+  SOURCE_CLASS,
+  TRIGGER_CLASS,
+  activateQuoteSource,
+  activeQuoteSource,
+  applyPendingQuoteSource,
+  clearQuoteSource,
+  installQuoteSourceHighlight,
+  quotesForTrigger,
+  resolveQuote,
+} from '../quote_source_highlight'
+
+class FakeHighlight {
+  constructor(...ranges) {
+    this.ranges = ranges
+  }
+}
+
+// 1
+// ├─ 2  "Alpha beta gamma"
+// └─ 3  "Delta epsilon"
+// 9     "Elsewhere" (separate root)
+const TREE = `
+  <creative-tree-row creative-id="1"><div class="creative-title-content">Doc title</div></creative-tree-row>
+  <creative-tree-row creative-id="2" parent-id="1"><div class="creative-content">Alpha <b>beta</b> gamma</div>
+    <button class="creative-toggle-btn">▶</button></creative-tree-row>
+  <creative-tree-row creative-id="3" parent-id="1"><div class="creative-content">Delta epsilon</div></creative-tree-row>
+  <creative-tree-row creative-id="9"><div class="creative-content">Elsewhere</div></creative-tree-row>
+  <div class="comment-item" data-comment-id="50"><div class="comment-content">Agent said hello there</div></div>
+`
+
+let uninstall
+let highlights
+
+function message(payload, html) {
+  const item = document.createElement('div')
+  item.className = 'comment-item comment-has-quote-source'
+  item.dataset.commentId = '70'
+  if (payload !== undefined) item.dataset.quoteSource = typeof payload === 'string' ? payload : JSON.stringify(payload)
+  item.innerHTML = html
+  document.body.appendChild(item)
+  return item
+}
+
+const row = id => document.querySelector(`creative-tree-row[creative-id="${id}"]`)
+const painted = () => highlights.get(HIGHLIGHT_NAME)?.ranges.map(range => range.toString())
+const click = element => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+beforeEach(() => {
+  document.body.innerHTML = TREE
+  highlights = new Map()
+  window.CSS = { escape: value => String(value).replace(/["\\]/g, '\\$&'), highlights }
+  window.Highlight = FakeHighlight
+  Element.prototype.scrollIntoView = jest.fn()
+  jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(0); return 1 })
+  window.sessionStorage.clear()
+  uninstall = installQuoteSourceHighlight()
+})
+
+afterEach(() => {
+  uninstall()
+  jest.restoreAllMocks()
+  window.getSelection().removeAllRanges()
+  delete window.Turbo
+  delete window.Highlight
+  delete Element.prototype.scrollIntoView
+})
+
+describe('quotesForTrigger', () => {
+  const anchors = [
+    { kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10, text: 'beta' }] },
+    { kind: 'creative', text: 'Delta', ranges: [{ id: 3, start: 0, end: 5, text: 'Delta' }] },
+  ]
+
+  test('a blockquote stands for the anchor with its text', () => {
+    const item = message({ creativeId: 1, anchors }, '<div class="comment-content"><blockquote>Delta</blockquote></div>')
+    expect(quotesForTrigger(item.querySelector('blockquote')).quotes)
+      .toEqual([{ ...anchors[1], scopeId: 1 }])
+  })
+
+  test('falls back to the blockquote position when the text differs', () => {
+    const item = message({ creativeId: 1, anchors },
+      '<div class="comment-content"><blockquote>x</blockquote><blockquote>❓ other<blockquote>inner</blockquote></blockquote></div>')
+    const [, second] = item.querySelectorAll('.comment-content > blockquote')
+    expect(quotesForTrigger(second).quotes[0].text).toBe('Delta')
+    // A nested quote is not one of the message's quotes: legacy lookup by its text.
+    expect(quotesForTrigger(item.querySelector('blockquote blockquote')).quotes[0])
+      .toEqual({ kind: 'creative', text: 'inner', ranges: [], scopeId: 1 })
+  })
+
+  test('a message without anchors looks its quote up by text', () => {
+    const item = message({ commentId: 50, anchors: [] }, '<div class="comment-content"><blockquote>❓ hello</blockquote></div>')
+    expect(quotesForTrigger(item.querySelector('blockquote')).quotes)
+      .toEqual([{ kind: 'comment', text: 'hello', ranges: [], scopeId: 50 }])
+  })
+
+  test('the source link stands for every quote of the message', () => {
+    const item = message({ creativeId: 1, anchors: [...anchors, { kind: 'comment', text: 'hi', ranges: [] }] },
+      '<a class="comment-creative-quote-source" href="/creatives/1">src</a>')
+    const { quotes } = quotesForTrigger(item.querySelector('a'))
+    expect(quotes.map(quote => [quote.text, quote.scopeId])).toEqual([['beta', 1], ['Delta', 1], ['hi', null]])
+  })
+
+  test('a legacy source link uses the stored text, else the first quote', () => {
+    const stored = message({ creativeId: 1, text: 'gamma' }, '<a class="comment-creative-quote-source" href="/c">s</a>')
+    expect(quotesForTrigger(stored.querySelector('a')).quotes[0].text).toBe('gamma')
+
+    const quoted = message({ creativeId: 1 },
+      '<a class="comment-creative-quote-source" href="/c">s</a><div class="comment-content"><blockquote>Delta</blockquote></div>')
+    expect(quotesForTrigger(quoted.querySelector('a')).quotes[0].text).toBe('Delta')
+
+    const bare = message({ creativeId: 1 }, '<a class="comment-creative-quote-source" href="/c">s</a>')
+    expect(quotesForTrigger(bare.querySelector('a')).quotes).toEqual([])
+  })
+
+  test('no message or an unreadable payload yields nothing', () => {
+    const loose = document.createElement('blockquote')
+    expect(quotesForTrigger(loose)).toEqual({ quotes: [], payload: {} })
+
+    const broken = message('{not json', '<a class="comment-creative-quote-source" href="/c">s</a>')
+    expect(quotesForTrigger(broken.querySelector('a'))).toEqual({ quotes: [], payload: {} })
+    const empty = message(undefined, '<a class="comment-creative-quote-source" href="/c">s</a>')
+    expect(quotesForTrigger(empty.querySelector('a')).payload).toEqual({})
+  })
+})
+
+describe('resolveQuote', () => {
+  const texts = ({ segments }) => segments.map(({ body, start, end }) => body.textContent.slice(start, end))
+
+  test('uses stored offsets while the source text is unchanged', () => {
+    const result = resolveQuote({ kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10, text: 'beta' }] })
+    expect(texts(result)).toEqual(['beta'])
+    expect(result.blocks).toEqual([row('2')])
+  })
+
+  test('a range without its own text checks the quote text', () => {
+    const result = resolveQuote({ kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10 }] })
+    expect(texts(result)).toEqual(['beta'])
+  })
+
+  test('re-finds text that moved within its block, then elsewhere in the scope', () => {
+    const moved = resolveQuote({ kind: 'creative', text: 'gamma', ranges: [{ id: 2, start: 0, end: 5, text: 'gamma' }], scopeId: 1 })
+    expect(texts(moved)).toEqual(['gamma'])
+
+    const other = resolveQuote({ kind: 'creative', text: 'Delta', ranges: [{ id: 2, start: 0, end: 5, text: 'Delta' }], scopeId: 1 })
+    expect(texts(other)).toEqual(['Delta'])
+    expect(other.blocks).toEqual([row('3')])
+
+    const gone = resolveQuote({ kind: 'creative', text: 'x', ranges: [{ id: 404, start: 0, end: 1, text: 'Delta' }], scopeId: 1 })
+    expect(gone.blocks).toEqual([row('3')])
+  })
+
+  test('selects the block alone when its text is gone', () => {
+    const result = resolveQuote({ kind: 'creative', text: 'zeta', ranges: [{ id: 3, start: 0, end: 4, text: 'zeta' }], scopeId: 1 })
+    expect(result.segments).toEqual([])
+    expect(result.blocks).toEqual([row('3')])
+  })
+
+  test('a legacy quote searches the subtree, line by line across rows', () => {
+    const result = resolveQuote({ kind: 'creative', text: 'gamma\n▶\nDelta', ranges: [], scopeId: 1 })
+    expect(texts(result)).toEqual(['gamma', 'Delta'])
+    expect(result.blocks).toEqual([row('2'), row('3')])
+
+    const single = resolveQuote({ kind: 'creative', text: 'missing', ranges: [], scopeId: 1 })
+    expect(single).toEqual({ segments: [], blocks: [row('1')] })
+  })
+
+  test('comment sources resolve inside the message content', () => {
+    const result = resolveQuote({ kind: 'comment', text: 'hello', ranges: [], scopeId: 50 })
+    expect(texts(result)).toEqual(['hello'])
+    expect(result.blocks).toEqual([document.querySelector('[data-comment-id="50"]')])
+    expect(resolveQuote({ kind: 'comment', text: 'hello', ranges: [], scopeId: 404 }).blocks).toEqual([])
+  })
+
+  test('nothing on the page means no blocks', () => {
+    expect(resolveQuote({ kind: 'creative', text: 'x', ranges: [] }).blocks).toEqual([])
+    expect(resolveQuote({ kind: 'creative', text: 'x', ranges: [{ id: 404, start: 0, end: 1 }] }).blocks).toEqual([])
+  })
+})
+
+describe('clicking a quote', () => {
+  const anchor = { kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10, text: 'beta' }] }
+  let item
+  let quote
+
+  beforeEach(() => {
+    item = message({ creativeId: 2, anchors: [anchor], url: '/creatives/2' },
+      '<div class="comment-content"><blockquote>beta</blockquote><p>please fix</p></div>')
+    quote = item.querySelector('blockquote')
+  })
+
+  test('selects the source block and keeps the exact passage highlighted', () => {
+    click(quote)
+
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(true)
+    expect(painted()).toEqual(['beta'])
+    expect(row('2').scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect(activeQuoteSource().trigger).toBe(quote)
+  })
+
+  test('clicking the same quote again clears it', () => {
+    click(quote)
+    click(quote)
+
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(false)
+    expect(highlights.has(HIGHLIGHT_NAME)).toBe(false)
+    expect(activeQuoteSource()).toBeNull()
+  })
+
+  test('clicking inside the source keeps it; another block clears it', () => {
+    click(quote)
+    click(row('2').querySelector('b'))
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+
+    click(row('3').querySelector('.creative-content'))
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(highlights.has(HIGHLIGHT_NAME)).toBe(false)
+  })
+
+  test('another quote takes over', () => {
+    const other = message({ creativeId: 3, anchors: [{ kind: 'creative', text: 'Delta', ranges: [] }] },
+      '<div class="comment-content"><blockquote>Delta</blockquote></div>')
+    click(quote)
+    click(other.querySelector('blockquote'))
+
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(false)
+    expect(row('3').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(painted()).toEqual(['Delta'])
+  })
+
+  test('Escape and a page swap clear it', () => {
+    click(quote)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(activeQuoteSource()).not.toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(activeQuoteSource()).toBeNull()
+
+    click(quote)
+    document.dispatchEvent(new Event('turbo:before-render'))
+    expect(activeQuoteSource()).toBeNull()
+  })
+
+  test('selecting text inside the quote does not activate it', () => {
+    const range = document.createRange()
+    range.selectNodeContents(quote)
+    window.getSelection().addRange(range)
+    click(quote)
+    expect(activeQuoteSource()).toBeNull()
+  })
+
+  test('clicks with nothing active, or on text nodes, are harmless', () => {
+    click(row('3'))
+    expect(activeQuoteSource()).toBeNull()
+    const event = new MouseEvent('click', { bubbles: true })
+    Object.defineProperty(event, 'target', { value: quote.firstChild })
+    document.dispatchEvent(event)
+    expect(activeQuoteSource().trigger).toBe(quote)
+    const orphan = new MouseEvent('click')
+    Object.defineProperty(orphan, 'target', { value: document.createTextNode('x') })
+    document.dispatchEvent(orphan)
+    expect(activeQuoteSource()).not.toBeNull()
+  })
+
+  test('repaints when the source re-renders', () => {
+    click(quote)
+    row('2').querySelector('.creative-content').innerHTML = 'New beta text'
+    return Promise.resolve().then(() => {
+      expect(painted()).toEqual(['beta'])
+      expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+    })
+  })
+
+  test('a re-render that moves the text moves the selection', async () => {
+    const moving = message({ creativeId: 1, anchors: [{ kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10, text: 'beta' }] }] },
+      '<div class="comment-content"><blockquote>beta</blockquote></div>')
+    click(moving.querySelector('blockquote'))
+    row('2').querySelector('.creative-content').textContent = 'Alpha gamma'
+    row('3').querySelector('.creative-content').textContent = 'Delta beta'
+    await Promise.resolve()
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(row('3').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(painted()).toEqual(['beta'])
+  })
+
+  test('without the Highlight API the block is still selected', () => {
+    delete window.Highlight
+    click(quote)
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(highlights.has(HIGHLIGHT_NAME)).toBe(false)
+  })
+
+  test('a quote with nothing to look up does nothing', () => {
+    const bare = message({ creativeId: 2 }, '<a class="comment-creative-quote-source" href="/creatives/2">src</a>')
+    const link = bare.querySelector('a')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+    expect(activeQuoteSource()).toBeNull()
+  })
+})
+
+describe('the source link', () => {
+  test('selects in place when the source is on the page', () => {
+    const item = message({ creativeId: 2, anchors: [{ kind: 'creative', text: 'gamma', ranges: [] }], url: '/creatives/2' },
+      '<a class="comment-creative-quote-source" href="/creatives/2">src</a>')
+    const link = item.querySelector('a')
+    const first = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(first)
+    expect(first.defaultPrevented).toBe(true)
+    expect(painted()).toEqual(['gamma'])
+
+    const second = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(second)
+    expect(second.defaultPrevented).toBe(true)
+    expect(activeQuoteSource()).toBeNull()
+  })
+
+  test('navigates normally and highlights after the page loads', () => {
+    const item = message({ creativeId: 404, anchors: [{ kind: 'creative', text: 'gamma', ranges: [] }], url: '/creatives/404' },
+      '<a class="comment-creative-quote-source" href="/creatives/404">src</a>')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    item.querySelector('a').addEventListener('click', e => e.preventDefault())
+    item.querySelector('a').dispatchEvent(event)
+
+    expect(JSON.parse(window.sessionStorage.getItem(PENDING_KEY)).quotes)
+      .toEqual([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 404 }])
+  })
+})
+
+describe('a quote whose source is not on the page', () => {
+  const offPage = { kind: 'creative', text: 'Omega', ranges: [{ id: 404, start: 0, end: 5, text: 'Omega' }] }
+
+  test('opens the quoted creative with Turbo', () => {
+    window.Turbo = { visit: jest.fn() }
+    const item = message({ creativeId: 404, anchors: [offPage], url: '/creatives/404' },
+      '<div class="comment-content"><blockquote>Omega</blockquote></div>')
+    click(item.querySelector('blockquote'))
+
+    expect(window.Turbo.visit).toHaveBeenCalledWith('/creatives/404')
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toContain('Omega')
+  })
+
+  test('falls back to a full navigation without Turbo', () => {
+    uninstall()
+    const assign = jest.fn()
+    const win = {
+      Element: window.Element,
+      getSelection: () => window.getSelection(),
+      sessionStorage: window.sessionStorage,
+      location: { assign },
+    }
+    uninstall = installQuoteSourceHighlight(document, win)
+    const item = message({ creativeId: 404, anchors: [offPage], url: '/creatives/404' },
+      '<div class="comment-content"><blockquote>Omega</blockquote></div>')
+    click(item.querySelector('blockquote'))
+    expect(assign).toHaveBeenCalledWith('/creatives/404')
+  })
+
+  test('a missing chat message or a missing url stays put', () => {
+    window.Turbo = { visit: jest.fn() }
+    const comment = message({ commentId: 404, anchors: [{ kind: 'comment', text: 'gone', ranges: [] }] },
+      '<div class="comment-content"><blockquote>gone</blockquote></div>')
+    click(comment.querySelector('blockquote'))
+    const noUrl = message({ creativeId: 404, anchors: [offPage] }, '<div class="comment-content"><blockquote>Omega</blockquote></div>')
+    click(noUrl.querySelector('blockquote'))
+
+    expect(window.Turbo.visit).not.toHaveBeenCalled()
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull()
+  })
+
+  test('survives storage that refuses writes', () => {
+    window.Turbo = { visit: jest.fn() }
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+    const item = message({ creativeId: 404, anchors: [offPage], url: '/creatives/404' },
+      '<div class="comment-content"><blockquote>Omega</blockquote></div>')
+    expect(() => click(item.querySelector('blockquote'))).not.toThrow()
+    expect(window.Turbo.visit).toHaveBeenCalled()
+  })
+})
+
+describe('applyPendingQuoteSource', () => {
+  const pending = (quotes, at = Date.now()) => window.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes, at }))
+  const gamma = [{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }]
+
+  test('highlights right away when the rows are there, once', () => {
+    pending(gamma)
+    document.dispatchEvent(new Event('turbo:load'))
+    expect(painted()).toEqual(['gamma'])
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    expect(applyPendingQuoteSource()).toBe(false)
+  })
+
+  test('waits for the rows to render', async () => {
+    pending([{ kind: 'creative', text: 'Late text', ranges: [], scopeId: 77 }])
+    expect(applyPendingQuoteSource()).toBe(false)
+
+    document.body.insertAdjacentHTML('beforeend', '<div>unrelated</div>')
+    await Promise.resolve()
+    expect(activeQuoteSource()).toBeNull()
+    document.body.insertAdjacentHTML('beforeend',
+      '<creative-tree-row creative-id="77"><div class="creative-content">Late text</div></creative-tree-row>')
+    await Promise.resolve()
+    expect(painted()).toEqual(['Late text'])
+  })
+
+  test('gives up after a while', () => {
+    jest.useFakeTimers()
+    try {
+      pending([{ kind: 'creative', text: 'Never', ranges: [], scopeId: 88 }])
+      applyPendingQuoteSource()
+      jest.advanceTimersByTime(8000)
+      document.body.insertAdjacentHTML('beforeend',
+        '<creative-tree-row creative-id="88"><div class="creative-content">Never</div></creative-tree-row>')
+      return Promise.resolve().then(() => expect(activeQuoteSource()).toBeNull())
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test('ignores stale, unreadable or empty requests', () => {
+    pending(gamma, Date.now() - 60000)
+    expect(applyPendingQuoteSource()).toBe(false)
+    window.sessionStorage.setItem(PENDING_KEY, '{bad')
+    expect(applyPendingQuoteSource()).toBe(false)
+    pending([])
+    expect(applyPendingQuoteSource()).toBe(false)
+    expect(activeQuoteSource()).toBeNull()
+  })
+
+  test('without MutationObserver it only tries once', () => {
+    pending([{ kind: 'creative', text: 'Later', ranges: [], scopeId: 99 }])
+    const win = { sessionStorage: window.sessionStorage, CSS: window.CSS }
+    expect(applyPendingQuoteSource(document, win)).toBe(false)
+  })
+})
+
+describe('activateQuoteSource', () => {
+  test('returns false when no source is on the page', () => {
+    expect(activateQuoteSource([{ kind: 'creative', text: 'x', ranges: [], scopeId: 404 }])).toBe(false)
+  })
+
+  test('can skip scrolling and works without MutationObserver', () => {
+    const win = { CSS: window.CSS, Highlight: FakeHighlight }
+    expect(activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }], { win, scroll: false })).toBe(true)
+    expect(row('2').scrollIntoView).not.toHaveBeenCalled()
+    expect(activeQuoteSource().observer).toBeNull()
+    clearQuoteSource()
+    clearQuoteSource()
+  })
+
+  test('a repaint after clearing is ignored', () => {
+    const frames = []
+    window.requestAnimationFrame.mockImplementation((cb) => { frames.push(cb); return 1 })
+    activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }])
+    row('2').querySelector('.creative-content').append(' more')
+    return Promise.resolve().then(() => {
+      // A second change before the frame runs is folded into it.
+      row('2').querySelector('.creative-content').append(' again')
+      return Promise.resolve()
+    }).then(() => {
+      expect(frames).toHaveLength(1)
+      clearQuoteSource()
+      frames[0]()
+      expect(activeQuoteSource()).toBeNull()
+    })
+  })
+
+  test('a quote without ranges is looked up by its text', () => {
+    expect(activateQuoteSource([{ kind: 'creative', text: 'gamma', scopeId: 2 }])).toBe(true)
+    expect(painted()).toEqual(['gamma'])
+  })
+})
+
+test('installing twice returns the same uninstaller', () => {
+  expect(installQuoteSourceHighlight()).toBe(uninstall)
+})

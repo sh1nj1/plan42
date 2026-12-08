@@ -645,6 +645,15 @@ creative-tree-row.chat-active .creative-row.selected {
     background-color: var(--border-drag-over);
 }
 
+/* Source of the chat quote the user clicked: the block stays selected while
+   the quoted passage is painted with ::highlight(quote-source). */
+creative-tree-row.quote-source-selected .creative-row {
+    background-color: color-mix(in srgb, var(--color-active) 8%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--color-active) 55%, transparent);
+    outline-offset: -2px;
+    border-radius: var(--radius-2);
+}
+
 .page-title {
     margin-left: var(--creative-row-text-offset);
     font-size: 1.4em;

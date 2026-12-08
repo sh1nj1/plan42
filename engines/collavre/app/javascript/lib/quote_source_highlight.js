@@ -1,0 +1,342 @@
+// Clicking a quote in a chat message selects where it came from: the source
+// creative row (or chat message) is marked selected and the exact quoted
+// passage stays highlighted until the user selects another block or quote,
+// clicks the same quote again, or presses Escape. One quote is active at a
+// time across the page.
+//
+// The message carries its quote anchors in data-quote-source (see
+// Comment::QuoteAnchors#quote_source_payload). A source that is not on the
+// page (another document, a collapsed branch) opens the quoted creative and
+// the highlight is applied once its rows render.
+
+import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+
+export const HIGHLIGHT_NAME = 'quote-source'
+export const SOURCE_CLASS = 'quote-source-selected'
+export const TRIGGER_CLASS = 'quote-trigger-active'
+export const PENDING_KEY = 'collavre:pending-quote-source'
+const PENDING_TTL_MS = 30000
+const PENDING_WAIT_MS = 8000
+
+const ITEM_SELECTOR = '.comment-has-quote-source'
+const TRIGGER_SELECTOR = [
+  `${ITEM_SELECTOR} .comment-content blockquote`,
+  `${ITEM_SELECTOR} .comment-quoted-block`,
+  `${ITEM_SELECTOR} .comment-creative-quote-source`,
+].join(', ')
+const ROW_SELECTOR = 'creative-tree-row'
+const CREATIVE_BODY_SELECTOR = '.creative-content, .creative-title-content'
+const COMMENT_BODY_SELECTOR = '.comment-content'
+const QUESTION_MARK = /^\s*❓\s*/u
+
+let state = null
+let installed = null
+
+function sourceElement(kind, id, doc) {
+  if (!id) return null
+  const selector = kind === 'creative'
+    ? `${ROW_SELECTOR}[creative-id="${CSS.escape(String(id))}"]`
+    : `.comment-item[data-comment-id="${CSS.escape(String(id))}"]`
+  return doc.querySelector(selector)
+}
+
+function bodyOf(kind, element) {
+  return element?.querySelector(kind === 'creative' ? CREATIVE_BODY_SELECTOR : COMMENT_BODY_SELECTOR) || null
+}
+
+// A creative row and the rows below it that are on the page, in page order.
+function subtreeRows(creativeId, doc) {
+  const rows = [...doc.querySelectorAll(ROW_SELECTOR)]
+  const parents = new Map(rows.map(row => [row.getAttribute('creative-id'), row.getAttribute('parent-id')]))
+  const root = String(creativeId)
+  return rows.filter((row) => {
+    const seen = new Set()
+    let id = row.getAttribute('creative-id')
+    while (id && !seen.has(id)) {
+      if (id === root) return true
+      seen.add(id)
+      id = parents.get(id)
+    }
+    return false
+  })
+}
+
+// Where to look when the stored offsets no longer match: the anchored
+// sources first, then the message's quote target (and, for a creative, the
+// rows under it — a multi-row quote targets their common ancestor).
+function scopeElements(quote, doc) {
+  if (quote.kind === 'creative') return quote.scopeId ? subtreeRows(quote.scopeId, doc) : []
+  const element = sourceElement('comment', quote.scopeId, doc)
+  return element ? [element] : []
+}
+
+function uniqueElements(elements) {
+  return [...new Set(elements.filter(Boolean))]
+}
+
+function segmentsFor(kind, elements, text) {
+  const bodies = elements.map(element => bodyOf(kind, element)).filter(Boolean)
+  return findTextIn(bodies, text).map(segment => ({
+    ...segment,
+    element: elements.find(element => bodyOf(kind, element) === segment.body),
+  }))
+}
+
+// The whole text, else each of its lines: a selection across rows also
+// picks up row UI (toggles, progress) that is not part of any body.
+function textSegments(kind, elements, text) {
+  const whole = segmentsFor(kind, elements, text)
+  if (whole.length) return whole
+  const lines = text.split(/\n+/u).filter(line => line.trim())
+  return lines.length > 1 ? lines.flatMap(line => segmentsFor(kind, elements, line)) : []
+}
+
+// A stored range when its source text is unchanged; otherwise its text is
+// looked up again in the same source, then anywhere in the quote's scope.
+function rangeSegments(quote, range, doc, scope) {
+  const element = sourceElement(quote.kind, range.id, doc)
+  const body = bodyOf(quote.kind, element)
+  const text = range.text ?? quote.text
+  if (body && compactText(bodyText(body).slice(range.start, range.end)) === compactText(text)) {
+    return [{ element, body, start: range.start, end: range.end }]
+  }
+  const own = element ? segmentsFor(quote.kind, [element], text) : []
+  return own.length ? own : segmentsFor(quote.kind, scope, text)
+}
+
+// {segments, blocks}: the text to paint and the source blocks to select. No
+// segments but some blocks means the text changed beyond recognition — the
+// block alone is selected. No blocks means the source is not on the page.
+export function resolveQuote(quote, doc = document) {
+  const ranges = quote.ranges || []
+  const scope = scopeElements(quote, doc)
+  const anchored = uniqueElements(ranges.map(range => sourceElement(quote.kind, range.id, doc)))
+  const segments = ranges.length
+    ? ranges.flatMap(range => rangeSegments(quote, range, doc, scope))
+    : textSegments(quote.kind, scope, quote.text)
+  const blocks = segments.length
+    ? uniqueElements(segments.map(segment => segment.element))
+    : uniqueElements(anchored.length ? anchored : scope.slice(0, 1))
+  return { segments, blocks }
+}
+
+function topBlockquotes(content) {
+  return [...content.querySelectorAll('blockquote')].filter((quote) => {
+    const outer = quote.parentElement.closest('blockquote')
+    return !outer || !content.contains(outer)
+  })
+}
+
+function quoteText(element) {
+  return element.textContent.replace(QUESTION_MARK, '').trim()
+}
+
+function payloadOf(item) {
+  try {
+    return JSON.parse(item.dataset.quoteSource || '{}')
+  } catch {
+    return {}
+  }
+}
+
+// The quotes a trigger stands for: its own quote for a blockquote, every
+// quote of the message for the source link or the legacy quoted block.
+export function quotesForTrigger(trigger) {
+  const item = trigger.closest(ITEM_SELECTOR)
+  if (!item) return { quotes: [], payload: {} }
+  const payload = payloadOf(item)
+  const kind = payload.creativeId ? 'creative' : 'comment'
+  const scopeId = payload.creativeId || payload.commentId
+  const anchors = (payload.anchors || []).map(anchor => ({
+    ...anchor,
+    scopeId: anchor.kind === kind ? scopeId : null,
+  }))
+  const legacy = text => ({ kind, text, ranges: [], scopeId })
+
+  if (trigger.tagName === 'BLOCKQUOTE') {
+    const content = trigger.closest(COMMENT_BODY_SELECTOR)
+    const text = quoteText(trigger)
+    const index = topBlockquotes(content).indexOf(trigger)
+    const anchor = anchors.find(candidate => compactText(candidate.text) === compactText(text)) || anchors[index]
+    return { quotes: [anchor || legacy(text)], payload }
+  }
+
+  if (anchors.length) return { quotes: anchors, payload }
+  const firstQuote = item.querySelector(`${COMMENT_BODY_SELECTOR} blockquote`)
+  const text = payload.text || (firstQuote ? quoteText(firstQuote) : '')
+  return { quotes: text ? [legacy(text)] : [], payload }
+}
+
+function paint() {
+  const resolved = state.quotes.map(quote => resolveQuote(quote, state.doc))
+  const blocks = uniqueElements(resolved.flatMap(result => result.blocks))
+  state.blocks.forEach(block => { if (!blocks.includes(block)) block.classList.remove(SOURCE_CLASS) })
+  blocks.forEach(block => block.classList.add(SOURCE_CLASS))
+  state.blocks = blocks
+
+  const highlights = state.win.CSS?.highlights
+  const Highlight = state.win.Highlight
+  if (highlights && Highlight) {
+    const ranges = resolved.flatMap(result => result.segments)
+      .flatMap(({ body, start, end }) => domRangesAt(body, start, end))
+    highlights.set(HIGHLIGHT_NAME, new Highlight(...ranges))
+  }
+  observe()
+}
+
+// Re-rendered source text (live edits, Lit updates, streamed messages)
+// replaces the text nodes the highlight points at, so paint again.
+function observe() {
+  state.observer?.disconnect()
+  const Observer = state.win.MutationObserver
+  if (!Observer || state.blocks.length === 0) return
+  state.observer = new Observer(() => {
+    if (state.repaintQueued) return
+    state.repaintQueued = true
+    state.win.requestAnimationFrame(() => {
+      if (!state) return
+      state.repaintQueued = false
+      paint()
+    })
+  })
+  state.blocks.forEach(block => state.observer.observe(block, { childList: true, subtree: true, characterData: true }))
+}
+
+export function clearQuoteSource() {
+  if (!state) return
+  state.observer?.disconnect()
+  state.blocks.forEach(block => block.classList.remove(SOURCE_CLASS))
+  state.trigger?.classList.remove(TRIGGER_CLASS)
+  state.win.CSS?.highlights?.delete(HIGHLIGHT_NAME)
+  state = null
+}
+
+export function activeQuoteSource() {
+  return state
+}
+
+// Select the sources of `quotes`. Returns false when none is on the page.
+export function activateQuoteSource(quotes, { trigger = null, doc = document, win = window, scroll = true } = {}) {
+  const resolved = quotes.map(quote => resolveQuote(quote, doc))
+  if (!resolved.some(result => result.blocks.length)) return false
+
+  clearQuoteSource()
+  state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
+  trigger?.classList.add(TRIGGER_CLASS)
+  paint()
+  if (scroll) state.blocks[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  return true
+}
+
+function storePending(quotes, win) {
+  try {
+    const plain = quotes.map(({ kind, text, ranges, scopeId }) => ({ kind, text, ranges, scopeId }))
+    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now() }))
+  } catch {
+    // Storage unavailable (private mode): the page opens without the highlight.
+  }
+}
+
+function takePending(win) {
+  try {
+    const raw = win.sessionStorage.getItem(PENDING_KEY)
+    if (!raw) return null
+    win.sessionStorage.removeItem(PENDING_KEY)
+    const pending = JSON.parse(raw)
+    return Date.now() - pending.at <= PENDING_TTL_MS ? pending.quotes : null
+  } catch {
+    return null
+  }
+}
+
+function visit(url, win) {
+  if (win.Turbo?.visit) win.Turbo.visit(url)
+  else win.location.assign(url)
+}
+
+// After opening the quoted creative, highlight once its rows have rendered.
+export function applyPendingQuoteSource(doc = document, win = window) {
+  const quotes = takePending(win)
+  if (!quotes?.length) return false
+  if (activateQuoteSource(quotes, { doc, win })) return true
+
+  const Observer = win.MutationObserver
+  if (!Observer) return false
+  const observer = new Observer(() => {
+    if (activateQuoteSource(quotes, { doc, win })) stop()
+  })
+  const timer = win.setTimeout(() => stop(), PENDING_WAIT_MS)
+  function stop() {
+    observer.disconnect()
+    win.clearTimeout(timer)
+  }
+  observer.observe(doc.body, { childList: true, subtree: true })
+  return false
+}
+
+function selectingWithin(element, win) {
+  const selection = win.getSelection?.()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
+  return element.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
+
+function handleTrigger(event, trigger, doc, win) {
+  if (selectingWithin(trigger, win)) return
+  const isLink = trigger.matches('a[href]')
+
+  if (state?.trigger === trigger) {
+    if (isLink) event.preventDefault()
+    clearQuoteSource()
+    return
+  }
+
+  const { quotes, payload } = quotesForTrigger(trigger)
+  if (quotes.length === 0) return
+  if (activateQuoteSource(quotes, { trigger, doc, win })) {
+    if (isLink) event.preventDefault()
+    return
+  }
+
+  // The source is elsewhere: open the quoted creative, then highlight there.
+  clearQuoteSource()
+  if (!quotes.some(quote => quote.kind === 'creative') || !payload.url) return
+  storePending(quotes, win)
+  if (!isLink) visit(payload.url, win)
+}
+
+function handleClick(event, doc, win) {
+  const target = event.target instanceof win.Element ? event.target : event.target?.parentElement
+  if (!target) return
+  const trigger = target.closest(TRIGGER_SELECTOR)
+  if (trigger) {
+    handleTrigger(event, trigger, doc, win)
+    return
+  }
+  if (!state) return
+  if (state.blocks.some(block => block.contains(target))) return
+  clearQuoteSource()
+}
+
+export function installQuoteSourceHighlight(doc = document, win = window) {
+  if (installed) return installed
+  const onClick = event => handleClick(event, doc, win)
+  const onKeydown = (event) => { if (event.key === 'Escape') clearQuoteSource() }
+  const onBeforeRender = () => clearQuoteSource()
+  const onLoad = () => applyPendingQuoteSource(doc, win)
+
+  // Capture: runs before Turbo's link handling and survives stopPropagation.
+  doc.addEventListener('click', onClick, true)
+  doc.addEventListener('keydown', onKeydown)
+  doc.addEventListener('turbo:before-render', onBeforeRender)
+  doc.addEventListener('turbo:load', onLoad)
+
+  installed = () => {
+    doc.removeEventListener('click', onClick, true)
+    doc.removeEventListener('keydown', onKeydown)
+    doc.removeEventListener('turbo:before-render', onBeforeRender)
+    doc.removeEventListener('turbo:load', onLoad)
+    clearQuoteSource()
+    installed = null
+  }
+  return installed
+}

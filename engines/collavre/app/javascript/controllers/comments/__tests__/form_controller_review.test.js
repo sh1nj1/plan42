@@ -164,7 +164,13 @@ describe('FormController - Review Quote Chips', () => {
         commentController.reviewClick({ preventDefault: jest.fn() })
       }
 
-      expect(getQuotes(controller)[0]).toMatchObject({ commentId: '42', text: 'Selected message', type: 'review' })
+      expect(getQuotes(controller)[0]).toMatchObject({
+        commentId: '42',
+        text: 'Selected message',
+        type: 'review',
+        // The popup's ranges come from mouseup (not run here); the button reads the live selection.
+        ranges: entry === 'button' ? [{ id: 42, start: 0, end: 16, text: 'Selected message' }] : [],
+      })
       expect(selection.toString()).toBe('')
       expect(clearSelection).toHaveBeenCalledTimes(1)
       expect(focus).toHaveBeenCalled()
@@ -279,6 +285,7 @@ describe('FormController - Review Quote Chips', () => {
         commentController.handleMouseUp()
 
         expect(commentController._pendingQuoteText).toBe('Selected message')
+        expect(commentController._pendingQuoteRanges).toEqual([{ id: 42, start: 0, end: 16, text: 'Selected message' }])
         expect(commentController._quotePopup.element.style.display).toBe('block')
       } finally {
         window.getSelection().removeAllRanges()
@@ -616,7 +623,7 @@ describe('FormController - Review Quote Chips', () => {
       controller.appendReviewQuote(null, 'Child A', { creativeId: '11', label: 'Child A' })
       controller.textareaTarget.value = 'shorten'
       controller._commitActiveQuote()
-      controller.appendReviewQuote(null, 'Child B', { creativeId: '12', label: 'Child B' })
+      controller.appendReviewQuote(null, 'Child B', { creativeId: '12', label: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }] })
       controller._commitActiveQuote()
       expect(controller.quotedCommentIdTarget.value).toBe('99')
 
@@ -630,6 +637,13 @@ describe('FormController - Review Quote Chips', () => {
       expect(body.has('comment[quoted_comment_id]')).toBe(false)
       expect(controller.textareaTarget.value).toContain('> Child A')
       expect(controller._pendingCreativeQuote).toBeNull()
+      // Every quote's source, in the order the quotes appear in the message.
+      expect(JSON.parse(body.get('comment[quote_anchors]'))).toEqual([
+        { kind: 'comment', text: 'message text', ranges: [] },
+        { kind: 'creative', text: 'Child A', ranges: [] },
+        { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }] },
+      ])
+      expect(controller._pendingQuotes).toBeNull()
     })
 
     test('review send of message quotes only keeps quoted_comment_id', () => {
@@ -645,9 +659,14 @@ describe('FormController - Review Quote Chips', () => {
     })
 
     test('question send of a creative quote carries quoted_creative_id and quoted_text', () => {
-      controller._sendQuestionQuote({ id: 'q1', commentId: null, creativeId: '11', text: 'Child A', type: 'question', feedback: 'Why?' })
+      controller._sendQuestionQuote({
+        id: 'q1', commentId: null, creativeId: '11', text: 'Child A', type: 'question', feedback: 'Why?',
+        ranges: [{ id: 11, start: 0, end: 7 }],
+      })
 
       const body = fetchMock.mock.calls[0][1].body
+      expect(JSON.parse(body.get('comment[quote_anchors]')))
+        .toEqual([{ kind: 'creative', text: 'Child A', ranges: [{ id: 11, start: 0, end: 7 }] }])
       expect(body.get('comment[review_type]')).toBe('question')
       expect(body.get('comment[quoted_creative_id]')).toBe('11')
       expect(body.get('comment[quoted_text]')).toBe('Child A')

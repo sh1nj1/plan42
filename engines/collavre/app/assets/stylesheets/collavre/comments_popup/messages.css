@@ -371,3 +371,36 @@
     background: color-mix(in srgb, var(--color-active) 15%, transparent);
     transition: background 0.3s ease;
 }
+
+/* Clicking a sent quote selects its source block and keeps the exact quoted
+   passage highlighted (lib/quote_source_highlight.js). */
+::highlight(quote-source) {
+    background-color: color-mix(in srgb, var(--color-active) 30%, transparent);
+}
+
+.comment-item.quote-source-selected {
+    background: color-mix(in srgb, var(--color-active) 8%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--color-active) 55%, transparent);
+    outline-offset: -2px;
+}
+
+.comment-has-quote-source .comment-content blockquote,
+.comment-has-quote-source .comment-quoted-block {
+    cursor: pointer;
+}
+
+.comment-has-quote-source .comment-content blockquote:hover,
+.comment-has-quote-source .comment-quoted-block:hover .comment-quoted-text {
+    border-left-color: color-mix(in srgb, var(--color-active) 50%, var(--color-border));
+}
+
+.comment-content blockquote.quote-trigger-active,
+.comment-quoted-block.quote-trigger-active .comment-quoted-text {
+    border-left-color: var(--color-active);
+    color: var(--color-text);
+    background: color-mix(in srgb, var(--color-active) 10%, transparent);
+}
+
+.comment-creative-quote-source.quote-trigger-active {
+    color: var(--color-active);
+}
