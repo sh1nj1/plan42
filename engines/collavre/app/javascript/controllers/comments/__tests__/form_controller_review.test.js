@@ -1145,6 +1145,26 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).not.toContain('Too long')
     })
 
+    test('a command pressed while a review is still sending leaves the sent feedback gone', async () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click')) // commits the feedback
+      controller.handleSend(new Event('click')) // sends the review
+      expect(fetchMock.mock.calls[0][1].body.get('comment[review_type]')).not.toBeNull()
+
+      controller.textareaTarget.value = '/compress'
+      controller.handleSend(new Event('click'))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond({ ok: true, text: () => Promise.resolve('') })
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).not.toContain('Too long')
+    })
+
     test('closing the chat drops a failed command kept for a retry', async () => {
       await failCommand()
 

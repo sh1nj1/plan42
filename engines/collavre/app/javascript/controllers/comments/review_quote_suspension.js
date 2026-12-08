@@ -128,6 +128,8 @@ export function installReviewQuoteSuspension(form) {
     return original.apply(this, args)
   })
   wrap(form, 'handleSend', original => function (event) {
+    // A send already in flight turns this one away: leave the review as it is.
+    if (this.sending) return original.call(this, event)
     if (isCommandSubmission(this, event)) {
       suspendReviewQuotes(this)
       if (this._reviewStore.isSuspended) {
