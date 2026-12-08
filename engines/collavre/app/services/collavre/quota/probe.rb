@@ -10,7 +10,10 @@ module Collavre
         return false if Recovery.window_blocked?(agent)
         return true if agent.quota_retry_count.zero?
 
-        task.present? && candidate_id(agent) == task.id
+        # If the last quota task ended, let the next turn claim the probe
+        # under the agent lock and keep the retry budget for this window.
+        candidate = candidate_id(agent)
+        candidate.nil? || candidate == task&.id
       end
 
       # Read only: TaskResumer calls this while holding a task lock. Never take

@@ -1568,6 +1568,8 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     agent = users(:ai_bot)
     Collavre::CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
     retry_at = 1.hour.from_now.change(usec: 0)
+    probe = Collavre::Task.create!(name: "Quota probe", agent: agent, status: "suspended")
+    agent.update_columns(quota_probe_task_id: probe.id)
 
     [
       [ { quota_retry_count: 1, quota_blocked_until: retry_at }, { "retry_at" => retry_at.iso8601(3), "exhausted" => false } ],
@@ -1588,6 +1590,34 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
       else
         assert_nil participant_json(agent)["agent_quota"]
       end
+    end
+  end
+
+  test "participants shows a connected agent after its last quota probe is cancelled and the window expires" do
+    agent = users(:ai_bot)
+    agent.update!(llm_vendor: "anthropic", llm_model: "claude-code")
+    Collavre::CreativeShare.create!(creative: @creative, user: agent, permission: :feedback)
+    subscription = Collavre::AgentSubscription.create!(agent: agent, token: "quota-cancelled-participants")
+    probe = Collavre::Task.create!(name: "Quota probe", agent: agent, status: "suspended")
+    agent.update!(quota_probe_task_id: probe.id, quota_retry_count: 1, quota_blocked_until: 10.seconds.from_now)
+    probe.cancel_if_active!
+
+    get participants_creative_comments_path(@creative), as: :json
+    assert_response :success
+    assert_equal false, participant_json(agent)["agent_online"]
+    assert participant_json(agent)["agent_quota"]
+
+    travel 11.seconds do
+      get participants_creative_comments_path(@creative), as: :json
+      assert_response :success
+      assert_equal true, participant_json(agent)["agent_online"]
+      assert_nil participant_json(agent)["agent_quota"]
+
+      subscription.destroy!
+      get participants_creative_comments_path(@creative), as: :json
+      assert_response :success
+      assert_equal false, participant_json(agent)["agent_online"]
+      assert_nil participant_json(agent)["agent_quota"]
     end
   end
 

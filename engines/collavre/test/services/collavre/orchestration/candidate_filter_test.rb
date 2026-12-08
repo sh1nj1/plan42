@@ -27,7 +27,8 @@ module Collavre
       end
 
       test "an agent whose quota probe is still in flight is dropped" do
-        @online.update_columns(quota_retry_count: 1)
+        probe = Task.create!(name: "Quota probe", agent: @online, status: "running")
+        @online.update_columns(quota_retry_count: 1, quota_probe_task_id: probe.id)
 
         assert_equal :quota_blocked, CandidateFilter.new.rejection_reason(@online)
       end

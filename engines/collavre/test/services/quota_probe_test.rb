@@ -112,6 +112,27 @@ class QuotaProbeTest < ActiveSupport::TestCase
     end
   end
 
+  test "the next turn can claim an expired window after all quota work is cancelled" do
+    @probe.cancel_if_active!
+    @sibling.cancel_if_active!
+    scheduler = Collavre::Orchestration::Scheduler.new({})
+
+    assert_equal :suspended, scheduler.schedule([ @agent.reload ]).first[:timing]
+    travel_to @deadline + 1 do
+      assert_equal :immediate, scheduler.schedule([ @agent.reload ]).first[:timing]
+      replacement = task("New turn")
+      start_probe(replacement)
+
+      assert_equal replacement.id, @agent.reload.quota_probe_task_id
+      assert_equal 1, @agent.quota_retry_count
+      assert_equal :suspended, scheduler.schedule([ @agent ]).first[:timing]
+
+      recover(replacement)
+      assert_equal 2, @agent.reload.quota_retry_count
+      assert @agent.quota_blocked_until.future?
+    end
+  end
+
   test "a newly parked older turn does not displace a live elected probe" do
     travel_to @deadline + 1 do
       @agent.update!(quota_probe_task_id: @sibling.id)
