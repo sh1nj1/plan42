@@ -8,9 +8,9 @@
 
 export function isSlideHtml(html) {
   if (!html || !html.includes('ppt-slide')) return false;
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  return template.content.querySelector('.ppt-slide') !== null;
+  // Parse into an inert document: nothing is inserted into the live page.
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return doc.querySelector('.ppt-slide') !== null;
 }
 
 function setSurfacesHidden(session, locked) {

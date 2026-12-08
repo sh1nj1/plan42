@@ -24,6 +24,16 @@ module Collavre
       assert_equal 0.0, @deck.reload.progress
     end
 
+    test "the sync rule's description-only edit through the update tool reopens an approved slide" do
+      slide = Creative.create!(description: "Problem", user: @user, parent: @deck)
+      slide.update!(progress: 1.0)
+
+      result = Tools::CreativeUpdateService.new.call(id: slide.id, description: "Problem, as built")
+
+      assert_nil result[:error]
+      assert_equal 0.0, slide.reload.progress
+    end
+
     test "an edit that also sets the progress, an unchanged body and other kinds keep their progress" do
       slide = Creative.create!(description: "Problem", user: @user, parent: @deck)
       slide.update!(progress: 1.0)
