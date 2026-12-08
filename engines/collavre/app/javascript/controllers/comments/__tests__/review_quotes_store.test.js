@@ -191,6 +191,17 @@ describe('ReviewQuotesStore', () => {
       expect(store.resume()).toBeNull()
     })
 
+    test('discards a set-aside review for good', () => {
+      store.add(null, 'slide', { creativeId: '11' })
+      store.suspend('Shorten it')
+
+      store.discardSuspended()
+
+      expect(store.isSuspended).toBe(false)
+      expect(store.holdsReview).toBe(false)
+      expect(store.resume()).toBeNull()
+    })
+
     test('brings back the overall comment when no quote was active', () => {
       store.add(null, 'slide', { creativeId: '11' })
       store.commitActive('Shorten it')

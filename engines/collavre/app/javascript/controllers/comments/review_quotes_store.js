@@ -145,6 +145,12 @@ export default class ReviewQuotesStore {
     return true
   }
 
+  // Drop a set-aside review for good: the form is being reset for another
+  // reason (lost permission, closed or switched chat, discarded draft).
+  discardSuspended() {
+    this._suspended = null
+  }
+
   get isSuspended() {
     return Boolean(this._suspended)
   }

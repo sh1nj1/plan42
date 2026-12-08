@@ -1082,6 +1082,45 @@ describe('FormController - Review Quote Chips', () => {
       await settle()
     }
 
+    test('losing comment permission while editing drops the set-aside slide quote', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller.startEditing({ id: 7, content: 'Old message' })
+
+      controller.setCommentPermission(false)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      controller.setCommentPermission(true)
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[12, '']])
+    })
+
+    test('a send after the permission reset does not bring the dropped feedback back', async () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller.startEditing({ id: 7, content: 'Old message' })
+      controller.setCommentPermission(false)
+      controller.setCommentPermission(true)
+
+      controller.textareaTarget.value = 'Plain message'
+      controller.handleSend(new Event('click'))
+      await settle()
+
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('Plain message')
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
+    test('closing the chat drops a failed command kept for a retry', async () => {
+      await failCommand()
+
+      controller.onPopupClosed()
+      expect(controller._reviewStore.isSuspended).toBe(false)
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+    })
+
     test('a failed typed command stays in the textarea for a retry', async () => {
       await failCommand()
 

@@ -41,6 +41,22 @@ const typedDuringCommand = new WeakMap()
 // not a command, brings the review back.
 const awaitingRetry = new WeakSet()
 
+// A reset by the edit or command itself (cancelling the edit, or a send that
+// succeeded) keeps the set-aside review for resume. Any other reset (comment
+// permission revoked, chat closed or switched, draft discarded) drops it, or
+// the slide could never be quoted again and drafts would stay unsaved.
+const resettingOwnSubmission = new WeakSet()
+
+function keepsReviewThroughReset(form) {
+  return resettingOwnSubmission.has(form) || (form.sending && form.canComment !== false)
+}
+
+function discardSuspendedReview(form) {
+  form._reviewStore.discardSuspended()
+  typedDuringCommand.delete(form)
+  awaitingRetry.delete(form)
+}
+
 function joinFeedback(feedback, typed) {
   return feedback ? `${feedback}\n${typed}` : typed
 }
@@ -83,6 +99,24 @@ function wrap(form, name, wrapper, button = null) {
   button.addEventListener('click', wrapped)
 }
 
+// Cancelling an edit resets the form and brings the review back; any other
+// reset drops a set-aside review (see keepsReviewThroughReset).
+function wrapResets(form) {
+  wrap(form, 'handleCancel', original => function (event) {
+    resettingOwnSubmission.add(this)
+    try {
+      original.call(this, event)
+    } finally {
+      resettingOwnSubmission.delete(this)
+    }
+    resumeReviewQuotes(this)
+  }, form.hasCancelTarget ? form.cancelTarget : null)
+  wrap(form, 'resetForm', original => function (...args) {
+    if (!keepsReviewThroughReset(this)) discardSuspendedReview(this)
+    return original.apply(this, args)
+  })
+}
+
 export function installReviewQuoteSuspension(form) {
   if (installed.has(form)) return
   installed.add(form)
@@ -118,10 +152,7 @@ export function installReviewQuoteSuspension(form) {
     })
     return sent
   })
-  wrap(form, 'handleCancel', original => function (event) {
-    original.call(this, event)
-    resumeReviewQuotes(this)
-  }, form.hasCancelTarget ? form.cancelTarget : null)
+  wrapResets(form)
   // An edit or a command has gone out (or failed); a new edit keeps them aside.
   form.element.addEventListener(SUBMIT_SETTLED_EVENT, (event) => {
     if (form.editingId) return
