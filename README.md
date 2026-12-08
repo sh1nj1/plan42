@@ -127,6 +127,10 @@ active PR monitoring channels pick up new comments and reviews, and Markdown syn
 applies files added, changed, or removed on the sync branch. Updates can take up
 to 5 minutes to appear.
 
+## Deploy on Railway
+
+See the [Railway deployment guide](docs/railway.md) to host your own instance.
+
 ## Quick start from source
 
 Requires the Ruby version pinned in [mise.toml](mise.toml), Node.js 24 or newer,

@@ -250,5 +250,9 @@ files:
 | `.kamal/secrets` | `KEY=${KEY}` | Kamal deployment secrets |
 | `config/deploy.yml` | `- KEY` (under `env.secret`) | Kamal deploy config |
 
+**Railway exception.** Keep `RAILWAY_RUN_UID=0` in `.railway/railway.ts` only.
+Railway mounts the attachment volume at `/rails/storage` as root, so the
+Railway service needs this setting to write uploaded files to that volume.
+
 If the variable is used in database connections, also update
 `config/database.yml`.
