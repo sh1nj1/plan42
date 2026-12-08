@@ -93,6 +93,28 @@ test('remote destroyed streams deduplicate identical effective and origin IDs', 
   }))
 })
 
+test('remote creates with stale sibling positions request the persisted list order', () => {
+  const container = renderEmptyTreeForParent(42)
+  container.insertAdjacentHTML('beforeend', '<creative-tree-row creative-id="5" parent-id="42" sequence="0"></creative-tree-row>')
+  const refetch = jest.fn()
+  document.addEventListener('creative-sync:refetch', refetch)
+
+  try {
+    // The second insert after 5 moved 7 to sequence 2 in the database.
+    // Its earlier broadcast still says sequence 1 and can arrive last.
+    for (const id of [8, 7]) {
+      dispatchCreativeTreeStream({
+        action: 'created',
+        creative: { id, parent_id: 42, sequence: 1, after_id: 5, previous_sibling_id: 5 },
+      })
+    }
+
+    expect(refetch).toHaveBeenCalledTimes(2)
+  } finally {
+    document.removeEventListener('creative-sync:refetch', refetch)
+  }
+})
+
 test('remote created streams clear the empty-state placeholder', () => {
   const container = renderEmptyTreeForParent(42)
 
