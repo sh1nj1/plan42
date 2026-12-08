@@ -94,13 +94,6 @@ export default class extends Controller {
     document.addEventListener('visibilitychange', this.handleVisibilityChange)
     window.addEventListener('popstate', this.handlePopState)
     this.mobileHistory.connect()
-    if (typeof ResizeObserver === 'function') {
-      const body = this.element.ownerDocument.body
-      this.popupHeightObserver = new ResizeObserver(() => {
-        body.style.setProperty('--comments-popup-height', `${this.element.offsetHeight}px`)
-      })
-      this.popupHeightObserver.observe(this.element, { box: 'border-box' })
-    }
     document.addEventListener('keydown', this.handleChatNavKeydown)
     this.dockedMediaQuery = typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 768px)')
@@ -194,7 +187,6 @@ export default class extends Controller {
     document.removeEventListener('visibilitychange', this.handleVisibilityChange)
     window.removeEventListener('popstate', this.handlePopState)
     this.mobileHistory.disconnect()
-    this.popupHeightObserver?.disconnect()
     document.removeEventListener('keydown', this.handleChatNavKeydown)
     this.dockedMediaQuery?.removeEventListener('change', this.handleDockedMediaChange)
     document.removeEventListener('click', this.handleDropdownOutsideClick)
