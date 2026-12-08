@@ -27,6 +27,16 @@ module Collavre
       where(owner_id: user.id).or(requested_by(user.id))
     end
 
+    def self.resolved_tool_name(name, arguments)
+      return name unless name == "meta_tool" && arguments.is_a?(Hash)
+
+      args = arguments.stringify_keys
+      return name unless %w[run call].include?(args["action"])
+
+      target = args["tool_name"]
+      target.is_a?(String) && target.present? ? target : name
+    end
+
     # Collavre tools report expected failures as { error: "..." } instead of raising.
     # meta_tool's run action wraps the inner tool's result as { tool:, result: }.
     def self.failed_result?(result)

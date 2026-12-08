@@ -359,6 +359,8 @@
       }
     ) %>
 
+<%= render "tree_footer" unless creative_workspace? %>
+
 <%= render 'inline_edit_form' %>
 
 <%= render_extension_slot(:creative_modals) %>

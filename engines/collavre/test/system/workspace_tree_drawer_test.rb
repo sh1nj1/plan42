@@ -41,6 +41,7 @@ class WorkspaceTreeDrawerTest < ApplicationSystemTestCase
       # Closed: slid off-canvas and hidden from the tab order, but still mounted.
       assert_selector ".creative-workspace-tree-region", visible: :all
       assert_no_selector ".creative-workspace-tree-link", text: "Root creative"
+      assert_no_selector ".creative-tree-footer"
       assert_equal "fixed", computed_style(".creative-workspace-tree-region", "position")
 
       toggle = find(".creative-workspace-tree-toggle")
@@ -51,6 +52,7 @@ class WorkspaceTreeDrawerTest < ApplicationSystemTestCase
 
       assert_selector ".creative-workspace-tree-region.is-open"
       assert_selector ".creative-workspace-tree-link", text: "Root creative", wait: 10
+      assert_selector "#creative-workspace-tree .creative-tree-footer a", text: "GitHub"
       assert_toggle_within_viewport "the toggle must stay on screen while open so the drawer can be closed"
     end
 

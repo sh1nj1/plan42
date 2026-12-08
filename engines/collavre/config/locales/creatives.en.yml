@@ -4,6 +4,9 @@ en:
     creatives:
       drag_drop:
         partial_failure: Some links were created. Retry only the missing links.
+      tree_footer:
+        github: GitHub
+        attribution: "%{app_name} (Demo) by VReRV"
       workspace:
         tree_title: Browse
         tree_label: Creative navigation tree

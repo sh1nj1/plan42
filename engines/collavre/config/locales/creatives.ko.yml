@@ -4,6 +4,9 @@ ko:
     creatives:
       drag_drop:
         partial_failure: 일부 링크만 생성되었습니다. 누락된 링크만 다시 시도해 주세요.
+      tree_footer:
+        github: GitHub
+        attribution: "%{app_name} (데모) · VReRV"
       workspace:
         tree_title: 탐색
         tree_label: 크리에이티브 탐색 트리

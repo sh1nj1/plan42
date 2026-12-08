@@ -18,8 +18,8 @@ module Collavre
     #   arguments, and each call is counted once. Another run sharing the
     #   workspace can't take that row unless it made the identical call. A call
     #   whose result never arrives keeps its /mcp row; a call that never reached
-    #   /mcp replaces nothing. Only when the proxy clipped the input (over 4KB)
-    #   does the result fall back to the oldest row of that tool. See McpCall.
+    #   /mcp replaces nothing. With clipped input, a direct tool can still match
+    #   by name, but a meta_tool result cannot safely identify its target row.
     class CliProxyRecorder
       SOURCE = "cli_proxy"
       # "mcp__<alias>__<tool>" (Claude) and "<alias>.<tool>" (Codex)
@@ -62,24 +62,29 @@ module Collavre
         return if id.present? && !@recorded.add?(id)
 
         name = event["name"].presence || "tool"
+        mcp_tool = MCP_TOOL_NAME.match(name)&.[](:tool)
+        tool = mcp_tool || name
+        resolved_name = ToolUsage.resolved_tool_name(tool, input)
         succeeded = succeeded?(event)
         row = @recorder.record(
-          tool_name: name, succeeded: succeeded,
+          tool_name: resolved_name == tool ? name : resolved_name, succeeded: succeeded,
           duration_ms: started && ((monotonic_now - started) * 1000).round, call_id: id.presence
         )
-        replace_mcp_row(name, input, succeeded) if row
+        replace_mcp_row(mcp_tool, resolved_name, input, succeeded) if row
       end
 
       # Rows of identical calls (same workspace, tool and arguments) carry the
       # same attribution, so taking another run's row keeps the counts right.
       # Preferring one with the same outcome keeps the failure counts right too.
-      def replace_mcp_row(name, input, succeeded)
-        tool = MCP_TOOL_NAME.match(name)&.[](:tool)
+      def replace_mcp_row(tool, resolved_name, input, succeeded)
         return unless tool && @agent_workspace_id && @since
 
-        rows = ToolUsage.where(source: McpCall::SOURCE, agent_workspace_id: @agent_workspace_id, tool_name: tool)
-                        .where(occurred_at: @since..).order(:occurred_at, :id)
         digest = ToolUsage.arguments_digest(input)
+        return if tool == "meta_tool" && !digest
+
+        # Include the wrapper name for matching rows written before target attribution.
+        rows = ToolUsage.where(source: McpCall::SOURCE, agent_workspace_id: @agent_workspace_id, tool_name: [ resolved_name, tool ].uniq)
+                        .where(occurred_at: @since..).order(:occurred_at, :id)
         return rows.first&.destroy unless digest
 
         rows = rows.where(arguments_digest: digest)

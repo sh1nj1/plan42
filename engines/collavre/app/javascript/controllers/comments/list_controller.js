@@ -1,5 +1,6 @@
 import { loadQuoteHistory } from '../../lib/quote_history'
 import { safeHtml } from '../../lib/html_escape.js'
+import { checkboxesInTextSelection, setMessageSelection, toggleSelectionFromMessage } from './message_selection'
 import { followTopicReference } from './topic_reference_navigation'
 import * as previousMessageNavigation from './previous_message_navigation'
 import { installSelectionActions } from './resend_action'
@@ -488,6 +489,21 @@ export default class extends Controller {
     this.handleSelectionChange(checkbox)
   }
 
+  handleTextSelectionStart(event) {
+    this.textSelectionStarted = event.button === 0 && event.detail <= 1 &&
+      event.target instanceof Element &&
+      this.listTarget.contains(event.target) &&
+      !event.target.closest('[contenteditable]')
+  }
+
+  handleTextSelectionEnd(event) {
+    if (event.button !== 0 || !this.textSelectionStarted) return
+    this.textSelectionStarted = false
+
+    const checkboxes = checkboxesInTextSelection(this.listTarget, window.getSelection())
+    if (checkboxes.length) this.selectCheckboxes(checkboxes)
+  }
+
   handleClick(event) {
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
@@ -527,14 +543,13 @@ export default class extends Controller {
     }
     if (target.classList.contains('deny-comment-btn')) {
       event.preventDefault()
-      this.decideComment(target, 'deny')
-      return
+      return this.decideComment(target, 'deny')
     }
     if (target.classList.contains('edit-comment-btn')) {
       event.preventDefault()
-      this.editComment(target)
-      return
+      return this.editComment(target)
     }
+    toggleSelectionFromMessage(event, target)
   }
 
   handleSubmit(event) {
@@ -659,28 +674,8 @@ export default class extends Controller {
     }
   }
 
-  // ... Include helper methods (handleSelectionChange, notifySelectionChange, clearSelection, etc.)
-  // copying unmodified helper logic
-
   handleSelectionChange(checkbox) {
-    const commentId = checkbox.value
-    const item = checkbox.closest('.comment-item')
-    if (checkbox.checked) {
-      this.selection.add(commentId)
-      if (item) {
-        item.classList.add('selected-for-move')
-        item.setAttribute('draggable', 'true')
-      }
-    } else {
-      this.selection.delete(commentId)
-      if (item) {
-        item.classList.remove('selected-for-move')
-        // Only remove draggable if no other items selected
-        if (this.selection.size === 0) {
-          item.removeAttribute('draggable')
-        }
-      }
-    }
+    setMessageSelection(checkbox, this.selection)
     this.updateDraggableState()
     this.notifySelectionChange()
     this.updateSelectionActionBar()
@@ -966,18 +961,15 @@ export default class extends Controller {
   }
 
   selectAll() {
-    this.listTarget.querySelectorAll('.comment-select-checkbox').forEach((checkbox) => {
-      if (!checkbox.checked) {
-        checkbox.checked = true
-        const commentId = checkbox.value
-        this.selection.add(commentId)
-        const item = checkbox.closest('.comment-item')
-        if (item) {
-          item.classList.add('selected-for-move')
-          item.setAttribute('draggable', 'true')
-        }
-      }
-    })
+    this.selectCheckboxes(this.listTarget.querySelectorAll('.comment-select-checkbox'))
+  }
+
+  selectCheckboxes(checkboxes) {
+    for (const checkbox of checkboxes) {
+      if (checkbox.checked) continue
+      checkbox.checked = true
+      setMessageSelection(checkbox, this.selection)
+    }
     this.notifySelectionChange()
     this.updateSelectionActionBar()
   }

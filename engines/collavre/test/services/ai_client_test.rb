@@ -1458,6 +1458,21 @@ class AiClientTest < ActiveSupport::TestCase
     refute_includes rows.map(&:attributes).to_json, "not stored"
   end
 
+  test "records the target and wrapped outcome of an internal meta tool execution" do
+    client, fake_chat, callbacks, context_stub = tool_loop_client
+    fake_chat.define_singleton_method(:complete) do |&block|
+      block.call(OpenStruct.new(content: nil))
+      callbacks[:call].call(RubyLLM::ToolCall.new(id: "wrapped", name: "meta_tool",
+        arguments: { "action" => "call", "tool_name" => "cron_list" }))
+      callbacks[:result].call({ tool: { name: "cron_list" }, result: { error: "Creative not found" } })
+      OpenStruct.new(content: "done", tokens: RubyLLM::Tokens.new(input: 1, output: 1))
+    end
+
+    assert_equal "done", run_tool_loop(client, context_stub)
+    row = Collavre::ToolUsage.sole
+    assert_equal [ "internal", "cron_list", false ], [ row.source, row.tool_name, row.succeeded ]
+  end
+
   test "a tool that raises is recorded as failed and a call parked for approval is not recorded" do
     client, fake_chat, callbacks, context_stub = tool_loop_client
     fake_chat.define_singleton_method(:complete) do |&block|
