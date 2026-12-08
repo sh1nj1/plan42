@@ -60,8 +60,11 @@ under the agent lock immediately before handoff. Only its successful provider
 completion or Channel reply clears the block and queues an agent-wide resume.
 A failed probe renews the bounded backoff; sibling failures do not spend another
 retry. If a probe is cancelled, failed, escalated or deleted, the oldest remaining
-active quota task becomes the candidate on the next sweep. Election and fencing
-survive worker restarts; old generations cannot release a newer quota window.
+active quota task becomes the candidate on the next sweep. If no candidate
+remains when the reset deadline passes, the agent returns to its normal
+connection status and the next provider handoff can claim the probe with the
+existing retry count. Election and fencing survive worker restarts; old
+generations cannot release a newer quota window.
 
 ## Claude Channel
 

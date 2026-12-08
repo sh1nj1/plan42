@@ -7,7 +7,7 @@ module Collavre
       BACKOFF = 30.minutes
 
       def self.blocked?(agent)
-        window_blocked?(agent) || agent.quota_retry_count.positive?
+        window_blocked?(agent) || (agent.quota_retry_count.positive? && Probe.candidate_id(agent).present?)
       end
 
       def self.window_blocked?(agent)
