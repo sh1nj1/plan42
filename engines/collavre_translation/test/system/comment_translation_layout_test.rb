@@ -45,8 +45,9 @@ class CommentTranslationLayoutTest < ApplicationSystemTestCase
           JS
           assert_in_delta height_without_controls, height, 0.5, "Controls added empty space"
           page.execute_script("window.layoutStatus = arguments[0]", terminal_status)
+          # The first poll is scheduled after Capybara's default two-second wait.
           if terminal_status == "completed"
-            assert_selector '#translation-layout-fixture .comment-content-action-controls button:not(:disabled)'
+            assert_selector '#translation-layout-fixture .comment-content-action-controls button:not(:disabled)', wait: 5
             button = find('#translation-layout-fixture .comment-content-action-controls button')
             assert_equal I18n.t('collavre_translation.original', locale: locale), button.text
             assert_equal button.text, button[:title]
@@ -56,12 +57,12 @@ class CommentTranslationLayoutTest < ApplicationSystemTestCase
             assert_equal button[:title], button['aria-label']
           elsif terminal_status == "failed"
             retry_label = I18n.t('collavre_translation.translate', locale: locale)
-            assert_selector '#translation-layout-fixture .comment-content-action-controls button:not(:disabled)', text: retry_label
+            assert_selector '#translation-layout-fixture .comment-content-action-controls button:not(:disabled)', text: retry_label, wait: 5
             button = find('#translation-layout-fixture .comment-content-action-controls button')
             assert_equal retry_label, button[:title]
             assert_equal retry_label, button['aria-label']
           else
-            assert_no_selector '#translation-layout-fixture .comment-content-action-controls button'
+            assert_no_selector '#translation-layout-fixture .comment-content-action-controls button', wait: 5
           end
           final_height = page.evaluate_script("document.querySelector('#translation-layout-fixture .comment-item').getBoundingClientRect().height")
           assert_in_delta height, final_height, 0.5, "Row changed for #{locale}/#{width}/#{terminal_status}"
