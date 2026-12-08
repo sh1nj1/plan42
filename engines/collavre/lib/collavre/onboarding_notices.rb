@@ -41,6 +41,7 @@ module Collavre
         completes_on: { CREATIVE_CREATED => ->(payload) { content_creation?(payload[:creative]) && payload[:creative].parent_id.present? } })
 
       NoticeRegistry.register(:onboarding_call_agent,
+        optional: true,
         kind: :mission, group: :onboarding, icon: "🌳",
         target: "[data-comments--form-target='textarea']",
         audience: method(:agent_available?),
