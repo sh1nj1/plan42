@@ -215,6 +215,21 @@ module Collavre
       end
     end
 
+    test "optional onboarding can be stopped on its first appearance" do
+      NoticeRegistry.register(:first, kind: :mission, group: :onboarding, optional: true, done_when: ->(_user) { false })
+      NoticeRegistry.register(:second, kind: :mission, group: :onboarding, done_when: ->(_user) { false })
+
+      get "/user_notices"
+      assert response.parsed_body.fetch("items").find { |item| item["key"] == "first" }.fetch("can_stop_showing")
+
+      post "/user_notices/first/dismiss"
+      assert_response :no_content
+      assert_predicate state("first"), :dismissed?
+
+      get "/user_notices"
+      assert_empty response.parsed_body.fetch("items").pluck("key") & %w[first second]
+    end
+
     test "completes only non-mission notices" do
       post "/user_notices/release_note/complete"
       assert_response :no_content

@@ -95,7 +95,7 @@ module Collavre
           target: notice.target,
           tip: translate(notice, :tip),
           done: translate(notice, :done),
-          can_stop_showing: (true if notice.onboarding_mission? && state_for(notice)&.snooze_expired?(@now)),
+          can_stop_showing: (true if notice.onboarding_mission? && (notice.optional? || state_for(notice)&.snooze_expired?(@now))),
           steps: notice.mission? ? steps_for(notice) : nil
         }.compact
       end

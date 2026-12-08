@@ -34,6 +34,8 @@ module Collavre
         Creative.create!(user: @user, parent: root, description: "Step")
         assert_equal "completed", status(:onboarding_sub_creative)
 
+        assert Notices::Feed.new(@user).items.sole.fetch(:can_stop_showing)
+
         Comment.create!(creative: @user.inbox_creative, user: @user, content: "@Kollavy: How do I use Collavre?")
         assert_equal "completed", status(:onboarding_call_agent)
         assert_empty feed_keys

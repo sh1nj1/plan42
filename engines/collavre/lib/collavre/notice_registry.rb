@@ -119,6 +119,7 @@ module Collavre
       @target = config[:target]
       @cta_path = config[:cta_path]
       @done_when = config[:done_when]
+      @optional = config.fetch(:optional, false)
       @allow_early_completion = config.fetch(:allow_early_completion, false)
       @completes_on = (config[:completes_on] || {}).transform_keys(&:to_s)
       @audience = config.fetch(:audience, HUMANS_ONLY)
@@ -130,6 +131,10 @@ module Collavre
 
     def onboarding_mission?
       mission? && group == :onboarding
+    end
+
+    def optional?
+      @optional
     end
 
     def mission?

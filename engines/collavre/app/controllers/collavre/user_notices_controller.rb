@@ -45,6 +45,8 @@ module Collavre
     private
 
     def dismiss_onboarding
+      return record!(:dismissed) if @notice.optional?
+
       return head(:unprocessable_entity) unless UserNotice.dismiss_after_snooze!(Current.user, @notice.key)
 
       broadcast_mutation
