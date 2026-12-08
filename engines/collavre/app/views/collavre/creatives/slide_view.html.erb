@@ -8,7 +8,7 @@
 <% initial_index = params[:slide].to_i.clamp(0, @slide_ids.length - 1) %>
 <% initial_prompt = @creative.prompt_for(Current.user) %>
 <% can_chat = Current.user.present? && @creative.has_permission?(Current.user, :feedback) %>
-<div id="slide-view" data-slide-ids="<%= @slide_ids.join(',') %>" data-initial-index="<%= initial_index %>" data-root-id="<%= @creative.id %>">
+<div id="slide-view" data-slide-ids="<%= @slide_ids.join(',') %>" data-slide-parent-ids="<%= @slide_ids.map { |id| @slide_parent_ids[id] }.join(',') %>" data-initial-index="<%= initial_index %>" data-root-id="<%= @creative.id %>">
   <div id="slide-content"><%= content_tag(tag_name, embed_youtube_iframe(@creative.effective_description), class: 'creative-content') %></div>
 </div>
 <div id="slide-controls">

@@ -34,20 +34,28 @@ function ancestry(creativeId, root) {
 // The nearest creative containing every quoted creative, so one edit scope
 // covers a selection that spans rows. Rows missing from the page (the user
 // navigated away) stop the walk, which falls back to the first creative.
-export function commonAncestorCreativeId(ids, root = document) {
+// A quote may bring its own ancestry (ancestorIds: the creative first, then up),
+// which stands in for rows the page has not loaded.
+export function commonAncestorCreativeId(ids, root = document, knownChains = {}) {
   const unique = [...new Set(ids.filter(Boolean).map(String))]
   if (unique.length === 0) return null
   if (unique.length === 1) return unique[0]
 
-  const [first, ...rest] = unique.map(id => ancestry(id, root))
+  const [first, ...rest] = unique.map(id => knownChains[id] || ancestry(id, root))
   const shared = first.find(id => rest.every(chain => chain.includes(id)))
   return shared || unique[0]
+}
+
+function knownAncestry(quotes) {
+  return Object.fromEntries(quotes
+    .filter(q => q.ancestorIds?.length)
+    .map(q => [ String(q.creativeId), q.ancestorIds.map(String) ]))
 }
 
 export function creativeQuoteTarget(quotes, root = document) {
   if (!quotes || quotes.length === 0) return null
   return {
-    creativeId: commonAncestorCreativeId(quotes.map(q => q.creativeId), root),
+    creativeId: commonAncestorCreativeId(quotes.map(q => q.creativeId), root, knownAncestry(quotes)),
     text: quotes[0].text,
   }
 }

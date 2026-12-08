@@ -18,7 +18,7 @@ function activateQuote(form, quote) {
   form._updateSubmitButton()
 }
 
-export function quoteSlide(form, creativeId, text, { label = '' } = {}) {
+export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [] } = {}) {
   if (!creativeId || !text) return
   const store = form._reviewStore
   store.saveTextarea(form.textareaTarget.value)
@@ -32,6 +32,6 @@ export function quoteSlide(form, creativeId, text, { label = '' } = {}) {
   const existing = store.quotes.find(sameSlide)
   if (existing) return activateQuote(form, existing)
 
-  form.appendReviewQuote(null, text, { type: 'review', creativeId, label })
+  form.appendReviewQuote(null, text, { type: 'review', creativeId, label, ancestorIds })
   ids.add(store.quotes[store.quotes.length - 1].id)
 }

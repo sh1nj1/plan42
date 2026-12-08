@@ -131,6 +131,18 @@ describe('creativeQuoteTarget', () => {
   test('defaults to the document root', () => {
     expect(creativeQuoteTarget([{ creativeId: '2', text: 't' }])).toEqual({ creativeId: '2', text: 't' })
   })
+
+  test('uses the ancestry a quote brings for rows the page has not loaded', () => {
+    expect(creativeQuoteTarget([
+      { creativeId: 81, text: 'slide a', ancestorIds: ['81', '80', '70'] },
+      { creativeId: 82, text: 'slide b', ancestorIds: ['82', '80', '70'] },
+    ], root)).toEqual({ creativeId: '80', text: 'slide a' })
+
+    expect(creativeQuoteTarget([
+      { creativeId: 81, text: 'slide a', ancestorIds: [] },
+      { creativeId: 82, text: 'slide b' },
+    ], root)).toEqual({ creativeId: '81', text: 'slide a' })
+  })
 })
 
 describe('creativeLabel', () => {

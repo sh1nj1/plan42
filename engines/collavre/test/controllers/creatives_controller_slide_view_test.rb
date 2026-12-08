@@ -41,6 +41,17 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_select "body.creative-description-justified"
   end
 
+  test "slide_view lists each slide's parent within the deck" do
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    view = Nokogiri::HTML.fragment(response.body).at_css("#slide-view")
+    slide_ids = view["data-slide-ids"].split(",")
+    parent_ids = view["data-slide-parent-ids"].split(",", -1)
+    assert_equal [ @root, @a, @a1, @a2, @b, @b1 ].map { |c| c.id.to_s }, slide_ids
+    assert_equal [ "", @root.id, @a.id, @a.id, @root.id, @b.id ].map(&:to_s), parent_ids
+  end
+
   test "slide_view offers the deck chat to users who can comment" do
     get collavre.slide_view_creative_path(@root)
 

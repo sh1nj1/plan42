@@ -129,9 +129,9 @@ describe('installSlideChatBridge', () => {
     const win = frameWindow({ form })
     bridge = installSlideChatBridge(win)
 
-    messageFrom(win.parent, { type: QUOTE_MESSAGE, creativeId: 11, text: 'Title', label: 'Slide 2' })
+    messageFrom(win.parent, { type: QUOTE_MESSAGE, creativeId: 11, ancestorIds: ['11', '10'], text: 'Title', label: 'Slide 2' })
 
-    expect(form.appendReviewQuote).toHaveBeenCalledWith(null, 'Title', { type: 'review', creativeId: 11, label: 'Slide 2' })
+    expect(form.appendReviewQuote).toHaveBeenCalledWith(null, 'Title', { type: 'review', creativeId: 11, label: 'Slide 2', ancestorIds: ['11', '10'] })
   })
 
   test('ignores other messages, origins and windows', () => {

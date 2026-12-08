@@ -60,7 +60,9 @@ export default class ReviewQuotesStore {
   // A quote comes from a chat message (commentId) or, in document mode, from a
   // creative (creativeId + label); never both.
   // ranges: where the text sits in its source ({id, start, end} offsets).
-  add(commentId, text, { type = 'review', creativeId = null, label = '', ranges = [] } = {}) {
+  // ancestorIds: the creative and its ancestors, when known without the page's
+  // tree (a slide quote); see creativeQuoteTarget.
+  add(commentId, text, { type = 'review', creativeId = null, label = '', ranges = [], ancestorIds = [] } = {}) {
     const quote = {
       id: _nextId++,
       commentId: creativeId ? null : commentId,
@@ -68,6 +70,7 @@ export default class ReviewQuotesStore {
       label,
       text,
       ranges,
+      ancestorIds,
       type: type === 'question' ? 'question' : 'review', // 'review' | 'question'
       feedback: '',
     }

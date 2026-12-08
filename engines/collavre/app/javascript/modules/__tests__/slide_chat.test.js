@@ -1,11 +1,11 @@
 import { jest } from '@jest/globals'
-import { installSlideChat, slideLabel, slideQuoteText } from '../slide_chat'
+import { installSlideChat, slideAncestorIds, slideLabel, slideQuoteText } from '../slide_chat'
 import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
 
-function renderSlideView({ chat = true, ids = '10,11,12', initialIndex = '1' } = {}) {
+function renderSlideView({ chat = true, ids = '10,11,12', parents = ',10,11', initialIndex = '1' } = {}) {
   document.body.className = ''
   document.body.innerHTML = `
-    <div id="slide-view" data-slide-ids="${ids}" data-initial-index="${initialIndex}">
+    <div id="slide-view" data-slide-ids="${ids}" data-slide-parent-ids="${parents}" data-initial-index="${initialIndex}">
       <div id="slide-content"><h2>Slide   title</h2> <p>body</p></div>
     </div>
     ${chat ? `<button id="slide-chat-toggle" aria-expanded="false">💬</button>
@@ -105,8 +105,21 @@ describe('installSlideChat', () => {
     messageFrom(frameWindow, { type: READY_MESSAGE })
 
     expect(frameWindow.postMessage).toHaveBeenCalledWith({
-      type: QUOTE_MESSAGE, creativeId: 11, label: 'Slide 2', text: 'Slide title body',
+      type: QUOTE_MESSAGE, creativeId: 11, ancestorIds: ['11', '10'], label: 'Slide 2', text: 'Slide title body',
     }, window.location.origin)
+  })
+
+  test('reads a slide\'s ancestors within the deck from the page', () => {
+    renderSlideView({ ids: '10,11,12,13', parents: ',10,11,10' })
+    expect(slideAncestorIds(document, 12)).toEqual(['12', '11', '10'])
+    expect(slideAncestorIds(document, 13)).toEqual(['13', '10'])
+    expect(slideAncestorIds(document, 99)).toEqual([])
+
+    renderSlideView({ ids: '10,11', parents: '11,10' })
+    expect(slideAncestorIds(document, 10)).toEqual(['10', '11'])
+
+    document.body.innerHTML = ''
+    expect(slideAncestorIds(document, 10)).toEqual([])
   })
 
   test('falls back to the slide label for a slide without text', () => {

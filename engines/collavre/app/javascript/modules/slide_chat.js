@@ -20,6 +20,23 @@ export function slideLabel(template, index) {
   return (template || 'Slide %{number}').replace('%{number}', String(index + 1))
 }
 
+// The slide and its ancestors within the deck, up to the deck root, read from
+// the deck tree the page was rendered with (data-slide-parent-ids, aligned with
+// data-slide-ids). The chat's own tree may not have loaded these rows.
+export function slideAncestorIds(doc, slideId) {
+  const container = doc.getElementById('slide-view')
+  const ids = (container?.dataset.slideIds || '').split(',')
+  const parents = (container?.dataset.slideParentIds || '').split(',')
+  const parentOf = new Map(ids.map((id, i) => [ id, parents[i] ]))
+  const chain = []
+  let id = String(slideId)
+  while (id && parentOf.has(id) && !chain.includes(id)) {
+    chain.push(id)
+    id = parentOf.get(id)
+  }
+  return chain
+}
+
 // slide_view announces slides on DOMContentLoaded, possibly before this module
 // listens, so the first slide is read from the page itself.
 function initialSlide(doc) {
@@ -104,6 +121,7 @@ class SlideChat {
     this.frame.contentWindow?.postMessage({
       type: QUOTE_MESSAGE,
       creativeId: this.slide.id,
+      ancestorIds: slideAncestorIds(this.doc, this.slide.id),
       label,
       text: slideQuoteText(this.contentEl) || label,
     }, this.win.location.origin)

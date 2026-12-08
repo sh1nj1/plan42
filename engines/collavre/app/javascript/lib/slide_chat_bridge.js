@@ -70,7 +70,7 @@ export function installSlideChatBridge(win = window) {
     const data = event.data || {}
     if (data.type !== QUOTE_MESSAGE) return
     const form = slideChatForm(win)
-    if (form) quoteSlide(form, data.creativeId, data.text, { label: data.label })
+    if (form) quoteSlide(form, data.creativeId, data.text, { label: data.label, ancestorIds: data.ancestorIds })
   }, { signal })
 
   doc.addEventListener(CREATIVE_SYNCED_EVENT, (event) => {
