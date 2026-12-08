@@ -1,6 +1,8 @@
 require_relative "../application_system_test_case"
 
 class CreativeRowHighlightTest < ApplicationSystemTestCase
+  driven_by :hovering_pointer_headless_chrome
+
   test "inactive title rows keep transparent backgrounds on hover and when archived" do
     visit "/session/new"
     page.execute_script(<<~JS)
