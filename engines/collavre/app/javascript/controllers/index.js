@@ -30,6 +30,7 @@ import CommentsLoopStatusController from "./comments/loop_status_controller"
 import CommentsLoopRunChipController from "./comments/loop_run_chip_controller"
 import CommentsFeatureCardsController from "./comments/feature_cards_controller"
 import CommentsPlaceholderController from "./comments/placeholder_controller"
+import CommentsPopupHeightController from "./comments/popup_height_controller"
 import CommentsPopupController from "./comments/popup_controller"
 import ClickTargetController from "./click_target_controller"
 import CopyLinkController from "./copy_link_controller"
@@ -197,6 +198,7 @@ export function registerControllers(application) {
   application.register("comments--feature-cards", CommentsFeatureCardsController)
   application.register("comments--placeholder", CommentsPlaceholderController)
   application.register("comments--popup", CommentsPopupController)
+  application.register("comments--popup-height", CommentsPopupHeightController)
   application.register("click-target", ClickTargetController)
   application.register("tabs", TabsController)
   application.register("link-creative", LinkCreativeController)

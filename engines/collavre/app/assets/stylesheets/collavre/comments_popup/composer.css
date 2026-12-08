@@ -197,6 +197,11 @@
 }
 
 @media (max-width: 600px) {
+    body:has(#comments-popup.open:not([data-fullscreen="true"])) > main,
+    .creative-workspace-shell:has(> #comments-popup.open:not([data-fullscreen="true"])) > main {
+        padding-bottom: calc(4rem + var(--comments-popup-height, 0px) + env(keyboard-inset-height, 0px));
+    }
+
     #comments-popup {
         position: fixed;
         right: 0;
