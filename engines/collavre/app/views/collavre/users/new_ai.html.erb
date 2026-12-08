@@ -4,9 +4,6 @@
 <%= form_with url: collavre.create_ai_users_path,
               class: "stacked-form",
               data: { controller: "agent-vendor", agent_vendor_default_model_value: "paperclip/claude_local" } do |form| %>
-  <% if @setup_gateway || (params[:local_agent_setup] == "1" && @user) %>
-    <%= form.hidden_field :local_agent_setup, value: "1" %>
-  <% end %>
   <% if params[:creative_id].present? %>
     <%= form.hidden_field :creative_id, value: params[:creative_id] %>
     <% creative = Collavre::Creative.find_by(id: params[:creative_id]) %>
@@ -78,7 +75,7 @@
     <small class="form-text text-muted"><%= t('collavre.users.new_ai.searchable_help') %></small>
   </div>
 
-  <%= form.button t('collavre.users.new_ai.submit'), type: "submit", class: "primary-action-button" %>
+  <%= form.button t('collavre.users.new_ai.submit'), type: "submit", id: "create-ai-agent-submit", class: "primary-action-button" %>
 <% end %>
 
 <br/>

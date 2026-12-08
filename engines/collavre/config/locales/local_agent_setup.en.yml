@@ -2,18 +2,6 @@ en:
   collavre:
     local_agent_setups:
       show:
-        title: "Set up a local AI agent"
-        install_title: "Install cli-openai-proxy"
+        title: "Install cli-openai-proxy"
         install_body: "On your computer, install Node.js 24.11 or later and sign in to a supported CLI such as Codex or Claude Code. Then run this command in your terminal."
-        gateway_title: "Connect a reverse gateway"
-        gateway_body: "Create a reverse gateway and run the command shown with its one-time registration token on the same computer. Keep the proxy running while you use the agent."
-        create_gateway: "Create reverse gateway"
-        manage_gateways: "Manage gateways and tokens"
-        agent_title: "Register an AI agent"
-        agent_body: "Choose a connected gateway to open the agent form. Pick a model for the CLI you signed in to."
-        agent_registered: "You have registered an agent that uses a reverse gateway."
-        waiting_for_gateway: "Connect your proxy before registering an agent."
-        check_connection: "Check connection again"
-        fcm_title: "Configure Firebase Cloud Messaging (optional)"
-        fcm_body: "Save Firebase credentials in the admin integration settings to enable push notifications for this Collavre instance."
-        configure_fcm: "Open Firebase settings"
+        installed: "I've installed it"

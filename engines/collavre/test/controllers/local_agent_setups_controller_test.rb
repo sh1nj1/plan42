@@ -3,80 +3,105 @@
 require "test_helper"
 require_relative "../support/gateway_tunnel_test_helper"
 
+# Walks the local agent onboarding cards through the pages and events that
+# complete them: install, reverse gateway, agent registration and, for system
+# administrators, FCM.
 class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
   include GatewayTunnelTestHelper
 
+  BASICS = %i[onboarding_first_creative onboarding_sub_creative onboarding_call_agent].freeze
+
   setup do
     @owner = users(:two)
-    @setup_path = collavre.local_agent_setup_path
-    @firebase_path = collavre.admin_integrations_path(anchor: "integration-firebase")
+    BASICS.each { |key| Collavre::UserNotice.complete!(@owner, key) }
   end
 
-  test "setup requires a signed-in user" do
-    get @setup_path
+  test "install guide requires a signed-in user" do
+    get collavre.local_agent_setup_path
     assert_response :redirect
   end
 
-  test "setup leads to reverse gateway creation and only lists the user's connected gateways" do
+  test "each local agent step is its own card that completes from its page" do
     sign_in_as(@owner, password: "password")
-    get @setup_path
-    assert_response :success
-    assert_select "code", text: "npm install -g cli-openai-proxy"
-    new_gateway_path = collavre.new_agent_gateway_path(connection_mode: "reverse")
-    assert_select "a[href=?]", new_gateway_path
-    assert_select "a[href=?]", @firebase_path, count: 0
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      assert_equal "onboarding_install_proxy", current_card[:key]
 
-    get new_gateway_path
-    assert_select "input[name='agent_gateway[connection_mode]'][value='reverse'][checked]"
+      get collavre.local_agent_setup_path
+      assert_select "#local-agent-install-command code", text: "npm install -g cli-openai-proxy"
+      post collavre.installed_local_agent_setup_path
+      assert_redirected_to collavre.new_agent_gateway_path(connection_mode: "reverse")
+      assert_equal "completed", status(:onboarding_install_proxy)
 
-    gateway = create_reverse_gateway(owner: @owner)
-    offline = create_reverse_gateway(owner: @owner, name: "Offline", connected: false)
+      card = current_card
+      assert_equal "onboarding_connect_gateway", card[:key]
+      get card[:cta_url]
+      assert_select "input#agent_gateway_connection_mode_reverse[checked]"
+      gateway = create_reverse_gateway(owner: @owner)
+      assert_equal "completed", status(:onboarding_connect_gateway)
+
+      card = current_card
+      assert_equal "onboarding_register_agent", card[:key]
+      get card[:cta_url]
+      assert_select "select[name='llm_vendor'] option[value='cli_proxy'][selected]"
+      assert_select "select[name='agent_gateway_id'] option[value=?][selected]", gateway.id.to_s
+      assert_select "#create-ai-agent-submit"
+
+      post collavre.create_ai_users_path, params: {
+        agent_gateway_id: gateway.id, llm_vendor: "cli_proxy", name: "Local agent",
+        ai_id: "local_setup_agent", llm_model: "codex/gpt-5.4", system_prompt: "Help with my tasks."
+      }
+      assert_response :redirect
+      assert_equal "completed", status(:onboarding_register_agent)
+      assert_empty Collavre::Notices::Feed.new(@owner).items.select { |item| item[:kind] == "mission" }
+    end
+  end
+
+  test "connecting a gateway first also finishes the install card" do
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      create_reverse_gateway(owner: @owner)
+    end
+
+    assert_equal "completed", status(:onboarding_install_proxy)
+    assert_equal "completed", status(:onboarding_connect_gateway)
+    assert_equal "onboarding_register_agent", current_card[:key]
+  end
+
+  test "agent form ignores gateways the user cannot use" do
+    sign_in_as(@owner, password: "password")
     other = create_reverse_gateway(owner: users(:three))
-    get @setup_path
-    assert_select "a[href=?]", registration_path(gateway)
-    assert_select "a[href=?]", registration_path(offline), count: 0
-    assert_select "a[href=?]", registration_path(other), count: 0
-
-    get registration_path(gateway)
-    assert_select "select[name='llm_vendor'] option[value='cli_proxy'][selected]"
-    assert_select "select[name='agent_gateway_id'] option[value=?][selected]", gateway.id.to_s
-
-    get registration_path(other)
+    get collavre.new_ai_users_path(agent_gateway_id: other.id)
     assert_select "select[name='llm_vendor'] option[value='google'][selected]"
-    assert_select "input[name='local_agent_setup']", count: 0
   end
 
-  test "registering a local agent completes the onboarding card and returns to setup" do
-    sign_in_as(@owner, password: "password")
-    gateway = create_reverse_gateway(owner: @owner)
-    post collavre.create_ai_users_path, params: {
-      local_agent_setup: "1", agent_gateway_id: gateway.id, llm_vendor: "cli_proxy",
-      name: "Local agent", ai_id: "local_setup_agent", llm_model: "codex/gpt-5.4",
-      system_prompt: "Help with my tasks."
-    }
+  test "system admins get an FCM card that completes when Firebase is saved" do
+    admin = users(:one)
+    (BASICS + %i[onboarding_install_proxy onboarding_connect_gateway onboarding_register_agent])
+      .each { |key| Collavre::UserNotice.complete!(admin, key) }
+    sign_in_as(admin, password: "password")
 
-    assert_redirected_to @setup_path
-    assert_equal gateway, @owner.created_ai_users.find_by!(email: "local_setup_agent@ai.local").agent_gateway
-    assert Collavre::UserNotice.find_by!(user: @owner, notice_key: "onboarding_local_agent").completed?
+    Collavre::OnboardingNotices.stub(:fcm_configured?, false) do
+      card = current_card(admin)
+      assert_equal "onboarding_configure_fcm", card[:key]
+      get card[:cta_url].split("#").first
+      assert_select "#integration-firebase"
+    end
+    refute Collavre::NoticeRegistry.find(:onboarding_configure_fcm).visible_to?(@owner)
 
-    Collavre::UserNotice.where(user: @owner, notice_key: "onboarding_local_agent").delete_all
-    assert Collavre::NoticeRegistry.find(:onboarding_local_agent).done_for?(@owner)
-    follow_redirect!
-    assert_select "a[href=?]", registration_path(gateway), count: 0
-  end
-
-  test "system admins can open the Firebase settings from setup" do
-    sign_in_as(users(:one), password: "password")
-    get @setup_path
-    assert_select "a[href=?]", @firebase_path
-
-    get @firebase_path.split("#").first
-    assert_select "#integration-firebase"
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      patch collavre.bulk_update_admin_integrations_path, params: {
+        integration_setting: { firebase_project_id: "demo-project", firebase_service_account_json: "{}" }
+      }
+    end
+    assert_equal "completed", status(:onboarding_configure_fcm, admin)
   end
 
   private
 
-  def registration_path(gateway)
-    collavre.new_ai_users_path(local_agent_setup: "1", agent_gateway_id: gateway.id)
+  def current_card(user = @owner)
+    Collavre::Notices::Feed.new(user).items.find { |item| item[:kind] == "mission" }
+  end
+
+  def status(key, user = @owner)
+    Collavre::UserNotice.find_by(user: user, notice_key: key.to_s)&.status
   end
 end

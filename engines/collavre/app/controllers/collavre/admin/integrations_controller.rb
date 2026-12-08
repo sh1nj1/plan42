@@ -37,6 +37,7 @@ module Collavre
           end
         end
 
+        ActiveSupport::Notifications.instrument(OnboardingNotices::INTEGRATIONS_UPDATED, user: Current.user)
         flash[:notice] = t("collavre.admin.integrations.flash.updated")
         flash[:warning] = t("collavre.admin.integrations.flash.restart_required") if restart_required_changed
         redirect_to collavre.admin_integrations_path

@@ -7,8 +7,6 @@
     <%= link_to t("collavre.agent_gateways.add"), collavre.new_agent_gateway_path, class: "btn btn-primary" %>
   </header>
 
-  <p><%= link_to t("collavre.local_agent_setups.show.title"), collavre.local_agent_setup_path %></p>
-
   <div class="gateway-list" data-controller="gateway-check"
        data-gateway-check-checking-value="<%= t('collavre.agent_gateways.checking') %>"
        data-gateway-check-success-value="<%= t('collavre.agent_gateways.connected') %>"

@@ -48,7 +48,9 @@ module Collavre
         return if token.blank?
 
         gateway = reverse_tunnel.find_by(tunnel_registration_token_digest: tunnel_digest(token))
-        gateway&.with_lock { gateway.complete_tunnel_registration(token, name: name, version: version) }
+        registered = gateway&.with_lock { gateway.complete_tunnel_registration(token, name: name, version: version) }
+        ActiveSupport::Notifications.instrument(OnboardingNotices::GATEWAY_CONNECTED, user: gateway.owner, gateway: gateway) if registered
+        registered
       end
     end
 

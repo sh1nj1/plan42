@@ -37,7 +37,7 @@ module Collavre
         Comment.create!(creative: @user.inbox_creative, user: @user, content: "@Kollavy: How do I use Collavre?")
         assert_equal "completed", status(:onboarding_call_agent)
         item = Notices::Feed.new(@user).items.sole
-        assert_equal "onboarding_local_agent", item[:key]
+        assert_equal "onboarding_install_proxy", item[:key]
         assert_equal Collavre::Engine.routes.url_helpers.local_agent_setup_path, item[:cta_url]
         assert_equal "#local-agent-install-command", item[:target]
       end
@@ -119,7 +119,7 @@ module Collavre
 
         Creative.create!(user: @user, parent: root, description: "Step")
         assert_equal "completed", status(:onboarding_call_agent)
-        assert_equal %w[onboarding_local_agent], feed_keys
+        assert_equal %w[onboarding_install_proxy], feed_keys
       end
     end
 
@@ -141,7 +141,7 @@ module Collavre
         assert_equal %w[onboarding_first_creative], feed_keys
         Creative.create!(user: @user, description: "New plan")
         Creative.create!(user: @user, parent: root, description: "New step")
-        assert_equal %w[onboarding_local_agent], feed_keys
+        assert_equal %w[onboarding_install_proxy], feed_keys
 
         Notices::OnboardingReplay.call(@user)
         Creative.create!(user: @user, parent: root, description: "Another replay")
@@ -172,7 +172,7 @@ module Collavre
       agent.update!(searchable: true)
       Comment.create!(creative: root, user: @user, content: "@#{agent.name}: summarize")
 
-      assert_equal %w[onboarding_local_agent], feed_keys
+      assert_equal %w[onboarding_install_proxy], feed_keys
       assert_equal %w[completed completed completed],
                    %i[onboarding_first_creative onboarding_sub_creative onboarding_call_agent].map { |key| status(key) }
     end

@@ -9,6 +9,10 @@ module Collavre
     CREATIVE_CREATED = "creative_created.collavre"
     COMMENT_CREATED = "comment_created.collavre"
     AI_AGENT_CREATED = "ai_agent_created.collavre"
+    PROXY_INSTALLED = "local_proxy_installed.collavre"
+    GATEWAY_CONNECTED = "agent_gateway_connected.collavre"
+    INTEGRATIONS_UPDATED = "integration_settings_updated.collavre"
+    FCM_CREDENTIAL_KEYS = %i[firebase_service_account_json fcm_wif_service_account_email].freeze
 
     module_function
 
@@ -41,24 +45,57 @@ module Collavre
     end
 
     def register_local_agent
-      NoticeRegistry.register(:onboarding_local_agent,
-        kind: :mission, group: :onboarding, icon: "💻",
-        target: "#local-agent-install-command",
-        audience: ->(user) { !user.ai_user? },
-        allow_early_completion: true,
+      register_mission(:onboarding_install_proxy, icon: "📦", target: "#local-agent-install-command",
         cta_path: ->(routes, _user) { routes.local_agent_setup_path },
-        done_when: method(:local_agent_created?),
+        done_when: method(:gateway_connected?), completes_on: { PROXY_INSTALLED => true, GATEWAY_CONNECTED => true })
+      register_mission(:onboarding_connect_gateway, icon: "🔌",
+        target: "#agent_gateway_connection_mode_reverse, .gateway-token__command",
+        cta_path: ->(routes, _user) { routes.new_agent_gateway_path(connection_mode: "reverse") },
+        done_when: method(:gateway_connected?), completes_on: { GATEWAY_CONNECTED => true })
+      register_mission(:onboarding_register_agent, icon: "🤖", target: "#create-ai-agent-submit",
+        cta_path: method(:agent_registration_path), done_when: method(:local_agent_created?),
         completes_on: { AI_AGENT_CREATED => ->(payload) { local_agent?(payload[:agent], payload[:user]) } })
+      register_mission(:onboarding_configure_fcm, icon: "🔔", target: "#integration-firebase",
+        audience: ->(user) { user.system_admin? && !user.ai_user? },
+        cta_path: ->(routes, _user) { routes.admin_integrations_path(anchor: "integration-firebase") },
+        done_when: method(:fcm_configured?), completes_on: { INTEGRATIONS_UPDATED => ->(_payload) { fcm_configured? } })
+    end
+
+    def register_mission(key, **config)
+      NoticeRegistry.register(key, kind: :mission, group: :onboarding, allow_early_completion: true, **config)
+    end
+
+    def gateway_connected?(user)
+      user.owned_agent_gateways.reverse_tunnel.where.not(tunnel_registered_at: nil).exists?
+    end
+
+    # Opens the agent form on the gateway the user connected most recently.
+    def agent_registration_path(routes, user)
+      gateway = user.owned_agent_gateways.active.reverse_tunnel.where.not(tunnel_registered_at: nil)
+                    .order(tunnel_registered_at: :desc).first
+      routes.new_ai_users_path(agent_gateway_id: gateway&.id)
     end
 
     def local_agent_created?(user)
       user.created_ai_users.ai_agents.with_llm_vendors([ "cli_proxy" ])
-          .where(agent_gateway_id: user.owned_agent_gateways.where(connection_mode: :reverse).select(:id)).exists?
+          .where(agent_gateway_id: user.owned_agent_gateways.reverse_tunnel.select(:id)).exists?
     end
 
     def local_agent?(agent, user)
       gateway = agent.agent_gateway
       agent.llm_vendor == "cli_proxy" && gateway&.reverse? && gateway.owner_id == user.id
+    end
+
+    # Server push needs the project and one way to authenticate as it.
+    def fcm_configured?(_user = nil)
+      fcm_setting(:firebase_project_id).present? &&
+        FCM_CREDENTIAL_KEYS.any? { |key| fcm_setting(key).present? }
+    end
+
+    def fcm_setting(key)
+      return unless IntegrationSettings::Registry.instance.find(key)
+
+      IntegrationSettings::Resolver.get(key)
     end
 
     def content_creation?(creative)
