@@ -13,6 +13,7 @@ import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
+import { scrollToSource } from './quote_source_scroll'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
 
@@ -138,14 +139,15 @@ function paint() {
   blocks.forEach(block => block.classList.add(SOURCE_CLASS))
   state.blocks = blocks
 
+  const ranges = resolved.flatMap(result => result.segments)
+    .flatMap(({ body, start, end }) => domRangesAt(body, start, end))
   const highlights = state.win.CSS?.highlights
   const Highlight = state.win.Highlight
   if (highlights && Highlight) {
-    const ranges = resolved.flatMap(result => result.segments)
-      .flatMap(({ body, start, end }) => domRangesAt(body, start, end))
     highlights.set(HIGHLIGHT_NAME, new Highlight(...ranges))
   }
   observe()
+  return ranges[0]
 }
 
 // Re-rendered source text (live edits, Lit updates, streamed messages)
@@ -199,8 +201,9 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   clearQuoteSource()
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
   trigger?.classList.add(TRIGGER_CLASS)
-  paint()
-  if (scroll) state.blocks[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  const range = paint()
+  const active = state
+  if (scroll) scrollToSource(active, range, () => state === active)
   return true
 }
 

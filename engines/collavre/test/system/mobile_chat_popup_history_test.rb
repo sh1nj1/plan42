@@ -62,7 +62,8 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
   end
 
   test "clicking a quote loads and highlights a source outside the latest messages" do
-    source = Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Some old words here")
+    content = ([ "Some old words here" ] + Array.new(70) { |index| "Source paragraph #{index}" }).join("\n\n")
+    source = Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: content)
     25.times do |index|
       Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Newer message #{index}")
     end
@@ -78,9 +79,15 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
 
     assert_selector "#comment_#{source.id}.quote-source-selected"
     assert_selector "#{quote}.quote-trigger-active"
-    assert_equal [ "old words" ], page.evaluate_script(<<~JS)
-      Array.from(CSS.highlights.get('quote-source'), range => range.toString())
+    passage_visible = <<~JS
+      const [range] = CSS.highlights.get('quote-source') ?? []
+      const passage = range?.getBoundingClientRect()
+      const viewport = arguments[0].getBoundingClientRect()
+      return range?.toString() === 'old words' && passage.top >= viewport.top && passage.bottom <= viewport.bottom
     JS
+    assert_selector "#comments-list" do |list|
+      page.evaluate_script("(function () { #{passage_visible} }).apply(null, arguments)", list)
+    end
   end
 
   test "closing with X cleans up each popup entry" do
