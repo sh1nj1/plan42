@@ -4,6 +4,9 @@ import { addTableDownloadButtons } from '../lib/utils/table_download'
 import { decorateAttachmentLinks } from '../lib/lexical/attachment_presentation'
 import { sanitizeDescriptionHtml } from '../lib/utils/sanitize_description'
 
+// Slide steps for the deck's arrow keys (key names, and legacy key codes).
+var ARROW_STEPS = { ArrowRight: 1, 39: 1, ArrowLeft: -1, 37: -1 };
+
 function decorateInitialSlide(contentEl) {
   decorateAttachmentLinks(contentEl);
   highlightCodeBlocks(contentEl);
@@ -171,15 +174,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   window.addEventListener('keydown', function(e) {
     // Keys already handled by a focused control (e.g. the chat divider) stay there.
-    if (e.defaultPrevented) return;
-    var key = e.key || e.keyCode;
-    if (key === 'ArrowRight' || key === 39) {
-      e.preventDefault();
-      load(index + 1, true);
-    } else if (key === 'ArrowLeft' || key === 37) {
-      e.preventDefault();
-      load(index - 1, true);
-    }
+    var step = e.defaultPrevented ? 0 : ARROW_STEPS[e.key || e.keyCode];
+    if (!step) return;
+    e.preventDefault();
+    load(index + step, true);
   });
 
   container.addEventListener('scroll', function() {
