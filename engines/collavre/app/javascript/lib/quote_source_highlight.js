@@ -238,10 +238,10 @@ export function activeQuoteSource() {
   return state
 }
 
-// Select the sources of `quotes`. Returns false when none is on the page.
+// Select the sources of `quotes` once every requested source is on the page.
 export function activateQuoteSource(quotes, { trigger = null, doc = document, win = window, scroll = true } = {}) {
   const resolved = quotes.map(quote => resolveQuote(quote, doc))
-  if (!resolved.some(result => result.blocks.length)) return false
+  if (!resolved.length || resolved.some(result => result.blocks.length === 0)) return false
 
   const blocks = uniqueElements(resolved.flatMap(result => result.blocks))
   blocks.filter(block => block.matches(ROW_SELECTOR)).forEach(block => revealCreativeRow(block, doc))

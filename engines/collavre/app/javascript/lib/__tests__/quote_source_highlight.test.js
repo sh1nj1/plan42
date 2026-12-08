@@ -421,6 +421,34 @@ describe('the source link', () => {
     expect(cancellations).toEqual([false, true, false])
   })
 
+  test('navigates and waits for every quote when only one source is present', async () => {
+    const anchors = [
+      { kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10 }] },
+      { kind: 'creative', text: 'Omega', ranges: [{ id: 404, start: 0, end: 5 }] },
+    ]
+    const item = message({ creativeId: 1, anchors, url: '/creatives/1' },
+      '<a class="comment-creative-quote-source" href="/creatives/1">src</a>')
+    const link = item.querySelector('a')
+    let intercepted
+    link.addEventListener('click', event => {
+      intercepted = event.defaultPrevented
+      event.preventDefault()
+    })
+    click(link)
+
+    expect(intercepted).toBe(false)
+    expect(activeQuoteSource()).toBeNull()
+    expect(JSON.parse(window.sessionStorage.getItem(PENDING_KEY)).quotes)
+      .toEqual(anchors.map(anchor => ({ ...anchor, scopeId: 1 })))
+    expect(applyPendingQuoteSource()).toBe(false)
+    expect(activeQuoteSource()).toBeNull()
+
+    document.body.insertAdjacentHTML('beforeend',
+      '<creative-tree-row creative-id="404" parent-id="1"><div class="creative-content">Omega</div></creative-tree-row>')
+    await Promise.resolve()
+    expect(painted()).toEqual(['beta', 'Omega'])
+  })
+
   test('navigates normally and highlights after the page loads', () => {
     const item = message({ creativeId: 404, anchors: [{ kind: 'creative', text: 'gamma', ranges: [] }], url: '/creatives/404' },
       '<a class="comment-creative-quote-source" href="/creatives/404">src</a>')
@@ -567,6 +595,10 @@ describe('applyPendingQuoteSource', () => {
 })
 
 describe('activateQuoteSource', () => {
+  test('does not activate an empty list', () => {
+    expect(activateQuoteSource([])).toBe(false)
+  })
+
   test('returns false when no source is on the page', () => {
     expect(activateQuoteSource([{ kind: 'creative', text: 'x', ranges: [], scopeId: 404 }])).toBe(false)
   })
