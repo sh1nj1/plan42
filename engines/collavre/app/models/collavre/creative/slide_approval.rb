@@ -21,14 +21,20 @@ module Collavre
         super
       end
 
+      # True when a description change would send this slide back to review,
+      # so callers can treat that edit as a progress change.
+      def slide_review_reopenable?
+        slide? && persisted? && progress_in_database.to_f >= CompletionEvents::COMPLETE_PROGRESS &&
+          !children.active.exists?
+      end
+
       private
 
       # A slide approved at 100% goes back to review (0) when its description
       # changes, unless the same save sets the progress itself. Slides with
       # sub-slides take their progress from them instead.
       def approved_slide_edited?
-        slide? && persisted? && will_save_change_to_description? && !@progress_assigned &&
-          progress_in_database.to_f >= CompletionEvents::COMPLETE_PROGRESS && !children.active.exists?
+        will_save_change_to_description? && !@progress_assigned && slide_review_reopenable?
       end
 
       def reopen_slide_review

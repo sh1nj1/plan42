@@ -91,6 +91,35 @@ module Collavre
         assert_nil @creative.reload.parent_id
       end
 
+      test "stores an approved slide's reopening edit as a draft when an ancestor requires review" do
+        review_root = Creative.create!(description: "Review root", user: @user)
+        task, agent = review_agent_turn(review_root)
+        slide = approved_auto_slide(review_root, agent)
+
+        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+          CreativeUpdateService.new.call(id: slide.id, description: "Slide, as built")
+        end
+
+        assert result[:pending_review], result.inspect
+        assert_equal 1.0, slide.reload.progress
+        assert_equal 1.0, review_root.reload.progress
+      end
+
+      test "reopens an approved auto-policy slide immediately when no ancestor requires review" do
+        root = Creative.create!(description: "Auto root", user: @user)
+        task, agent = review_agent_turn(root)
+        root.update!(data: root.data.merge("ai_write_policy" => "auto"))
+        slide = approved_auto_slide(root, agent)
+
+        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+          CreativeUpdateService.new.call(id: slide.id, description: "Slide, as built")
+        end
+
+        assert result[:success], result.inspect
+        assert_equal 0.0, slide.reload.progress
+        assert_equal 0.0, root.reload.progress
+      end
+
       test "updates description with plain text" do
         service = CreativeUpdateService.new
 
@@ -371,6 +400,19 @@ module Collavre
         topic = Topic.create!(creative: creative, user: @user, name: "Review update")
         task = Task.create!(agent: agent, creative: creative, topic_id: topic.id, name: "Review", status: "running")
         [ task, agent ]
+      end
+
+      def approved_auto_slide(root, agent)
+        deck = Creative.create!(
+          description: "Deck", user: @user, parent: root,
+          data: { "kind" => "deck", "ai_write_policy" => "auto" }
+        )
+        slide = Creative.create!(description: "Slide", user: @user, parent: deck)
+        slide.update!(progress: 1.0)
+        CreativeShare.create!(creative: slide, user: agent, shared_by: @user, permission: :write)
+        assert slide.slide?
+        assert_equal 1.0, root.reload.progress
+        slide
       end
     end
   end
