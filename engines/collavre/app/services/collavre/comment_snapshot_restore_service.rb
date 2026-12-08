@@ -19,7 +19,7 @@ module Collavre
 
         validate_permission!(locked_snapshot)
 
-        # Build a mapping from old comment IDs to new comments for quoted_comment_id restoration
+        # Map original comments to their restored records for quote references.
         old_id_to_new = {}
 
         # First pass: recreate all comments without quoted_comment_id
@@ -34,14 +34,7 @@ module Collavre
           comment
         end
 
-        # Second pass: restore quoted_comment_id for comments that reference other restored comments
-        locked_snapshot.comments_data.each do |data|
-          next unless data["quoted_comment_id"].present?
-
-          new_comment = old_id_to_new[data["id"]]
-          quoted_new = old_id_to_new[data["quoted_comment_id"]]
-          new_comment.update_column(:quoted_comment_id, quoted_new.id) if quoted_new
-        end
+        locked_snapshot.comments_data.each { |data| restore_quote_references(data, old_id_to_new) }
 
         # Delete the result comment (the AI summary/merged comment)
         # Use nullify + delete to avoid cascading destruction of quoting_comments (P1 fix)
@@ -60,6 +53,26 @@ module Collavre
     end
 
     private
+
+    def restore_quote_references(data, old_id_to_new)
+      comment = old_id_to_new.fetch(data["id"])
+      quoted_comment = old_id_to_new[data["quoted_comment_id"]]
+      comment.quoted_comment_id = quoted_comment.id if quoted_comment
+      comment.quote_anchors = remap_quote_anchors(comment.quote_anchors, old_id_to_new)
+      comment.update_columns(comment.changes.transform_values(&:last)) if comment.changed?
+    end
+
+    def remap_quote_anchors(anchors, old_id_to_new)
+      anchors&.map do |anchor|
+        next anchor unless anchor["kind"] == "comment"
+
+        ranges = anchor["ranges"].map do |range|
+          restored = old_id_to_new[range["id"]]
+          restored ? range.merge("id" => restored.id) : range
+        end
+        anchor.merge("ranges" => ranges)
+      end
+    end
 
     def recreate_comment(snapshot, data)
       Comment.create!(

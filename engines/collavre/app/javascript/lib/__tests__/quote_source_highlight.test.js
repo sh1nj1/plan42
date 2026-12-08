@@ -84,6 +84,14 @@ describe('quotesForTrigger', () => {
       .toEqual([{ ...anchors[1], scopeId: 1 }])
   })
 
+  test('identical blockquotes use their respective anchors', () => {
+    const duplicates = [anchors[0], { ...anchors[0], ranges: [{ id: 3, start: 10, end: 14 }] }]
+    const item = message({ creativeId: 1, anchors: duplicates },
+      '<div class="comment-content"><blockquote>beta</blockquote><blockquote>❓ beta</blockquote></div>')
+    const quotes = [...item.querySelectorAll('blockquote')].map(trigger => quotesForTrigger(trigger).quotes[0])
+    expect(quotes.map(quote => quote.ranges)).toEqual(duplicates.map(anchor => anchor.ranges))
+  })
+
   test('falls back to the blockquote position when the text differs', () => {
     const item = message({ creativeId: 1, anchors },
       '<div class="comment-content"><blockquote>x</blockquote><blockquote>❓ other<blockquote>inner</blockquote></blockquote></div>')
@@ -348,6 +356,32 @@ describe('a quote whose source is not on the page', () => {
 
     expect(window.Turbo.visit).toHaveBeenCalledWith('/creatives/404')
     expect(window.sessionStorage.getItem(PENDING_KEY)).toContain('Omega')
+  })
+
+  test.each([false, true])('opens the source when an anchored row is missing (other row visible: %s)', async (visible) => {
+    window.Turbo = { visit: jest.fn() }
+    if (!visible) row('2').remove()
+    const anchor = { kind: 'creative', text: 'beta Omega', ranges: [
+      { id: 2, start: 6, end: 10, text: 'beta' },
+      ...offPage.ranges,
+    ] }
+    const item = message({ creativeId: 1, anchors: [anchor], url: '/creatives/1' },
+      '<div class="comment-content"><blockquote>beta Omega</blockquote></div>')
+    click(item.querySelector('blockquote'))
+
+    expect(window.Turbo.visit).toHaveBeenCalledWith('/creatives/1')
+    expect(activeQuoteSource()).toBeNull()
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toContain('Omega')
+
+    expect(applyPendingQuoteSource()).toBe(false)
+    if (!visible) {
+      document.body.insertAdjacentHTML('beforeend',
+        '<creative-tree-row creative-id="2" parent-id="1"><div class="creative-content">Alpha beta</div></creative-tree-row>')
+    }
+    document.body.insertAdjacentHTML('beforeend',
+      '<creative-tree-row creative-id="404" parent-id="1"><div class="creative-content">Omega</div></creative-tree-row>')
+    await Promise.resolve()
+    expect(painted()).toEqual(['beta', 'Omega'])
   })
 
   test('falls back to a full navigation without Turbo', () => {

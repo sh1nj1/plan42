@@ -101,7 +101,8 @@ function rangeSegments(quote, range, doc, scope) {
     return [{ element, body, start: range.start, end: range.end }]
   }
   const own = element ? segmentsFor(quote.kind, [element], text) : []
-  return own.length ? own : segmentsFor(quote.kind, scope, text)
+  const matches = own.length ? own : segmentsFor(quote.kind, scope, text)
+  return element || matches.length ? matches : null
 }
 
 // {segments, blocks}: the text to paint and the source blocks to select. No
@@ -111,12 +112,12 @@ export function resolveQuote(quote, doc = document) {
   const ranges = quote.ranges || []
   const scope = scopeElements(quote, doc)
   const anchored = uniqueElements(ranges.map(range => sourceElement(quote.kind, range.id, doc)))
-  const segments = ranges.length
-    ? ranges.flatMap(range => rangeSegments(quote, range, doc, scope))
-    : textSegments(quote.kind, scope, quote.text)
+  const matches = ranges.map(range => rangeSegments(quote, range, doc, scope))
+  if (matches.includes(null)) return { segments: [], blocks: [] }
+  const segments = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
   const blocks = segments.length
     ? uniqueElements(segments.map(segment => segment.element))
-    : uniqueElements(anchored.length ? anchored : scope.slice(0, 1))
+    : ranges.length ? anchored : scope.slice(0, 1)
   return { segments, blocks }
 }
 
@@ -156,8 +157,9 @@ export function quotesForTrigger(trigger) {
   if (trigger.tagName === 'BLOCKQUOTE') {
     const content = trigger.closest(COMMENT_BODY_SELECTOR)
     const text = quoteText(trigger)
-    const index = topBlockquotes(content).indexOf(trigger)
-    const anchor = anchors.find(candidate => compactText(candidate.text) === compactText(text)) || anchors[index]
+    const positional = anchors[topBlockquotes(content).indexOf(trigger)]
+    const matchesText = candidate => compactText(candidate?.text || '') === compactText(text)
+    const anchor = matchesText(positional) ? positional : anchors.find(matchesText) || positional
     return { quotes: [anchor || legacy(text)], payload }
   }
 
