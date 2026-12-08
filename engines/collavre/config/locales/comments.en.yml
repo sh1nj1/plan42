@@ -343,6 +343,10 @@ en:
             title: Add people
             description: Invite teammates or AI agents to this conversation.
             action: Add user
+          local_agent:
+            title: Register my PC agent
+            description: Connect the coding CLI on your computer (Claude Code, Codex) and use it as an AI agent in Collavre.
+            action: Follow along
           inbox_notifications:
             title: Notifications arrive here
             description: Mentions, shares, access requests, and important system updates are collected in this topic.

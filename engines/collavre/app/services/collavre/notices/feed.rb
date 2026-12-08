@@ -40,8 +40,9 @@ module Collavre
         {
           key: notice.key.to_s,
           done: translate(notice, :done) || I18n.t("collavre.notices.bar.completed"),
-          next_key: following&.key&.to_s
-        }
+          next_key: following&.key&.to_s,
+          group_done: notice.group && I18n.t("collavre.notices.group_done.#{notice.group}", default: nil)
+        }.compact
       end
 
       private
@@ -59,7 +60,16 @@ module Collavre
         return false unless notice.active?(@now) && visible_to_user?(notice)
         return true unless notice.mission?
 
-        head_of_group?(notice) && !backfill_completed?(notice)
+        unlocked?(notice) && head_of_group?(notice) && !backfill_completed?(notice)
+      end
+
+      # A follow-up group starts once the group it comes after is finished, or
+      # right away when the user already started it (e.g. from a feature card).
+      def unlocked?(notice)
+        return true unless notice.after
+
+        NoticeRegistry.group(notice.group).any? { |member| state_for(member) } ||
+          visible_group_named(notice.after).all? { |member| state_for(member)&.completed? }
       end
 
       # Missions in a group run one at a time, in registration order.
@@ -99,7 +109,11 @@ module Collavre
       end
 
       def visible_group(notice)
-        NoticeRegistry.group(notice.group).select { |member| visible_to_user?(member) }
+        visible_group_named(notice.group)
+      end
+
+      def visible_group_named(name)
+        NoticeRegistry.group(name).select { |member| visible_to_user?(member) }
       end
 
       def tag_for(notice)

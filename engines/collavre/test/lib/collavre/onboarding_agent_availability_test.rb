@@ -17,14 +17,14 @@ module Collavre
       users(:ai_bot).update!(searchable: true)
       Creative.create!(user: @user, description: "Plan")
       refute @mission.visible_to?(@user)
-      assert_equal 4, Notices::Feed.new(@user).items.first[:steps].size
+      assert_equal 2, Notices::Feed.new(@user).items.first[:steps].size
     end
 
     test "seeding Kollavy reveals the mission without an owned content creative" do
       refute @mission.visible_to?(@user)
       agent = Kollavy.seed!
       assert @mission.visible_to?(@user)
-      assert_equal 5, Notices::Feed.new(@user).items.first[:steps].size
+      assert_equal 3, Notices::Feed.new(@user).items.first[:steps].size
       refute @mission.visible_to?(agent)
     end
 

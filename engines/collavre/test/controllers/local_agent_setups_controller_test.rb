@@ -3,7 +3,7 @@
 require "test_helper"
 require_relative "../support/gateway_tunnel_test_helper"
 
-# Walks the local agent onboarding cards through the pages and events that
+# Walks the "Register my PC agent" cards through the pages and events that
 # complete them: proxy connection, agent registration and, for system
 # administrators, FCM.
 class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
@@ -25,7 +25,7 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@owner, password: "password")
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
       card = current_card
-      assert_equal "onboarding_connect_proxy", card[:key]
+      assert_equal "local_agent_connect_proxy", card[:key]
 
       get card[:cta_url]
       assert_select "#local-agent-setup-generate"
@@ -43,13 +43,13 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
       assert_includes setup_prompt, "loginctl enable-linger"
       assert_includes setup_prompt, "TUNNEL_ALLOW_INSECURE=1"
       assert_equal setup_prompt, css_select("#local-agent-setup-copy").sole["data-copy-link-url-value"]
-      assert_equal "pending", status(:onboarding_connect_proxy)
+      assert_equal "pending", status(:local_agent_connect_proxy)
 
       Collavre::AgentGateway.register_tunnel(token, name: "laptop", version: "0.4.2")
-      assert_equal "completed", status(:onboarding_connect_proxy)
+      assert_equal "completed", status(:local_agent_connect_proxy)
 
       card = current_card
-      assert_equal "onboarding_register_agent", card[:key]
+      assert_equal "local_agent_register", card[:key]
       get card[:cta_url]
       assert_select "select[name='llm_vendor'] option[value='cli_proxy'][selected]"
       assert_select "select[name='agent_gateway_id'] option[value=?][selected]", gateway.id.to_s
@@ -60,7 +60,7 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
         ai_id: "local_setup_agent", llm_model: "codex/gpt-5.4", system_prompt: "Help with my tasks."
       }
       assert_response :redirect
-      assert_equal "completed", status(:onboarding_register_agent)
+      assert_equal "completed", status(:local_agent_register)
       assert_empty Collavre::Notices::Feed.new(@owner).items.select { |item| item[:kind] == "mission" }
     end
   end
@@ -107,31 +107,31 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
 
   test "system admins get an FCM card that completes when Firebase is saved" do
     admin = users(:one)
-    (BASICS + %i[onboarding_connect_proxy onboarding_register_agent])
+    (BASICS + %i[local_agent_connect_proxy local_agent_register])
       .each { |key| Collavre::UserNotice.complete!(admin, key) }
     sign_in_as(admin, password: "password")
 
     Collavre::OnboardingNotices.stub(:fcm_configured?, false) do
       card = current_card(admin)
-      assert_equal "onboarding_configure_fcm", card[:key]
+      assert_equal "local_agent_configure_fcm", card[:key]
       get card[:cta_url].split("#").first
       assert_select "#integration-firebase"
     end
-    refute Collavre::NoticeRegistry.find(:onboarding_configure_fcm).visible_to?(@owner)
+    refute Collavre::NoticeRegistry.find(:local_agent_configure_fcm).visible_to?(@owner)
 
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
       patch collavre.bulk_update_admin_integrations_path, params: {
         integration_setting: { firebase_project_id: "demo-project", firebase_service_account_json: "{}" }
       }
     end
-    assert_equal "completed", status(:onboarding_configure_fcm, admin)
+    assert_equal "completed", status(:local_agent_configure_fcm, admin)
   end
 
   test "saving Firebase completes the FCM card for every system admin" do
     admin = users(:one)
     other_admin = users(:three)
     other_admin.update!(system_admin: true)
-    Collavre::UserNotice.seed!(other_admin, :onboarding_configure_fcm, :pending)
+    Collavre::UserNotice.seed!(other_admin, :local_agent_configure_fcm, :pending)
     sign_in_as(admin, password: "password")
 
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
@@ -139,9 +139,32 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
         integration_setting: { firebase_project_id: "demo-project", firebase_service_account_json: "{}" }
       }
     end
-    assert_equal "completed", status(:onboarding_configure_fcm, admin)
-    assert_equal "completed", status(:onboarding_configure_fcm, other_admin)
-    assert_nil status(:onboarding_configure_fcm, @owner)
+    assert_equal "completed", status(:local_agent_configure_fcm, admin)
+    assert_equal "completed", status(:local_agent_configure_fcm, other_admin)
+    assert_nil status(:local_agent_configure_fcm, @owner)
+  end
+
+  test "follow along restarts the PC agent guide from its first page" do
+    Collavre::UserNotice.complete!(@owner, :local_agent_connect_proxy)
+    sign_in_as(@owner, password: "password")
+
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      post collavre.onboarding_replay_path(group: "local_agent")
+    end
+
+    assert_redirected_to collavre.local_agent_setup_path
+    assert_equal I18n.t("collavre.notices.replay.started.local_agent"), flash[:notice]
+    assert_equal "pending", status(:local_agent_connect_proxy)
+    assert_equal "completed", status(:onboarding_call_agent)
+    assert_equal "local_agent_connect_proxy", current_card[:key]
+  end
+
+  test "follow along rejects an unknown guide" do
+    sign_in_as(@owner, password: "password")
+    assert_no_difference "Collavre::UserNotice.count" do
+      post collavre.onboarding_replay_path(group: "nope")
+    end
+    assert_response :not_found
   end
 
   private

@@ -11,6 +11,7 @@ module Collavre
     AI_AGENT_CREATED = "ai_agent_created.collavre"
     GATEWAY_CONNECTED = "agent_gateway_connected.collavre"
     INTEGRATIONS_UPDATED = "integration_settings_updated.collavre"
+    LOCAL_AGENT_GROUP = :local_agent
     FCM_WIF_KEYS = %i[fcm_wif_audience fcm_wif_credential_source].freeze
     # The encrypted credentials paths config/fcm_configuration.rb falls back to.
     FCM_CREDENTIALS = {
@@ -52,21 +53,24 @@ module Collavre
       register_local_agent
     end
 
+    # "Register my PC agent" follows onboarding as its own step-by-step guide.
+    # The feature card's "follow along" button restarts it (OnboardingReplay).
     def register_local_agent
-      register_mission(:onboarding_connect_proxy, icon: "🔌", target: "#local-agent-setup-generate, #local-agent-setup-copy",
+      register_local_mission(:local_agent_connect_proxy, icon: "🔌", target: "#local-agent-setup-generate, #local-agent-setup-copy",
         cta_path: ->(routes, _user) { routes.local_agent_setup_path },
         done_when: method(:gateway_connected?), completes_on: { GATEWAY_CONNECTED => true })
-      register_mission(:onboarding_register_agent, icon: "🤖", target: "#create-ai-agent-submit",
+      register_local_mission(:local_agent_register, icon: "🤖", target: "#create-ai-agent-submit",
         cta_path: method(:agent_registration_path), done_when: method(:local_agent_created?),
         completes_on: { AI_AGENT_CREATED => ->(payload) { local_agent?(payload[:agent], payload[:user]) } })
-      register_mission(:onboarding_configure_fcm, icon: "🔔", target: "#integration-firebase",
+      register_local_mission(:local_agent_configure_fcm, icon: "🔔", target: "#integration-firebase",
         audience: ->(user) { user.system_admin? && !user.ai_user? },
         cta_path: ->(routes, _user) { routes.admin_integrations_path(anchor: "integration-firebase") },
         done_when: method(:fcm_configured?), completes_on: { INTEGRATIONS_UPDATED => ->(_payload) { fcm_configured? } })
     end
 
-    def register_mission(key, **config)
-      NoticeRegistry.register(key, kind: :mission, group: :onboarding, allow_early_completion: true, **config)
+    def register_local_mission(key, **config)
+      NoticeRegistry.register(key, kind: :mission, group: LOCAL_AGENT_GROUP, after: :onboarding,
+        allow_early_completion: true, **config)
     end
 
     def gateway_connected?(user)

@@ -23,6 +23,9 @@
               data-share-modal-url-param="<%= collavre.creative_creative_shares_path(creative) %>">
         <%= t(card.action[:label_key]) %>
       </button>
+    <% when :follow_along %>
+      <%= link_to t(card.action[:label_key]), collavre.onboarding_replay_path(group: card.action[:group], script_name: request.script_name),
+                  class: "feature-card-action", data: { turbo_method: :post } %>
     <% end %>
   <% end %>
   <% if card.guide_link? %>
