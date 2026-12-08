@@ -308,6 +308,17 @@
     border-style: dashed;
 }
 
+/* System contexts (e.g. the PDD template) lead the bar and carry a badge. */
+.context-system-badge {
+    padding: 0 0.4em;
+    border-radius: 6px;
+    background: var(--color-btn-bg);
+    color: var(--color-btn-text);
+    font-size: 0.85em;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
 .context-chip.context-dragging {
     opacity: 0.5;
 }

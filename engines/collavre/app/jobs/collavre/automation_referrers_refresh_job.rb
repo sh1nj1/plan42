@@ -11,7 +11,7 @@ module Collavre
       return if targets.empty?
 
       candidates(within).find_each do |creative|
-        creative.broadcast_creative_updated if creative.context_ids.any? { |id| targets.include?(id) }
+        creative.broadcast_creative_updated if creative.linked_context_ids.any? { |id| targets.include?(id) }
       end
     end
 

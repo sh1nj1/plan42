@@ -27,6 +27,19 @@ module Collavre
       assert_equal [ [ linking.id, "updated" ] ], broadcast.map { |job| job["arguments"].first(2) }
     end
 
+    test "re-broadcasts creatives linking a changed node as a system context, with its rule count" do
+      library = create_rule_container(description: "PDD template")
+      create_workflow_rule(parent: library)
+      deck = create_workflow_creative(description: "Deck", data: { "system_context_ids" => [ library.id ] })
+      clear_enqueued_jobs
+
+      AutomationReferrersRefreshJob.perform_now([ library.id ])
+
+      broadcast = enqueued_jobs.select { |job| job["job_class"] == CreativeBroadcastJob.name }
+      assert_equal [ [ deck.id, "updated" ] ], broadcast.map { |job| job["arguments"].first(2) }
+      assert_equal 1, Creatives::AutomationIndex.new([ deck ]).payload_for(deck)[:rule_count]
+    end
+
     test "within limits the refresh to the creative's descendants" do
       library = create_rule_container(description: "Library")
       parent = create_workflow_creative(description: "Parent", data: { "context_ids" => [ library.id ] })

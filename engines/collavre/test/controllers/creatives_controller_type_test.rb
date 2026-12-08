@@ -115,8 +115,25 @@ class CreativesControllerTypeTest < ActionDispatch::IntegrationTest
     get creatives_path
     assert_response :success
     editor = css_select("[data-creative-type-editor]").first
-    assert_equal({ "inbox" => "both", "workflow_rule" => "one_way" }, JSON.parse(editor["data-type-protection"]))
+    assert_equal({ "inbox" => "both", "workflow_rule" => "one_way", "pdd_template" => "both" },
+                 JSON.parse(editor["data-type-protection"]))
     assert_equal Collavre::CreativeTypes.protected_labels, JSON.parse(editor["data-protected-labels"])
+    assert_equal [ "", "workflow_rule", "deck", "slide" ], JSON.parse(editor["data-options"]).map { |option| option["value"] }
+  end
+
+  test "changing the type to deck links the PDD template, and children become slides" do
+    change_type("deck")
+    assert_response :success
+    assert_equal [ Collavre::Pdd::Template.find(@user).id ], @creative.reload.system_context_ids
+
+    post creatives_path, params: { creative: { parent_id: @creative.id, description: "Problem" } }, as: :json
+    assert_response :success
+    assert Creative.find(response.parsed_body["id"]).slide?
+  end
+
+  test "the PDD template type cannot be entered" do
+    change_type("pdd_template")
+    assert_response :unprocessable_entity
   end
 
   test "system discriminators cannot be entered including normalized spellings" do

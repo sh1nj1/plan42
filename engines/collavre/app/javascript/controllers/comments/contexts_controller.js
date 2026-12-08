@@ -8,7 +8,7 @@ import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
 import { offerContextAgentAccess } from '../../lib/context_agent_access'
-import { CONTEXT_LINK_ICON, DEFAULT_INHERITED_LABEL, contextChip } from '../../lib/context_chip'
+import { CONTEXT_LINK_ICON, contextChip } from '../../lib/context_chip'
 import { contextListItems, SELF_CONTEXT_ID } from './context_list_items'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
@@ -178,19 +178,20 @@ export default class extends Controller {
                  </span>`
 
         this.contexts.forEach(ctx => {
-            const draggable = this.canManage && !ctx.inherited && !ctx.order_locked ? 'draggable="true"' : ''
-            const { icon, title, classes } = contextChip(ctx, this.listTarget.dataset)
+            const movable = this.canManage && !ctx.inherited && !ctx.system // System contexts stay put.
+            const draggable = movable && !ctx.order_locked ? 'draggable="true"' : ''
+            const { icon, title, classes, badge } = contextChip(ctx, this.listTarget.dataset)
             const id = escapeHtmlAttribute(String(ctx.id))
 
             html += `<span class="context-chip ${classes}" ${draggable}
                           data-action="click->comments--contexts#toggleContext"
-                          data-context-id="${id}"
+                          data-context-id="${id}"${ctx.system ? ' data-system="true"' : ''}
                           title="${escapeHtmlAttribute(title)}">
-                        ${icon} ${escapeHtmlText(String(ctx.description ?? ''))}`
+                        ${icon} ${badge}${escapeHtmlText(String(ctx.description ?? ''))}`
 
             html += `<button class="navigate-context-btn" data-action="click->comments--contexts#navigateToContext" data-context-id="${id}" title="${escapeHtmlAttribute(this.navigateLabel)}">\u2192</button>`
 
-            if (this.canManage && !ctx.inherited) {
+            if (movable) {
                 html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${id}">&times;</button>`
             }
 
@@ -288,10 +289,6 @@ export default class extends Controller {
         if (this.hasListButtonTarget) {
             this.listButtonTarget.setAttribute('aria-expanded', String(expanded))
         }
-    }
-
-    get inheritedLabel() {
-        return this.listTarget.dataset.inheritedLabel || DEFAULT_INHERITED_LABEL
     }
 
     get selfContextLabel() {
@@ -414,8 +411,8 @@ export default class extends Controller {
             },
             onDragEnd: ({ el }) => { this.draggingContextId = null; el.classList.remove('context-dragging') } })
         this.dnd.registerDropZone({ selector: '.context-chip[data-context-id]', accepts: ['context'],
-            hitTest: ({ el, event }) => this.canManage && this.draggingContextId && el.dataset.contextId !== this.draggingContextId
-                ? horizontalHit({ el, event }) : null,
+            hitTest: ({ el, event }) => this.canManage && this.draggingContextId && el.dataset.contextId !== this.draggingContextId &&
+                !el.dataset.system ? horizontalHit({ el, event }) : null,
             preview: previewDrop, onDrop: this.handleReorderDrop.bind(this) })
     }
 
@@ -518,7 +515,7 @@ export default class extends Controller {
     }
 
     _ownContextIds() {
-        return this.contexts.filter(context => !context.inherited).map(context => Number(context.id))
+        return this.contexts.filter(context => !context.inherited && !context.system).map(context => Number(context.id))
     }
 
     // `update_contexts` replaces the complete direct-context list, so every whole-list write must

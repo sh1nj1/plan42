@@ -43,6 +43,11 @@ values (as of the base commit e00fe7a5f):
 | absent | Ordinary creative | General selection |
 | `inbox` | `Creative.inbox_for`, `inbox?`, inbox scope and system topics | No entry or exit through the selector |
 | `workflow_rule` | `Workflow::Rule`, `Workflow::Resolver`, rule update endpoint | One-way: admins may convert a childless, unlinked creative without trigger settings under an active ordinary document (not the root, an inbox or a rule); never converted back |
+| `deck` | PPT Driven Development deck ([PDD](features/pdd.md)); becoming one links the user's PDD template as a system context | Free (`:none`); 📽️ icon; counts toward progress |
+| `slide` | A creative under a deck; untyped creatives created under a deck or one of its slides get it automatically | Free (`:none`); 🖼️ icon; counts toward progress |
+| `pdd_template` | The per-user PDD agent guide (`Pdd::Template`) | No entry or exit through the selector (`:both`); 📘 icon; not counted toward progress; used as prompt context |
+
+The type selector lists General, Workflow rule, Deck and Slide.
 
 `workflow` is no longer a system type. Former workflow creatives were migrated to
 plain documents; the value is an ordinary free-form classification.

@@ -5,6 +5,7 @@ en:
       open_creative: "Open creative in a new tab"
       rule_context_label: "Automation rules apply from this context"
       inherited_label: "Inherited from parent"
+      system_label: "System"
       toggle_label: "Contexts"
       self_context_label: "Current creative context"
       navigate_label: "Go to creative"

@@ -94,6 +94,21 @@ test('ancestor-ordered contexts are not draggable but accept drops', async () =>
   expect(controller._patchContexts).toHaveBeenCalledWith({ context_order: [20, 99, 10] })
 })
 
+test('system contexts are neither dragged nor drop targets', async () => {
+  controller._patchContexts = jest.fn().mockResolvedValue(true)
+  controller.contexts = [{ id: 5, system: true, order_locked: true }, { id: 10 }]
+  controller.renderContexts()
+  const system = popup.querySelector('[data-context-id="5"]')
+  expect(system.hasAttribute('draggable')).toBe(false)
+  expect(system.dataset.system).toBe('true')
+  const values = {}
+  drag('dragstart', popup.querySelector('[data-context-id="10"]'), values)
+  expect(drag('dragover', system, values, 0).defaultPrevented).toBe(false)
+  drag('drop', system, values, 0)
+  await Promise.resolve()
+  expect(controller._patchContexts).not.toHaveBeenCalled()
+})
+
 test('inherited or ancestor-ordered contexts cannot be moved', async () => {
   controller._patchContexts = jest.fn().mockResolvedValue(true)
   controller.contexts = [{ id: 10 }, { id: 20, order_locked: true }, { id: 99, inherited: true }]
