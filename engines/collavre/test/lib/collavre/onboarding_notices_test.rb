@@ -230,6 +230,16 @@ module Collavre
       end
     end
 
+    test "completing a PC agent step early does not start the guide during onboarding" do
+      Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+        UserNotice.complete!(@user, :local_agent_connect_proxy)
+        assert_equal %w[onboarding_first_creative], feed_keys
+
+        Notices::OnboardingReplay.call(@user, group: :local_agent)
+        assert_equal %w[onboarding_first_creative local_agent_connect_proxy], feed_keys
+      end
+    end
+
     test "finishing the PC agent guide celebrates with its own message" do
       completion = Notices::Feed.new(@user).completion(:local_agent_register)
       assert_nil completion[:next_key]

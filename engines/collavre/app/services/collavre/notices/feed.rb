@@ -68,8 +68,17 @@ module Collavre
       def unlocked?(notice)
         return true unless notice.after
 
-        NoticeRegistry.group(notice.group).any? { |member| state_for(member) } ||
-          visible_group_named(notice.after).all? { |member| state_for(member)&.completed? }
+        started?(notice.group) || visible_group_named(notice.after).all? { |member| state_for(member)&.completed? }
+      end
+
+      # Only an open row (seeded by "Follow along" or by an earlier render of
+      # the group) means the user started it. Early completions write
+      # completed rows, which must not pull the guide ahead of its turn.
+      def started?(group)
+        NoticeRegistry.group(group).any? do |member|
+          state = state_for(member)
+          state && !state.completed?
+        end
       end
 
       # Missions in a group run one at a time, in registration order.
