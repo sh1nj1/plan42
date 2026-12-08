@@ -66,7 +66,6 @@ module Collavre
           ),
           render_cron_badge_for_creative(creative, cron_tasks, can_delete: can_delete_cron),
           render_creative_comment_action(creative, can_feedback, unread_count),
-          render_pdd_start_action(creative, can_write),
           tag.br,
           (creative.tags ? render_creative_tags(creative) : safe_join([]))
         ])

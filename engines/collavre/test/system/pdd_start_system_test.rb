@@ -19,26 +19,33 @@ class PddStartSystemTest < ApplicationSystemTestCase
     sign_in_via_ui(@user)
   end
 
-  test "the PDD button turns a creative into a deck and the chat shows the system context first" do
+  test "the slide view's PDD button turns a creative into a deck and the chat shows the system context first" do
     visit root_path
-    within("#creative-#{@creative.id}") do
-      buttons = all(".creative-row-end > button", visible: :all).map { |button| button[:class] }
-      assert_equal "pdd-start-btn creative-action-btn", buttons[buttons.index { |css| css.include?("comments-btn") } + 1]
-      # The button only shows on row hover; click it directly so a lost hover cannot flake the test.
-      button = find(".pdd-start-btn", text: "PDD", visible: :all)
-      execute_script("arguments[0].click()", button.native)
-    end
+    within("#creative-#{@creative.id}") { assert_no_selector ".pdd-start-btn, #slide-pdd-start", visible: :all }
 
-    assert_selector "#comments-popup", wait: 10
-    assert_selector "#comments-popup", text: "Set up the PDD template and workflow rules. You can start the review.", wait: 10
-    assert_selector "#comment-topics .topic-tag.active[data-id='#{@creative.main_topic.id}']", wait: 10
-    # The self-context chip always leads; linked contexts follow, system ones first.
-    chip = find("#comment-contexts .context-chip[data-context-id]", match: :first, wait: 10)
-    assert_equal "true", chip["data-system"]
-    assert_equal "System", chip.find(".context-system-badge").text
-    assert_no_selector "#comment-contexts .context-chip[data-system] .delete-context-btn"
-    assert_no_selector "#comment-contexts .context-chip[data-system][draggable]"
-    assert_no_selector "#creative-#{@creative.id} .pdd-start-btn"
+    visit collavre.slide_view_creative_path(@creative)
+    assert_no_selector "#slide-approval", visible: :all
+    controls = all("#slide-controls > button", visible: :all).map { |button| button[:id] }
+    assert_equal %w[slide-chat-toggle slide-pdd-start], controls
+    find("#slide-pdd-start", text: "PDD").click
+
+    # The slide view reloads as a deck: the Approve controls appear, PDD goes away.
+    assert_selector "#slide-approval", visible: :all, wait: 10
+    assert_no_selector "#slide-pdd-start"
+    assert_no_current_path(/topic_id=/, wait: 10)
+    assert_selector "#slide-chat:not([hidden]) iframe.slide-chat-frame", wait: 10
+
+    within_frame(find("#slide-chat iframe.slide-chat-frame")) do
+      assert_selector "#comments-popup", wait: 10
+      assert_selector "#comments-popup", text: "Set up the PDD template and workflow rules. You can start the review.", wait: 10
+      assert_selector "#comment-topics .topic-tag.active[data-id='#{@creative.main_topic.id}']", wait: 10
+      # The self-context chip always leads; linked contexts follow, system ones first.
+      chip = find("#comment-contexts .context-chip[data-context-id]", match: :first, wait: 10)
+      assert_equal "true", chip["data-system"]
+      assert_equal "System", chip.find(".context-system-badge").text
+      assert_no_selector "#comment-contexts .context-chip[data-system] .delete-context-btn"
+      assert_no_selector "#comment-contexts .context-chip[data-system][draggable]"
+    end
 
     @creative.reload
     assert @creative.deck?

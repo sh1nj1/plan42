@@ -20,27 +20,22 @@ const flush = async () => {
 describe('CreativesPddStartController', () => {
   let application
   let button
-  let commentsButton
-  let rowClick
-  let chatOpen
+  let redirect
 
   beforeEach(async () => {
     csrfFetch.mockReset()
     alertDialog.mockClear()
+    window.history.replaceState(null, '', '/creatives/7/slide_view?slide=2&topic_id=5')
     document.body.innerHTML = `
-      <div class="creative-row-end">
-        <button class="comments-btn" data-creative-id="7"></button>
-        <button class="pdd-start-btn" data-controller="creatives--pdd-start"
+      <div id="slide-controls">
+        <button id="slide-chat-toggle"></button>
+        <button id="slide-pdd-start" data-controller="creatives--pdd-start"
                 data-action="creatives--pdd-start#start"
                 data-creatives--pdd-start-url-value="/creatives/7/pdd_start"
                 data-creatives--pdd-start-error-value="Could not start PDD">PDD</button>
       </div>`
-    button = document.querySelector('.pdd-start-btn')
-    commentsButton = document.querySelector('.comments-btn')
-    rowClick = jest.fn()
-    document.body.addEventListener('click', rowClick)
-    chatOpen = jest.fn()
-    document.addEventListener('creative-comments-click', chatOpen)
+    button = document.getElementById('slide-pdd-start')
+    redirect = jest.spyOn(PddStartController.prototype, 'redirectTo').mockImplementation(() => {})
 
     application = Application.start()
     application.register('creatives--pdd-start', PddStartController)
@@ -49,53 +44,32 @@ describe('CreativesPddStartController', () => {
 
   afterEach(() => {
     application.stop()
-    document.body.removeEventListener('click', rowClick)
-    document.removeEventListener('creative-comments-click', chatOpen)
+    redirect.mockRestore()
+    window.history.replaceState(null, '', '/')
     document.body.innerHTML = ''
   })
 
-  test('starts PDD, removes the button and opens the chat on the kickoff topic', async () => {
+  test('starts PDD and reloads the slide view on the kickoff topic, same slide', async () => {
     csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({ creative_id: 7, topic_id: 42 }) })
 
     button.click()
     await flush()
 
     expect(csrfFetch).toHaveBeenCalledWith('/creatives/7/pdd_start', { method: 'POST', headers: { Accept: 'application/json' } })
-    expect(rowClick).not.toHaveBeenCalled()
-    expect(document.querySelector('.pdd-start-btn')).toBeNull()
-    expect(chatOpen).toHaveBeenCalledTimes(1)
-    expect(chatOpen.mock.calls[0][0].detail).toEqual({
-      button: commentsButton, creativeId: '7', topicId: '42', openRequested: true,
-    })
+    expect(redirect).toHaveBeenCalledWith(`${window.location.origin}/creatives/7/slide_view?slide=2&topic_id=42`)
   })
 
-  test('still opens the chat when the success body is unreadable', async () => {
-    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.reject(new Error('html')) })
-
+  test('reloads without a topic when the success body is unreadable or names none', async () => {
+    csrfFetch.mockResolvedValueOnce({ ok: true, redirected: false, json: () => Promise.reject(new Error('html')) })
     button.click()
     await flush()
+    expect(redirect).toHaveBeenLastCalledWith(`${window.location.origin}/creatives/7/slide_view?slide=2`)
 
-    expect(chatOpen.mock.calls[0][0].detail.topicId).toBeNull()
-  })
-
-  test('opens the chat without a topic when the response names none', async () => {
-    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({}) })
-
+    button.disabled = false
+    csrfFetch.mockResolvedValueOnce({ ok: true, redirected: false, json: () => Promise.resolve({}) })
     button.click()
     await flush()
-
-    expect(chatOpen.mock.calls[0][0].detail.topicId).toBeNull()
-  })
-
-  test('only removes the button when the row has no chat button', async () => {
-    commentsButton.remove()
-    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({ topic_id: 42 }) })
-
-    button.click()
-    await flush()
-
-    expect(document.querySelector('.pdd-start-btn')).toBeNull()
-    expect(chatOpen).not.toHaveBeenCalled()
+    expect(redirect).toHaveBeenLastCalledWith(`${window.location.origin}/creatives/7/slide_view?slide=2`)
   })
 
   test('ignores clicks while a start is in flight', async () => {
@@ -117,7 +91,7 @@ describe('CreativesPddStartController', () => {
 
     expect(alertDialog).toHaveBeenCalledWith('Already a deck')
     expect(button.disabled).toBe(false)
-    expect(chatOpen).not.toHaveBeenCalled()
+    expect(redirect).not.toHaveBeenCalled()
   })
 
   test('falls back to the generic error for unreadable responses and network failures', async () => {
@@ -134,14 +108,12 @@ describe('CreativesPddStartController', () => {
   })
 
   test('follows a redirect to the sign-in page', async () => {
-    const redirect = jest.spyOn(PddStartController.prototype, 'redirectTo').mockImplementation(() => {})
     csrfFetch.mockResolvedValue({ ok: true, redirected: true, url: 'http://localhost/session/new' })
 
     button.click()
     await flush()
 
     expect(redirect).toHaveBeenCalledWith('http://localhost/session/new')
-    expect(chatOpen).not.toHaveBeenCalled()
-    redirect.mockRestore()
+    expect(redirect).toHaveBeenCalledTimes(1)
   })
 })

@@ -2,9 +2,10 @@ import { Controller } from '@hotwired/stimulus'
 import csrfFetch from '../../lib/api/csrf_fetch'
 import { alertDialog } from '../../lib/utils/dialog'
 
-// The "PDD" button next to a creative's chat button. Starting PDD turns the
+// The "PDD" button in the slide view's controls. Starting PDD turns the
 // creative into a deck and posts the kickoff messages in its main chat topic,
-// so on success the button goes away and the chat opens on that topic.
+// so on success the slide view reloads as a deck (with its Approve controls)
+// and opens its chat on that topic.
 export default class extends Controller {
   static values = { url: String, error: String }
 
@@ -42,16 +43,13 @@ export default class extends Controller {
     }
   }
 
-  // Open the chat on the topic holding the kickoff messages, not whichever
-  // topic the user last left this creative's chat on.
+  // Reload the slide view on the same slide, its chat open on the topic
+  // holding the kickoff messages rather than whichever topic was left open.
   openChat(topicId) {
-    const commentsButton = this.element.parentElement?.querySelector('.comments-btn')
-    this.element.remove()
-    if (!commentsButton) return
-
-    document.dispatchEvent(new CustomEvent('creative-comments-click', {
-      detail: { button: commentsButton, creativeId: commentsButton.dataset.creativeId, topicId, openRequested: true },
-    }))
+    const url = new URL(window.location.href)
+    if (topicId) url.searchParams.set('topic_id', topicId)
+    else url.searchParams.delete('topic_id')
+    this.redirectTo(url.toString())
   }
 
   async reportFailure(response) {
