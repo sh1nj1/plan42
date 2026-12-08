@@ -24,7 +24,7 @@ export function revisedParagraph(quote, sources, text) {
       const offsets = rangeOffsetsIn(body, range)
       // A nested paragraph follows its list item in DOM order. Prefer the
       // narrower match when both start at the same source text.
-      if (offsets) matchesByStart.set(offsets.start, { element, body, ...offsets, paragraph })
+      if (offsets) matchesByStart.set(offsets.start, { element, body, ...offsets })
     }
     return [...matchesByStart.values()]
   })

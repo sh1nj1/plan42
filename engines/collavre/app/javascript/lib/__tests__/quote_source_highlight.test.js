@@ -231,7 +231,7 @@ describe('clicking a quote', () => {
     click(item.querySelector('blockquote'))
 
     expect(painted()).toEqual([revised])
-    expect(paragraph.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect(row('2').scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
   })
 
   test.each([
@@ -264,6 +264,42 @@ describe('clicking a quote', () => {
 
     expect(painted()).toEqual([])
     expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+  })
+
+  test.each(['document', 'workspace'])('centers the quoted line in the %s scroll area', (layout) => {
+    const source = row('2')
+    const scroller = document.createElement(layout === 'workspace' ? 'main' : 'div')
+    const shell = document.createElement('div')
+    shell.className = 'creative-workspace-shell'
+    shell.append(scroller)
+    document.body.append(shell)
+    scroller.append(source)
+    if (layout === 'document') {
+      Object.defineProperty(document, 'scrollingElement', { configurable: true, value: scroller })
+    }
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 1200 },
+      clientTop: { value: 2 },
+      scrollBy: { value: jest.fn() },
+    })
+    scroller.getBoundingClientRect = () => ({ top: 48 })
+    Range.prototype.getClientRects = jest.fn(function () {
+      expect(this.toString()).toBe('beta')
+      return [{ top: 740, height: 20 }]
+    })
+
+    try {
+      click(quote)
+
+      const viewportTop = layout === 'workspace' ? 50 : 0
+      expect(scroller.scrollBy).toHaveBeenCalledWith({ top: 550 - viewportTop, behavior: 'smooth' })
+      expect(source.scrollIntoView).not.toHaveBeenCalled()
+      expect(painted()).toEqual(['beta'])
+    } finally {
+      delete Range.prototype.getClientRects
+      if (layout === 'document') delete document.scrollingElement
+    }
   })
 
   test('clicking the same quote again clears it', () => {
@@ -796,7 +832,7 @@ describe('activateQuoteSource', () => {
   test('a repaint after clearing is ignored', () => {
     const frames = []
     window.requestAnimationFrame.mockImplementation((cb) => { frames.push(cb); return 1 })
-    activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }])
+    activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }], { scroll: false })
     row('2').querySelector('.creative-content').append(' more')
     return Promise.resolve().then(() => {
       // A second change before the frame runs is folded into it.
