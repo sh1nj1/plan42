@@ -10,6 +10,41 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     post session_path, params: { email: @user.email, password: "password" }
   end
 
+  test "quote destination opens the source chat after a move" do
+    source = Comment.create!(creative: @creative, user: @user, content: "Original")
+    reply = Comment.create!(creative: @creative, user: @user, content: "> Original", quoted_comment: source)
+    path = quote_destination_creative_comment_path(@creative, reply)
+
+    get path, params: { source_id: source.id }
+    assert_response :no_content
+
+    other_chat = Creative.create!(user: @user, description: "Other chat")
+    source.update!(creative: other_chat)
+
+    get path, params: { source_id: source.id }
+    assert_response :ok
+    assert_equal creatives_path(id: other_chat.id, comment_id: source.id), response.parsed_body["url"]
+
+    get path, params: { source_id: reply.id }
+    assert_response :not_found
+  end
+
+  test "quote destination checks comment visibility and creative access" do
+    other_chat = Creative.create!(user: users(:two), description: "Other chat")
+    source = Comment.create!(creative: other_chat, user: users(:two), content: "Original")
+    reply = Comment.create!(creative: @creative, user: @user, content: "> Original", quoted_comment: source)
+    path = quote_destination_creative_comment_path(@creative, reply)
+
+    get path, params: { source_id: source.id }
+    assert_response :not_found
+
+    CreativeShare.create!(creative: other_chat, user: @user, shared_by: users(:two), permission: :read)
+    source.update!(private: true)
+
+    get path, params: { source_id: source.id }
+    assert_response :not_found
+  end
+
   private
 
   # Helper to ensure users(:two) has at least read access to the creative

@@ -1,3 +1,4 @@
+import { highlightComment } from './comment_highlight'
 import { loadQuoteHistory } from '../../lib/quote_history'
 import { safeHtml } from '../../lib/html_escape.js'
 import { checkboxesInTextSelection, setMessageSelection, toggleSelectionFromMessage } from './message_selection'
@@ -429,13 +430,7 @@ export default class extends Controller {
   }
 
   highlightComment(commentId) {
-    const comment = document.getElementById(`comment_${commentId}`)
-    if (!comment) return
-    this.prevMsgNavigator?.notifyProgrammaticScroll()
-    comment.scrollIntoView({ behavior: 'auto', block: 'center' })
-    comment.classList.add('highlight-flash')
-    comment.dataset.highlighted = 'true'
-    window.setTimeout(() => comment.classList.remove('highlight-flash'), 2000)
+    highlightComment.call(this, commentId)
   }
 
   markCommentsRead() {

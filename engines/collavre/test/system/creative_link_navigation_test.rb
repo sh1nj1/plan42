@@ -145,4 +145,28 @@ class CreativeLinkNavigationTest < ApplicationSystemTestCase
     assert_selector ".creative-workspace-shell[data-creative-link-marker='mounted']"
     assert_selector "#comment_#{target_comment.id}[data-highlighted='true']", wait: 10
   end
+
+  [ :same_creative, :other_creative ].each do |location|
+    test "a chat quote opens its source topic in #{location} and highlights the quoted text" do
+      resize_window_to(600, 900)
+      destination = location == :same_creative ? @source : @target
+      reply_topic = Topic.create!(creative: @source, user: @user, name: "Reply topic")
+      source_topic = Topic.create!(creative: destination, user: @user, name: "Original topic")
+      source = Comment.create!(creative: destination, topic: source_topic, user: @user, content: "The exact words are here")
+      reply = Comment.create!(creative: @source, topic: reply_topic, user: @user, content: "> exact words",
+                              quoted_comment: source, quoted_text: "exact words")
+
+      visit collavre.creatives_path(id: @source.id, comment_id: reply.id)
+      mark_workspace_shell
+      assert_no_selector "#comment_#{source.id}"
+      find("#comment_#{reply.id} blockquote", text: "exact words").click
+
+      assert_current_path collavre.creatives_path(id: destination.id, comment_id: source.id)
+      assert_selector ".creative-workspace-shell[data-creative-link-marker='mounted']"
+      assert_selector "#comments-list[data-current-topic-id='#{source_topic.id}'] #comment_#{source.id}.quote-source-selected"
+      assert_equal [ "exact words" ], page.evaluate_script(<<~JS)
+        Array.from(CSS.highlights.get('quote-source'), range => range.toString())
+      JS
+    end
+  end
 end

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+get :quote_destination, on: :member
+
 resource :resend, only: :create, module: :comments
 resources :reactions, only: [ :create ], module: :comments
 resource :activity_log, only: [ :show ], module: :comments

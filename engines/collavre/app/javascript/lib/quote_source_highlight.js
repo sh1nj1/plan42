@@ -13,7 +13,8 @@ import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
-import { isPlainLinkClick } from './utils/creative_link_navigation'
+import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
+import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
 
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
@@ -203,22 +204,24 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   return true
 }
 
-function storePending(quotes, win) {
+function storePending(quotes, win, commentId = null) {
   try {
     const plain = quotes.map(({ kind, text, ranges, scopeId }) => ({ kind, text, ranges, scopeId }))
-    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now() }))
+    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now(), commentId }))
   } catch {
     // Storage unavailable (private mode): the page opens without the highlight.
   }
 }
 
-function takePending(win) {
+function takePending(win, commentId) {
   try {
     const raw = win.sessionStorage.getItem(PENDING_KEY)
     if (!raw) return null
-    win.sessionStorage.removeItem(PENDING_KEY)
     const pending = JSON.parse(raw)
-    return Date.now() - pending.at <= PENDING_TTL_MS ? pending.quotes : null
+    const fresh = Date.now() - pending.at <= PENDING_TTL_MS
+    if (fresh && String(pending.commentId ?? '') !== String(commentId ?? '')) return null
+    win.sessionStorage.removeItem(PENDING_KEY)
+    return fresh ? pending.quotes : null
   } catch {
     return null
   }
@@ -230,8 +233,8 @@ function visit(url, win) {
 }
 
 // After opening the quoted creative, highlight once its rows have rendered.
-export function applyPendingQuoteSource(doc = document, win = window) {
-  const quotes = takePending(win)
+export function applyPendingQuoteSource(doc = document, win = window, commentId = null) {
+  const quotes = takePending(win, commentId)
   if (!quotes?.length) return false
   if (activateQuoteSource(quotes, { doc, win })) return true
 
@@ -254,6 +257,35 @@ function selectingWithin(element, win) {
   const selection = win.getSelection?.()
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
   return element.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
+
+function activateMissingChatQuote(quotes, payload, { trigger, doc, win }) {
+  const hasSource = id => sourceElement('comment', id, doc)
+  const retry = () => activateQuoteSource(quotes, { trigger, doc, win })
+  const loadHistory = () => {
+    stopPendingActivation = requestQuoteHistory(quotes, trigger, win, { hasSource, retry })
+  }
+  const quote = quotes.find(quote => {
+    const id = quote.ranges?.[0]?.id ?? quote.scopeId
+    return quote.kind === 'comment' && Number(id) > 0 && !hasSource(id)
+  })
+  if (!quote || !payload.chatDestinationUrl) return loadHistory()
+
+  const request = new win.AbortController()
+  stopPendingActivation = () => request.abort()
+  const url = new URL(payload.chatDestinationUrl, win.location.href)
+  const id = quote.ranges?.[0]?.id ?? quote.scopeId
+  url.searchParams.set('source_id', id)
+  win.fetch(url, { signal: request.signal, headers: { Accept: 'application/json' } })
+    .then(response => response.status === 200 ? response.json() : null)
+    .catch(() => null)
+    .then(destination => {
+      if (request.signal.aborted) return
+      if (!destination?.url) return loadHistory()
+
+      storePending([quote], win, id)
+      if (!visitWorkspaceCreative(destination.url, { doc, win })) visit(destination.url, win)
+    })
 }
 
 function handleTrigger(event, trigger, doc, win) {
@@ -279,11 +311,7 @@ function handleTrigger(event, trigger, doc, win) {
   // The destination has its own chat, so only carry document sources across.
   const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
   if (!creativeQuotes.length || !payload.url) {
-    const options = { trigger, doc, win }
-    stopPendingActivation = requestQuoteHistory(quotes, trigger, win, {
-      hasSource: id => sourceElement('comment', id, doc),
-      retry: () => activateQuoteSource(quotes, options),
-    })
+    activateMissingChatQuote(quotes, payload, { trigger, doc, win })
     return
   }
   storePending(creativeQuotes, win)
@@ -307,19 +335,33 @@ export function installQuoteSourceHighlight(doc = document, win = window) {
   if (installed) return installed
   const onClick = event => handleClick(event, doc, win)
   const onKeydown = (event) => { if (event.key === 'Escape') clearQuoteSource() }
-  const onBeforeRender = () => clearQuoteSource()
+  const onBeforeRender = event => {
+    const render = event.detail?.render
+    if (!render) return clearQuoteSource()
+
+    // A promoted frame visit fires before-render without replacing the body.
+    event.detail.render = (...args) => {
+      clearQuoteSource()
+      return render(...args)
+    }
+  }
+  const onBeforeFrameRender = event => {
+    if (event.target.id === WORKSPACE_FRAME_ID) clearQuoteSource()
+  }
   const onLoad = () => applyPendingQuoteSource(doc, win)
 
   // Capture: runs before Turbo's link handling and survives stopPropagation.
   doc.addEventListener('click', onClick, true)
   doc.addEventListener('keydown', onKeydown)
   doc.addEventListener('turbo:before-render', onBeforeRender)
+  doc.addEventListener('turbo:before-frame-render', onBeforeFrameRender)
   doc.addEventListener('turbo:load', onLoad)
 
   installed = () => {
     doc.removeEventListener('click', onClick, true)
     doc.removeEventListener('keydown', onKeydown)
     doc.removeEventListener('turbo:before-render', onBeforeRender)
+    doc.removeEventListener('turbo:before-frame-render', onBeforeFrameRender)
     doc.removeEventListener('turbo:load', onLoad)
     clearQuoteSource()
     installed = null
