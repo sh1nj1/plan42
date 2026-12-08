@@ -4,12 +4,16 @@ import {
   EMBEDDED_CLASS,
   installSlideChatBridge,
   routePopupClose,
+  slideNavigator,
   isSlideChatFrame,
   slideChatForm,
   slideStep,
   syncedCreativeIds,
 } from '../slide_chat_bridge'
-import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
+import {
+  CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
+} from '../slide_chat_messages'
+import { creativeNavigator } from '../creative_navigation'
 
 const ORIGIN = window.location.origin
 
@@ -294,5 +298,47 @@ describe('routePopupClose', () => {
     form.close()
 
     expect(win.parent.postMessage).toHaveBeenLastCalledWith({ type: CLOSE_MESSAGE }, ORIGIN)
+  })
+})
+
+describe('slideNavigator', () => {
+  test('asks the slide view to show quoted creatives, and to drop them', () => {
+    const post = jest.fn()
+    const navigator = slideNavigator(post)
+    const quotes = [
+      { kind: 'creative', text: 'beta', ranges: [ { id: 5, start: 0, end: 4 } ], scopeId: 4 },
+      { kind: 'creative', text: 'gamma', scopeId: 4 },
+      { kind: 'comment', text: 'hi', scopeId: 70 },
+    ]
+
+    expect(navigator.reveal(quotes, { payload: { url: '/creatives/4' } })).toBe(true)
+    expect(navigator.reveal([ quotes[1] ])).toBe(true)
+    navigator.clear()
+
+    expect(post.mock.calls).toEqual([
+      [ { type: REVEAL_MESSAGE, creativeIds: [ '5', '4' ], url: '/creatives/4', quotes: [
+        { text: 'beta', ranges: [ { id: 5, start: 0, end: 4 } ] },
+        { text: 'gamma', ranges: [] },
+      ] } ],
+      [ { type: REVEAL_MESSAGE, creativeIds: [ '4' ], url: null, quotes: [ { text: 'gamma', ranges: [] } ] } ],
+      [ { type: REVEAL_CLEAR_MESSAGE } ],
+    ])
+  })
+
+  test('leaves chat-message quotes to the chat', () => {
+    const post = jest.fn()
+    expect(slideNavigator(post).reveal([ { kind: 'comment', scopeId: 70 } ], {})).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  test('is the chat\'s navigator while the bridge is installed', () => {
+    const win = frameWindow()
+    bridge = installSlideChatBridge(win)
+    creativeNavigator().reveal([ { kind: 'creative', scopeId: 4 } ], {})
+    expect(win.parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: REVEAL_MESSAGE }), ORIGIN)
+
+    bridge.destroy()
+    bridge = null
+    expect(creativeNavigator()).toBeNull()
   })
 })

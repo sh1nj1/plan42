@@ -412,3 +412,8 @@ body.slide-chat-open #slide-controls {
     display: none;
   }
 }
+
+/* A quote selected in the slide chat, highlighted on its slide (modules/slide_reveal). */
+::highlight(quote-source) {
+  background-color: var(--color-highlight);
+}

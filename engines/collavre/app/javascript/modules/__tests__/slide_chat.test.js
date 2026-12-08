@@ -1,6 +1,8 @@
 import { jest } from '@jest/globals'
 import { installSlideChat, slideAncestorIds, slideLabel, slideQuoteText } from '../slide_chat'
-import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
+import {
+  CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
+} from '../../lib/slide_chat_messages'
 
 function renderSlideView({ chat = true, ids = '10,11,12', parents = ',10,11', initialIndex = '1' } = {}) {
   document.body.className = ''
@@ -195,6 +197,26 @@ describe('installSlideChat', () => {
     expect(steps).toEqual([ 1, -1 ])
 
     document.removeEventListener('slide-view:navigate', record)
+  })
+
+  test('goes to a slide whose quote was selected in the chat, and drops it on request', () => {
+    renderSlideView()
+    const api = install()
+    document.getElementById('slide-chat-toggle').click()
+    const frameWindow = stubFrameWindow()
+    const reveal = jest.spyOn(api.revealer, 'reveal').mockImplementation(() => {})
+    const clear = jest.spyOn(api.revealer, 'clear').mockImplementation(() => {})
+    const showing = jest.spyOn(api.revealer, 'showing')
+
+    const data = { type: REVEAL_MESSAGE, creativeIds: [ '12' ], quotes: [] }
+    messageFrom(frameWindow, data)
+    messageFrom(frameWindow, { type: REVEAL_CLEAR_MESSAGE })
+    expect(reveal).toHaveBeenCalledWith(data, expect.objectContaining({ id: 11 }))
+    expect(clear).toHaveBeenCalledTimes(1)
+
+    const slide = { id: 12, index: 2, total: 3 }
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: slide }))
+    expect(showing).toHaveBeenCalledWith(slide)
   })
 
   test('ignores messages from other origins, other windows, or before the frame exists', () => {

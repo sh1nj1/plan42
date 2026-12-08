@@ -4,6 +4,7 @@
 import { jest } from '@jest/globals'
 import { quotesForTrigger } from '../quote_trigger'
 import ListController from '../../controllers/comments/list_controller'
+import { registerCreativeNavigator } from '../creative_navigation'
 import {
   HIGHLIGHT_NAME,
   PENDING_KEY,
@@ -768,4 +769,65 @@ describe('activateQuoteSource', () => {
 
 test('installing twice returns the same uninstaller', () => {
   expect(installQuoteSourceHighlight()).toBe(uninstall)
+})
+
+describe('a creative navigator registered by the page hosting the chat', () => {
+  const anchor = { kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10, text: 'beta' }] }
+  let navigator
+  let unregister
+  let quote
+
+  beforeEach(() => {
+    navigator = { reveal: jest.fn(() => true), clear: jest.fn() }
+    unregister = registerCreativeNavigator(navigator)
+    const item = message({ creativeId: 2, anchors: [anchor], url: '/creatives/2' },
+      '<div class="comment-content"><blockquote>beta</blockquote></div>')
+    quote = item.querySelector('blockquote')
+  })
+
+  afterEach(() => unregister())
+
+  test('shows the source instead of the page\'s rows, and clears it on a second click', () => {
+    click(quote)
+
+    expect(navigator.reveal).toHaveBeenCalledWith([{ ...anchor, scopeId: 2 }], { payload: expect.objectContaining({ url: '/creatives/2' }), trigger: quote })
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(true)
+    expect(navigator.clear).not.toHaveBeenCalled()
+
+    click(quote)
+    expect(navigator.clear).toHaveBeenCalledTimes(1)
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(false)
+  })
+
+  test('clears the previous reveal before showing the next one', () => {
+    const other = message({ creativeId: 3, anchors: [], url: '/creatives/3' },
+      '<div class="comment-content"><blockquote>Delta</blockquote></div>').querySelector('blockquote')
+    const calls = []
+    navigator.reveal.mockImplementation(() => { calls.push('reveal'); return true })
+    navigator.clear.mockImplementation(() => calls.push('clear'))
+
+    click(quote)
+    click(other)
+    expect(calls).toEqual(['reveal', 'clear', 'reveal'])
+    expect(quote.classList.contains(TRIGGER_CLASS)).toBe(false)
+    expect(other.classList.contains(TRIGGER_CLASS)).toBe(true)
+  })
+
+  test('keeps a source link from opening the creative', () => {
+    const link = message({ creativeId: 2, anchors: [anchor], url: '/creatives/2' },
+      '<a class="comment-creative-quote-source" href="/creatives/2">Doc</a><div class="comment-content"></div>')
+      .querySelector('a')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  test('falls back to the page\'s rows when the navigator does not handle the quote', () => {
+    navigator.reveal.mockReturnValue(false)
+    click(quote)
+
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(painted()).toEqual(['beta'])
+  })
 })

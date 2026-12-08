@@ -56,6 +56,8 @@ document.addEventListener('DOMContentLoaded', function() {
   document.addEventListener('slide-view:reload', function() { load(index, false); });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
   document.addEventListener('slide-view:navigate', function(e) { load(index + e.detail.step, true); });
+  // A quote selected in the slide chat goes to its slide (modules/slide_reveal).
+  document.addEventListener('slide-view:goto', function(e) { load(e.detail.index, true); });
 
   function updateUrl(idx) {
     var url = new URL(window.location);

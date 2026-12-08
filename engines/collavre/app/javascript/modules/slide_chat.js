@@ -7,12 +7,17 @@
 //   chat        --navigate-->      slide view: ← / → from the chat input
 //   chat        --close-->         slide view: the chat's own close button
 //   chat        --ready-->         slide view: quote again (input was reset)
+//   chat        --reveal-->        slide view: go to a quoted slide (modules/slide_reveal)
+//   chat        --reveal-clear-->  slide view: drop that highlight
 //
 // A part of the slide picked with Review / Ask (modules/slide_selection) goes
 // to the chat as its own quote, opening the chat first when it is closed.
 
-import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../lib/slide_chat_messages'
+import {
+  CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
+} from '../lib/slide_chat_messages'
 import { installSlideSelection } from './slide_selection'
+import { SlideReveal } from './slide_reveal'
 
 const QUOTE_LENGTH = 500
 
@@ -66,6 +71,7 @@ class SlideChat {
     this.ready = false
     this.slide = initialSlide(doc)
     this.picked = null
+    this.revealer = new SlideReveal(doc, win)
     this.listening = new doc.defaultView.AbortController()
   }
 
@@ -97,6 +103,7 @@ class SlideChat {
   showing(slide) {
     this.slide = slide
     if (String(this.picked?.slide.id) !== String(slide?.id)) this.picked = null
+    this.revealer.showing(slide)
     if (this.open) this.quoteCurrentSlide()
   }
 
@@ -112,6 +119,8 @@ class SlideChat {
       [CLOSE_MESSAGE]: () => this.setOpen(false),
       [UPDATED_MESSAGE]: this.slideUpdated,
       [NAVIGATE_MESSAGE]: this.navigate,
+      [REVEAL_MESSAGE]: data => this.revealer.reveal(data, this.slide),
+      [REVEAL_CLEAR_MESSAGE]: () => this.revealer.clear(),
     }
   }
 

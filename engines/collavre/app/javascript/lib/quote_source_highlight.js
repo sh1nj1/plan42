@@ -15,12 +15,14 @@ import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
+import { creativeNavigator } from './creative_navigation'
+import { storePending, takePending } from './quote_source_pending'
+
+export { PENDING_KEY } from './quote_source_pending'
 
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
 export const TRIGGER_CLASS = 'quote-trigger-active'
-export const PENDING_KEY = 'collavre:pending-quote-source'
-const PENDING_TTL_MS = 30000
 const PENDING_WAIT_MS = 8000
 
 const ROW_SELECTOR = 'creative-tree-row'
@@ -177,6 +179,7 @@ function sourceChanged(blocks, records) {
 export function clearQuoteSource() {
   stopPendingActivation?.()
   if (!state) return
+  state.navigator?.clear()
   state.observer?.disconnect()
   state.blocks.forEach(block => block.classList.remove(SOURCE_CLASS))
   state.trigger?.classList.remove(TRIGGER_CLASS)
@@ -204,27 +207,15 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   return true
 }
 
-function storePending(quotes, win, commentId = null) {
-  try {
-    const plain = quotes.map(({ kind, text, ranges, scopeId }) => ({ kind, text, ranges, scopeId }))
-    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now(), commentId }))
-  } catch {
-    // Storage unavailable (private mode): the page opens without the highlight.
-  }
-}
-
-function takePending(win, commentId) {
-  try {
-    const raw = win.sessionStorage.getItem(PENDING_KEY)
-    if (!raw) return null
-    const pending = JSON.parse(raw)
-    const fresh = Date.now() - pending.at <= PENDING_TTL_MS
-    if (fresh && String(pending.commentId ?? '') !== String(commentId ?? '')) return null
-    win.sessionStorage.removeItem(PENDING_KEY)
-    return fresh ? pending.quotes : null
-  } catch {
-    return null
-  }
+function revealWithNavigator(quotes, payload, { trigger, doc, win }) {
+  const navigator = creativeNavigator()
+  if (!navigator) return false
+  // Before revealing: clearing the previous quote must not undo this one.
+  clearQuoteSource()
+  if (!navigator.reveal(quotes, { payload, trigger })) return false
+  state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false, navigator }
+  trigger.classList.add(TRIGGER_CLASS)
+  return true
 }
 
 function visit(url, win) {
@@ -288,6 +279,19 @@ function activateMissingChatQuote(quotes, payload, { trigger, doc, win }) {
     })
 }
 
+// The source is elsewhere: open the quoted creative, then highlight there.
+function openQuoteSource(quotes, payload, isLink, { trigger, doc, win }) {
+  clearQuoteSource()
+  // The destination has its own chat, so only carry document sources across.
+  const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
+  if (!creativeQuotes.length || !payload.url) {
+    activateMissingChatQuote(quotes, payload, { trigger, doc, win })
+    return
+  }
+  storePending(creativeQuotes, win)
+  if (!isLink) visit(payload.url, win)
+}
+
 function handleTrigger(event, trigger, doc, win) {
   if (selectingWithin(trigger, win)) return
   const isLink = trigger.matches('a[href]')
@@ -301,21 +305,14 @@ function handleTrigger(event, trigger, doc, win) {
 
   const { quotes, payload } = quotesForTrigger(trigger)
   if (quotes.length === 0) return
-  if (activateQuoteSource(quotes, { trigger, doc, win })) {
+  // The page hosting the chat shows the sources (see creative_navigation),
+  // or they are on this page.
+  if (revealWithNavigator(quotes, payload, { trigger, doc, win }) || activateQuoteSource(quotes, { trigger, doc, win })) {
     if (isLink) event.preventDefault()
     return
   }
 
-  // The source is elsewhere: open the quoted creative, then highlight there.
-  clearQuoteSource()
-  // The destination has its own chat, so only carry document sources across.
-  const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
-  if (!creativeQuotes.length || !payload.url) {
-    activateMissingChatQuote(quotes, payload, { trigger, doc, win })
-    return
-  }
-  storePending(creativeQuotes, win)
-  if (!isLink) visit(payload.url, win)
+  openQuoteSource(quotes, payload, isLink, { trigger, doc, win })
 }
 
 function handleClick(event, doc, win) {

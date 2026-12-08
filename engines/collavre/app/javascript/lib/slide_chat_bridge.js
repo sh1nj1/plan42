@@ -1,9 +1,14 @@
 // The chat side of the slide chat (modules/slide_chat): this page runs inside
 // the slide view's chat panel when opened with ?slide_chat=1. It quotes the
 // slide the parent shows and tells the parent when a creative changed, so an
-// agent's edit to the slide appears without leaving the chat.
+// agent's edit to the slide appears without leaving the chat. Selecting a
+// quote in a message shows its slide (a creative navigator, see
+// lib/creative_navigation).
 
-import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
+import {
+  CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
+} from './slide_chat_messages'
+import { quotedCreativeIds, registerCreativeNavigator } from './creative_navigation'
 import { quoteSlide, quoteSlideSelection } from '../controllers/comments/slide_quote'
 import { REVIEW_RESUMED_EVENT } from '../controllers/comments/review_quote_suspension'
 
@@ -69,6 +74,25 @@ export function slideStep(event) {
   return step && plainKey(event) && arrowsFree(event.target) ? step : 0
 }
 
+// Quoted creatives are slides of the deck (or creatives outside it, which the
+// slide view opens on their own). Chat-message quotes stay with the chat.
+export function slideNavigator(post) {
+  return {
+    reveal(quotes, { payload = {} } = {}) {
+      const creativeIds = quotedCreativeIds(quotes)
+      if (creativeIds.length === 0) return false
+      const plain = quotes
+        .filter(quote => quote.kind === 'creative')
+        .map(({ text, ranges }) => ({ text, ranges: ranges || [] }))
+      post({ type: REVEAL_MESSAGE, creativeIds, quotes: plain, url: payload.url || null })
+      return true
+    },
+    clear() {
+      post({ type: REVEAL_CLEAR_MESSAGE })
+    },
+  }
+}
+
 export function installSlideChatBridge(win = window) {
   if (!isSlideChatFrame(win)) return null
 
@@ -123,5 +147,11 @@ export function installSlideChatBridge(win = window) {
     event.preventDefault()
     post({ type: NAVIGATE_MESSAGE, step })
   }, { signal })
-  return { destroy: () => listening.abort() }
+  const unregister = registerCreativeNavigator(slideNavigator(post))
+  return {
+    destroy: () => {
+      unregister()
+      listening.abort()
+    },
+  }
 }
