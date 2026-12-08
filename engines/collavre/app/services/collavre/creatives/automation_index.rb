@@ -103,13 +103,13 @@ module Collavre
       # origin id => own context ids minus disabled ones (own or inherited)
       # and the row itself. Origins without own contexts are left out.
       def active_own_context_ids
-        linking = @origins.values.uniq(&:id).select { |origin| origin.context_ids.any? }
+        linking = @origins.values.uniq(&:id).select { |origin| origin.linked_context_ids.any? }
         return {} if linking.empty?
 
         inherited = inherited_disabled_ids(linking.map(&:id))
         linking.to_h do |origin|
           disabled = origin.disabled_context_ids + inherited.fetch(origin.id, [])
-          [ origin.id, origin.context_ids - disabled - [ origin.id ] ]
+          [ origin.id, origin.linked_context_ids - disabled - [ origin.id ] ]
         end
       end
 

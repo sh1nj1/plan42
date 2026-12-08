@@ -2,6 +2,11 @@ module Collavre
   class Creative < ApplicationRecord
     # Context creatives injected into AI prompts: direct and inherited IDs, the
     # disabled set, and the user-arranged display/injection order.
+    #
+    # System contexts (data["system_context_ids"]) are registered by features
+    # such as PDD rather than by users. They are inherited like ordinary
+    # contexts, always come first, and cannot be removed or reordered through
+    # the context settings; disabling them works like any other context.
     module Contextual
       extend ActiveSupport::Concern
 
@@ -15,12 +20,38 @@ module Collavre
         data.is_a?(Hash) ? context_id_list(data["disabled_context_ids"]) : []
       end
 
+      # Returns the system context IDs registered directly on this creative.
+      def system_context_ids
+        data.is_a?(Hash) ? context_id_list(data["system_context_ids"]) : []
+      end
+
+      # Contexts this creative lists itself: system ones first, then the user's.
+      def linked_context_ids
+        (system_context_ids + context_ids).uniq
+      end
+
+      # System contexts of this creative and its ancestors, outermost first.
+      def effective_system_context_ids(visited_ids = Set.new)
+        return [] if visited_ids.include?(id)
+
+        visited_ids.add(id)
+        ((parent&.effective_system_context_ids(visited_ids) || []) + system_context_ids).uniq
+      end
+
+      # Adds +context_id+ to this creative's system contexts (idempotent).
+      # Callers save the record; nothing is persisted here.
+      def add_system_context_id(context_id)
+        return if context_id == id || system_context_ids.include?(context_id)
+
+        self.data = (data.is_a?(Hash) ? data : {}).merge("system_context_ids" => system_context_ids + [ context_id ])
+      end
+
       # Returns the effective context IDs: own + inherited from ancestors (deduplicated).
       def effective_context_ids(visited_ids = Set.new)
         return [] if visited_ids.include?(id)
 
         visited_ids.add(id)
-        own = context_ids
+        own = linked_context_ids
         parent_ctx = parent&.effective_context_ids(visited_ids) || []
         (own + parent_ctx).uniq
       end
@@ -44,14 +75,18 @@ module Collavre
       # chat context bar and injected into AI prompts. Ancestors' arrangement
       # always wins: contexts inherited from the parent keep the parent's order,
       # and only contexts newly added on this creative follow its own saved
-      # order (they may sit between inherited ones).
+      # order (they may sit between inherited ones). System contexts precede
+      # all of them.
       def ordered_context_ids
-        arranged_context_ids(Set.new, id)
+        system_ids = effective_system_context_ids - [ id ]
+        system_ids + (arranged_context_ids(Set.new, id) - system_ids)
       end
 
-      # Contexts arranged by ancestors; their order cannot be changed here.
+      # Contexts arranged by ancestors or by the system; their order cannot be
+      # changed here.
       def inherited_ordered_context_ids
-        parent&.arranged_context_ids(Set[id]) || []
+        system_ids = effective_system_context_ids - [ id ]
+        system_ids + ((parent&.arranged_context_ids(Set[id]) || []) - system_ids)
       end
 
       # Returns context creatives (excludes self to avoid duplication).
@@ -119,14 +154,15 @@ module Collavre
       def apply_context_order_setting(new_data, requested)
         own_ids = context_id_list(new_data["context_ids"])
         effective = own_ids + (parent&.effective_context_ids || [])
-        new_data["context_order"] = context_id_list(requested) & effective
+        new_data["context_order"] = (context_id_list(requested) & effective) - effective_system_context_ids
       end
 
       # A removed context must not keep its old slot in context_order, or
       # re-adding it later would restore that slot instead of appending it.
       # IDs still inherited from an ancestor remain visible, so they keep theirs.
+      # System contexts are kept apart, so a request cannot add or drop them.
       def apply_context_ids_setting(new_data, settings)
-        new_ids = context_id_list(settings[:context_ids])
+        new_ids = context_id_list(settings[:context_ids]) - effective_system_context_ids
         removed_ids = context_ids - new_ids - (parent&.effective_context_ids || [])
         new_data["context_order"] = context_order - removed_ids if removed_ids.any? && new_data.key?("context_order")
         new_data["context_ids"] = new_ids

@@ -13,8 +13,9 @@ module Collavre
     # `inbox_for` creates a duplicate inbox for that user.
     # ---------------------------------------------------------------------------
     # workflow_rule_authorization is stamped only by Workflow::RuleSettings
-    # (Workflow::HookAuthorization), never by a metadata edit.
-    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization].freeze
+    # (Workflow::HookAuthorization), never by a metadata edit, and
+    # system_context_ids only by features such as PDD (Creative::Contextual).
+    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization system_context_ids].freeze
 
     SubtreeTouchTransactionRecord = Data.define(:creative_id) do
       def self.run_commit_callbacks_on_first_saved_instances_in_transaction = true
@@ -77,7 +78,7 @@ module Collavre
     include Describable
     include RealtimeBroadcastable
     include Contextual
-    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers
+    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers, Deckable
 
     has_many :comments, class_name: "Collavre::Comment", dependent: :destroy
     has_many :quoting_comments, class_name: "Collavre::Comment", foreign_key: :quoted_creative_id,
@@ -326,7 +327,7 @@ module Collavre
 
     def enqueue_child_added
       @child_added_pending = false
-      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data["context_ids"].present? }
+      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data.values_at("context_ids", "system_context_ids").any?(&:present?) }
 
       ChildAddedJob.perform_later(id, parent_id)
     end

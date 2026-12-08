@@ -22,6 +22,13 @@ module Collavre
       assert_enqueued_with(job: ChildAddedJob, args: [ child.id, @parent.id ])
     end
 
+    test "a tree linking only system contexts raises child_added" do
+      deck = Creative.create!(user: @user, description: "Deck", data: { "system_context_ids" => [ @context.id ] })
+      child = Creative.create!(user: @user, description: "Slide", parent: deck)
+
+      assert_enqueued_with(job: ChildAddedJob, args: [ child.id, deck.id ])
+    end
+
     test "a creative moved in raises child_added for its new parent" do
       loose = Creative.create!(user: @user, description: "Loose")
       clear_enqueued_jobs

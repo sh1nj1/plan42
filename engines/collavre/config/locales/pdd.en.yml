@@ -1,0 +1,45 @@
+en:
+  collavre:
+    pdd:
+      start_button: PDD
+      start_title: Start PPT Driven Development on this creative
+      start_failed: Could not start PDD on this creative.
+      already_started: PDD cannot be started on this creative.
+      system_message: Set up the PDD template and workflow rules. You can start the review.
+      instruction: |-
+        Write this creative as a PDD deck following the [PDD template](%{template_path}). Use its current description as the source: create one child creative per slide in the template's default structure and follow the template's slide rules. Leave every slide at progress 0 (in review).
+      template:
+        title: PDD template
+        intro: >-
+          Guide for AI agents writing a deck with PPT Driven Development (PDD). The deck is the creative
+          this template is linked to, and each creative under it is a slide. Write the deck from the deck's
+          description; people then review it slide by slide in each slide's chat, and implementation
+          starts once the deck is approved.
+        sections:
+          - title: Default structure
+            body: |-
+              Write the slides in this order, one child creative per slide:
+
+              1. Problem
+              2. Solution
+              3. Key decisions
+              4. User flow
+              5. Screens
+              6. Data/Structure
+              7. Edge cases
+              8. Completion criteria
+              9. Phase plan
+          - title: Slide rules
+            body: |-
+              - One message per slide, with a conclusion-style title (state the conclusion, not the topic).
+              - At most 5 bullets per slide. Show comparisons as tables and structure as diagrams (HTML/SVG).
+              - Write visually important slides as `.ppt-slide` HTML. Lay them out with classes and `data-ppt-format`; use inline `style` only for colors.
+              - If a slide holds too much content, suggest splitting it into several slides.
+              - Keep the deck at most 2 levels deep below the deck root.
+              - State the slide's open issues on its last line.
+          - title: Review and approval
+            body: |-
+              - A slide's progress is its approval state: 0 = in review, 1 = approved.
+              - The deck's progress is therefore its approval rate.
+              - Editing an approved slide sets it back to 0 (in review).
+              - Answer review feedback in the slide's own chat, and start implementing only after the deck is approved.

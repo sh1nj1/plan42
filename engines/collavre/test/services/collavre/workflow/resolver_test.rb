@@ -48,6 +48,25 @@ module Collavre
         assert_nil resolver.anchor_for(target.id)
       end
 
+      test "rules under a system context apply first and anchor at the creative that registered it" do
+        system = create_rule_container(description: "PDD template")
+        system_rule = create_workflow_rule(parent: system)
+        own = create_rule_container(description: "Own")
+        own_rule = create_workflow_rule(parent: own)
+        deck = create_workflow_creative(description: "Deck",
+          data: { "context_ids" => [ own.id ], "system_context_ids" => [ system.id ] })
+        slide = create_workflow_creative(description: "Slide", parent: deck)
+
+        resolver = Resolver.new(context_for(slide))
+
+        assert_equal [ system.id, own.id ], resolver.start_point_ids
+        assert_equal [ system_rule.id, own_rule.id ], resolver.rules.map(&:creative_id)
+        assert_equal deck.id, resolver.anchor_for(system_rule.id)
+
+        slide.update!(data: { "disabled_context_ids" => [ system.id ] })
+        assert_equal [ own_rule.id ], Resolver.new(context_for(slide)).rules.map(&:creative_id)
+      end
+
       test "orders same-sequence siblings by id" do
         container = create_rule_container
         rules = Array.new(3) { create_workflow_rule(parent: container, sequence: 0) }

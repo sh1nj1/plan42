@@ -104,7 +104,7 @@ module Collavre
         node = @origin
         seen = Set.new
         while node && seen.add?(node.id)
-          return node.id if node.context_ids.include?(context_id)
+          return node.id if node.linked_context_ids.include?(context_id)
 
           node = node.parent
         end

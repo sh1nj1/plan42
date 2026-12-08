@@ -6,6 +6,7 @@ module Collavre
     # list from having to grow every time a row part moves into its own
     # module: render_creative_progress is the only caller either way.
     include CreativeMoveHelper
+    include PddStartHelper
 
     # Defined here rather than as a CreativesController helper_method because
     # CommentsController#fullscreen also renders creatives/index.
@@ -65,6 +66,7 @@ module Collavre
           ),
           render_cron_badge_for_creative(creative, cron_tasks, can_delete: can_delete_cron),
           render_creative_comment_action(creative, can_feedback, unread_count),
+          render_pdd_start_action(creative, can_write),
           tag.br,
           (creative.tags ? render_creative_tags(creative) : safe_join([]))
         ])
