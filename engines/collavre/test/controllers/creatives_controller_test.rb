@@ -413,6 +413,18 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert_select creative_tree_stream_selector, count: 1
   end
 
+  test "the legacy creative tree shows the short Korean footer" do
+    users(:one).update!(creative_workspace_enabled: false)
+
+    get creatives_path(id: creatives(:root_parent).id, locale: :ko)
+
+    assert_response :success
+    assert_select "#creatives + .creative-tree-footer", count: 1 do
+      assert_select "a[href='https://github.com/sh1nj1/plan42']", text: "GitHub"
+      assert_select "span", text: "VReRV"
+    end
+  end
+
   test "creative pages render the three-column workspace shell" do
     creative = creatives(:root_parent)
 
@@ -423,7 +435,7 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert_select ".creative-workspace-shell"
     assert_select "#creative-workspace-tree > .creative-workspace-tree-nav + .creative-tree-footer", count: 1 do
       assert_select "a[href='https://github.com/sh1nj1/plan42']", text: "GitHub"
-      assert_select "span", text: I18n.t("collavre.creatives.tree_footer.attribution", app_name: I18n.t("app.name"))
+      assert_select "span", text: "VReRV"
     end
     assert_select "body > footer", count: 0
     assert_select "[data-controller='workspace-tree'][data-workspace-tree-last-visited-creative-visit-token-value]"
