@@ -13,7 +13,7 @@ module CollavreGithub
         @topic = Collavre::Topic.create!(name: "T", creative: @creative, user: @user)
         Collavre::Current.user = @user
         # Tests that link a repository read the PR state through it; default
-        # to an open PR so they exercise attachment, not the open-only gate.
+        # to an open PR so they exercise active monitoring by default.
         stub_github_pull_request("owner/repo", 77)
       end
 
@@ -693,32 +693,36 @@ module CollavreGithub
         # primary link's webhook_secret.)
         assert_equal "primary-secret-1234", patched_body["config"]["secret"]
       end
-      test "rejects a merged PR without creating a channel" do
-        link_verified_repository
-        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+      { "merged" => true, "closed_without_merge" => false }.each do |state, merged|
+        test "registers a #{state} PR as detached" do
+          link_verified_repository
+          stub_github_pull_request("owner/repo", 77, state: "closed", merged: merged)
 
-        assert_no_difference -> { GithubPrChannel.count } do
-          result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+          service = PrMonitorService.new
+          args = { topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77" }
+          result = nil
+          assert_difference -> { GithubPrChannel.count }, 1 do
+            result = service.call(**args)
+          end
 
-          assert_not result[:ok]
-          assert_equal "merged", result[:pr_state]
-          assert_equal "owner/repo#77 is merged; only open PRs can be monitored.", result[:error]
+          channel = GithubPrChannel.find_by!(topic_id: @topic.id)
+          assert result[:ok]
+          assert_equal "ch_#{channel.id}", result[:channel_ref]
+          assert_equal state, result[:pr_state]
+          assert_equal state, channel.badge_state
+          assert channel.detached?
+          assert_not channel.dismissed?
+          assert_nil result[:webhook_warning]
+          assert_nil result[:delivery_notice]
+
+          assert_no_difference [ -> { GithubPrChannel.count }, -> { Collavre::Comment.count } ] do
+            assert_equal result, service.call(**args)
+          end
+          assert channel.reload.detached?
         end
       end
 
-      test "rejects a PR closed without merge" do
-        link_verified_repository
-        stub_github_pull_request("owner/repo", 77, state: "closed", merged: false)
-
-        result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
-
-        assert_not result[:ok]
-        assert_equal "closed_without_merge", result[:pr_state]
-        assert_includes result[:error], "closed without merge"
-        assert_empty GithubPrChannel.where(topic_id: @topic.id)
-      end
-
-      test "does not reactivate a detached channel once the PR is merged" do
+      test "reuses a closed channel inserted by a concurrent registration" do
         link_verified_repository
         stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
         channel = GithubPrChannel.create!(
@@ -726,11 +730,34 @@ module CollavreGithub
           config: { "repo_full_name" => "owner/repo", "pr_number" => 77, "pr_state" => "merged" },
           state: :detached
         )
+        service = PrMonitorService.new
+        lookups = [ nil, channel ]
+        service.stub(:lookup_channel, ->(*) { lookups.shift }) do
+          assert_no_difference -> { GithubPrChannel.count } do
+            result = service.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
+
+            assert result[:ok]
+            assert_equal "ch_#{channel.id}", result[:channel_ref]
+          end
+        end
+        assert_empty lookups
+        assert channel.reload.detached?
+      end
+
+      test "synchronizes an existing active channel when GitHub reports a merge" do
+        link_verified_repository
+        stub_github_pull_request("owner/repo", 77, state: "closed", merged: true)
+        channel = GithubPrChannel.create!(
+          topic_id: @topic.id,
+          config: { "repo_full_name" => "owner/repo", "pr_number" => 77, "pr_state" => "open" }
+        )
 
         result = PrMonitorService.new.call(topic_id: @topic.id, pr_url: "https://github.com/owner/repo/pull/77")
 
-        assert_not result[:ok]
+        assert result[:ok]
+        assert_equal "ch_#{channel.id}", result[:channel_ref]
         assert channel.reload.detached?
+        assert_equal "merged", channel.pr_state
       end
 
       test "attaches an open PR read through a verified repository link" do

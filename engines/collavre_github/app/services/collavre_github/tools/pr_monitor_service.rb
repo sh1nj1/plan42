@@ -12,9 +12,8 @@ module CollavreGithub
 
       tool_name "pr_monitor"
       tool_description <<~DESC.strip
-        Attach a GitHub PR monitor to a Collavre topic. Only open PRs can be
-        attached: a PR that GitHub reports as merged or closed is rejected
-        without creating a channel. After attachment,
+        Register a GitHub PR in a Collavre topic. Merged and closed PRs are
+        recorded with their GitHub status and monitoring inactive. For open PRs,
         PR comments, reviews, merge conflicts, and failed CI checks are posted
         as topic messages. Every five minutes, verified repository links are
         checked for missed comments and reviews, merge conflicts, and failed
@@ -33,15 +32,11 @@ module CollavreGithub
 
         topic = Collavre::Topic.find(topic_id)
         Collavre::Tools::TopicAuthorizer.authorize_feedback!(topic)
-        rejection = not_open_rejection(topic, repo, pr_number)
-        return rejection if rejection
-
-        channel, attach_status = find_or_attach_channel(topic, repo, pr_number)
-        # Re-seed announcement on fresh attach AND on detached->active so the
-        # chip label/link cache is repopulated after the channel was previously
-        # auto-detached (PR closed) and the user reattached it.
-        if attach_status == :created || attach_status == :reactivated
-          channel.inject_into_topic!(channel.attached_message)
+        state = remote_pr_state(topic, repo, pr_number) || "open"
+        channel = if state == "open"
+          attach_open_channel(topic, repo, pr_number)
+        else
+          register_closed_channel(topic, repo, pr_number, state)
         end
 
         result = {
@@ -50,8 +45,11 @@ module CollavreGithub
           topic: { id: topic.id, name: topic.name },
           creative: { id: topic.creative.id, title: topic.creative.creative_snippet },
           repo: repo,
-          pr_number: pr_number
+          pr_number: pr_number,
+          pr_state: channel.pr_state
         }
+        return result unless channel.active?
+
         warning = ensure_webhook_events(topic, repo)
         result[:webhook_warning] = warning if warning
         result[:delivery_notice] = POLLING_NOTICE if CollavreGithub::WebhookEndpoint.loopback?(github_webhook_url)
@@ -60,23 +58,28 @@ module CollavreGithub
 
       private
 
-      # Monitoring a merged or closed PR is noise: no further reviews or CI
-      # runs arrive, and the chip would claim the PR is open. Post-response
-      # hooks fire on any PR URL an agent mentions, so this gate is what keeps
-      # "PR #123 was merged" replies from re-attaching finished PRs. When no
-      # verified account can read the PR, the state is unknown and attachment
-      # proceeds as before.
-      def not_open_rejection(topic, repo, pr_number)
-        state = remote_pr_state(topic, repo, pr_number)
-        return nil if state.nil? || state == "open"
+      def attach_open_channel(topic, repo, pr_number)
+        channel, status = find_or_attach_channel(topic, repo, pr_number)
+        channel.inject_into_topic!(channel.attached_message) if status != :noop
+        channel
+      end
 
-        {
-          ok: false,
-          error: "#{repo}##{pr_number} is #{state.tr('_', ' ')}; only open PRs can be monitored.",
-          repo: repo,
-          pr_number: pr_number,
-          pr_state: state
-        }
+      def register_closed_channel(topic, repo, pr_number, state)
+        channel = lookup_channel(topic, repo, pr_number)
+        channel ||= create_closed_channel(topic, repo, pr_number, state)
+        CollavreGithub::PrChannelStateUpdater.call(channel: channel, state: state).channel
+      end
+
+      def create_closed_channel(topic, repo, pr_number, state)
+        CollavreGithub::GithubPrChannel.transaction(requires_new: true) do
+          CollavreGithub::GithubPrChannel.create!(
+            topic_id: topic.id,
+            config: { "repo_full_name" => repo, "pr_number" => pr_number, "pr_state" => state },
+            state: :detached
+          )
+        end
+      rescue ActiveRecord::RecordNotUnique
+        lookup_channel(topic, repo, pr_number) || raise
       end
 
       # Wraps Collavre::ChannelAttacher with PR-specific create attrs and a
