@@ -49,6 +49,36 @@ class CreativeContextsControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ rules.id => 1, @development.id => 0 }, counts)
   end
 
+  test "GET contexts lists system contexts first, flagged and order-locked" do
+    guide = Collavre::Creative.create!(description: "PDD template", user: @admin)
+    @features.update!(data: { "context_ids" => [ @development.id ], "system_context_ids" => [ guide.id ] })
+
+    get contexts_creative_path(@features), headers: { "ACCEPT" => "application/json" }
+    contexts = JSON.parse(response.body)["contexts"]
+    assert_equal [ guide.id, @development.id ], contexts.map { |ctx| ctx["id"] }
+    assert_equal [ true, false ], contexts.map { |ctx| ctx["system"] }
+    assert_equal [ false, false ], contexts.map { |ctx| ctx["inherited"] }
+    assert contexts.first["order_locked"]
+
+    get contexts_creative_path(@feature_a), headers: { "ACCEPT" => "application/json" }
+    system = JSON.parse(response.body)["contexts"].first
+    assert_equal [ guide.id, true, true ], system.values_at("id", "system", "inherited")
+  end
+
+  test "PATCH update_contexts cannot remove system contexts but can disable them" do
+    guide = Collavre::Creative.create!(description: "PDD template", user: @admin)
+    @features.update!(data: { "system_context_ids" => [ guide.id ] })
+
+    patch update_contexts_creative_path(@features), params: { context_ids: [ @development.id ], disabled_context_ids: [ guide.id ] },
+                                                     as: :json
+    assert_response :success
+
+    @features.reload
+    assert_equal [ guide.id ], @features.system_context_ids
+    assert_equal [ guide.id, @development.id ], @features.ordered_context_ids
+    assert_equal [ guide.id ], @features.disabled_context_ids
+  end
+
   test "GET contexts skips context ids whose creative no longer exists" do
     @feature_a.update_column(:data, { "context_ids" => [ @development.id, -1 ] })
 

@@ -27,6 +27,8 @@ thin agent entry point that indexes into this directory.
   understand pin scope, and roll out routing through matching policies.
 
 - [features/token-usage.md](features/token-usage.md) — provider token usage reporting.
+- [features/pdd.md](features/pdd.md) — PPT Driven Development: decks, slides,
+  the per-user PDD template and System Creative Contexts.
 
 ## Building & Contributing
 

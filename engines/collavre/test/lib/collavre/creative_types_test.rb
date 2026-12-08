@@ -27,6 +27,24 @@ module Collavre
       end
     end
 
+    test "registers PDD decks and slides as unprotected, iconed types counted toward progress" do
+      { "deck" => [ "📽️", "덱" ], "slide" => [ "🖼️", "슬라이드" ] }.each do |key, (icon, ko_label)|
+        assert_equal icon, CreativeTypes.icon(key)
+        assert_equal :none, CreativeTypes.protection(key)
+        assert CreativeTypes.counts_toward_progress?(key)
+        assert CreativeTypes.prompt_context?(key)
+        I18n.with_locale(:ko) { assert_equal ko_label, CreativeTypes.find(key).label }
+      end
+      I18n.with_locale(:en) { assert_equal [ "Deck", "Slide" ], %w[deck slide].map { |key| CreativeTypes.find(key).label } }
+    end
+
+    test "registers the PDD template as a protected prompt context outside progress" do
+      assert_equal :both, CreativeTypes.protection(:pdd_template)
+      assert_not CreativeTypes.counts_toward_progress?("pdd_template")
+      assert CreativeTypes.prompt_context?("pdd_template")
+      I18n.with_locale(:ko) { assert_equal "PDD 템플릿", CreativeTypes.find(:pdd_template).label }
+    end
+
     test "unregistered and blank types get unprotected defaults without an icon" do
       [ "", nil, "workflow", "project" ].each do |key|
         assert_nil CreativeTypes.find(key)
@@ -40,8 +58,9 @@ module Collavre
 
     test "client contract lists only protected types" do
       I18n.with_locale(:en) do
-        assert_equal({ "inbox" => "both", "workflow_rule" => "one_way" }, CreativeTypes.protection_map)
-        assert_equal({ "inbox" => "Inbox", "workflow_rule" => "Workflow rule" }, CreativeTypes.protected_labels)
+        assert_equal({ "inbox" => "both", "workflow_rule" => "one_way", "pdd_template" => "both" }, CreativeTypes.protection_map)
+        assert_equal({ "inbox" => "Inbox", "workflow_rule" => "Workflow rule", "pdd_template" => "PDD template" },
+                     CreativeTypes.protected_labels)
       end
     end
 

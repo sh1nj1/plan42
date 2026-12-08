@@ -612,6 +612,50 @@ describe('CommentsPopupController', () => {
         })
     })
 
+    test('a click naming a topic opens the chat on that topic over the saved one', async () => {
+        const triggerBtn = document.getElementById('trigger-btn')
+        const calls = []
+        const topicsController = {
+            clearOverrideTopicId: jest.fn(() => calls.push('clear')),
+            setOverrideTopicId: jest.fn(id => calls.push(`override:${id}`)),
+            onPopupOpened: jest.fn(() => { calls.push('load'); return Promise.resolve() }),
+            onPopupClosed: jest.fn(),
+        }
+        Object.defineProperty(controller, 'topicsController', { configurable: true, value: topicsController })
+        const open = jest.spyOn(controller, 'open')
+
+        document.dispatchEvent(new CustomEvent('creative-comments-click', {
+            detail: { button: triggerBtn, creativeId: '123', topicId: '42', openRequested: true },
+        }))
+        await open.mock.results[0].value
+
+        expect(open).toHaveBeenCalledWith(triggerBtn, { creativeId: '123', topicId: '42' })
+        expect(calls).toEqual(['override:42', 'load'])
+        delete controller.topicsController
+    })
+
+    test('a click naming a topic switches a chat already open on that creative', () => {
+        const popup = document.getElementById('comments-popup')
+        const triggerBtn = document.getElementById('trigger-btn')
+        popup.dataset.creativeId = '123'
+        popup.style.display = 'flex'
+        const open = jest.spyOn(controller, 'open').mockResolvedValue()
+        const selectTopic = jest.fn()
+        Object.defineProperty(controller, 'topicsController', {
+            configurable: true,
+            value: { selectTopic, onPopupClosed: jest.fn() },
+        })
+
+        document.dispatchEvent(new CustomEvent('creative-comments-click', {
+            detail: { button: triggerBtn, creativeId: '123', topicId: '42', openRequested: true },
+        }))
+
+        expect(selectTopic).toHaveBeenCalledWith('42', { userInitiated: true })
+        expect(open).not.toHaveBeenCalled()
+        expect(popup.style.display).toBe('flex')
+        delete controller.topicsController
+    })
+
 	test.each([false, true])('click-open autofocus preserves focus moved during topic loading: %s', async moved => {
 		const opener = document.getElementById('trigger-btn')
 		const textarea = document.createElement('textarea')

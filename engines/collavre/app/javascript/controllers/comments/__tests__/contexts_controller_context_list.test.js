@@ -86,6 +86,29 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         delete window.Stimulus
     })
 
+    test('renders system contexts with a badge and without a remove button', async () => {
+        controller.listTarget.dataset.systemContextLabel = '시스템'
+        controller.canManage = true
+        controller.contexts = [
+            { id: 5, description: 'PDD template', system: true, order_locked: true },
+            { id: 6, description: 'Notes' }
+        ]
+        controller.renderContexts()
+
+        const system = controller.listTarget.querySelector('[data-context-id="5"]')
+        expect(system.classList.contains('context-system')).toBe(true)
+        expect(system.querySelector('.context-system-badge').textContent).toBe('시스템')
+        expect(system.querySelector('.delete-context-btn')).toBeNull()
+        expect(system.title).toBe('시스템')
+        expect(controller.listTarget.querySelector('[data-context-id="6"] .delete-context-btn')).not.toBeNull()
+        expect(controller.contextListItems()[1].badge).toBe('시스템')
+        expect(controller._ownContextIds()).toEqual([6])
+
+        controller._updateContextIds = jest.fn()
+        await controller.removeContext({ stopPropagation() {}, currentTarget: { dataset: { contextId: '5' } } })
+        expect(controller._updateContextIds).not.toHaveBeenCalled()
+    })
+
     test('builds list items: self first, then contexts with disabled/inherited state', () => {
         controller._selfContextDisabled = true
         controller.contexts = [

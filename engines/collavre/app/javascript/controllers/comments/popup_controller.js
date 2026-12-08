@@ -1,4 +1,4 @@
-import { handleCreativeChatClick } from './creative_chat_navigation'
+import { handleCreativeChatClick, resetOpeningTopic } from './creative_chat_navigation'
 import { setCreativeTitle } from "collavre/lib/creative_title"
 import { Controller } from '@hotwired/stimulus'
 import { clearChatActiveRow, disconnectCreativeProgress, markChatActiveRow, observeCreativeProgress } from './popup_creative_progress'
@@ -315,7 +315,7 @@ export default class extends Controller {
     this.element.classList.remove('editor-behind')
   }
 
-  async open(button, { creativeId, highlightId } = {}) {
+  async open(button, { creativeId, highlightId, topicId } = {}) {
     const openGeneration = ++this.openGeneration
     if (this.hasListTarget) this.listTarget.classList.remove('docked-empty')
     this.currentButton = button
@@ -334,12 +334,7 @@ export default class extends Controller {
     this.showPopup()
     this.updatePosition()
 
-    const opened = await this.notifyChildControllers({
-      creativeId: resolvedCreativeId,
-      canComment,
-      highlightId,
-      openGeneration,
-    })
+    const opened = await this.notifyChildControllers({ creativeId: resolvedCreativeId, canComment, highlightId, topicId, openGeneration })
     if (!opened) return
 
     // Track in chat navigation history (skip if navigating via back/forward)
@@ -398,9 +393,9 @@ export default class extends Controller {
     }))
   }
 
-  async notifyChildControllers({ creativeId, canComment, highlightId, openGeneration }) {
+  async notifyChildControllers({ creativeId, canComment, highlightId, topicId, openGeneration }) {
     const focusOptions = openingFocusOptions(this.currentButton)
-    this.topicsController?.clearOverrideTopicId()
+    resetOpeningTopic(this.topicsController, topicId)
     // Drop the previous creative's topic selection from the form controller
     // synchronously, BEFORE topics loadTopics() dispatches `comments--topics:change`
     // (which repopulates these via handleTopicChange). Doing it later — e.g. in

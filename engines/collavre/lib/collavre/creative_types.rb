@@ -98,5 +98,11 @@ module Collavre
     register :inbox, protection: :both
     register :workflow_rule, icon: "⚡", protection: :one_way, counts_toward_progress: false,
                              prompt_context: false, editor: :workflow_rule
+    # PPT Driven Development: a deck is a creative subtree reviewed slide by
+    # slide; each creative under it is a slide (see docs/features/pdd.md).
+    register :deck, icon: "📽️"
+    register :slide, icon: "🖼️"
+    # The per-user PDD agent guide, linked to decks as a system context.
+    register :pdd_template, icon: "📘", protection: :both, counts_toward_progress: false
   end
 end

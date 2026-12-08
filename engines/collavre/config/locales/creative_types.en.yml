@@ -7,11 +7,14 @@ en:
         general: General
         inbox: Inbox
         workflow_rule: Workflow rule
+        deck: Deck
+        slide: Slide
+        pdd_template: PDD template
         search: Search types
         add: 'Add type "%{name}"'
         errors:
           invalid: Type must be text of at most 64 characters without control characters.
-          protected: System inboxes cannot be entered or left, and workflow rules cannot be turned back into another type.
+          protected: System inboxes and PDD templates cannot be entered or left, and workflow rules cannot be turned back into another type.
           data_present: This creative contains workflow rule settings. Preserve or remove them explicitly before changing its type.
           admin_required: Admin permission on the creative and on its parent is required to turn a creative into a workflow rule.
           read_only: The type of an archived or externally managed creative cannot be changed.

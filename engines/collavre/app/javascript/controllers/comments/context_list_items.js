@@ -1,4 +1,4 @@
-import { hasRules } from '../../lib/context_chip'
+import { contextBadge, hasRules } from '../../lib/context_chip'
 
 export const SELF_CONTEXT_ID = 'self'
 
@@ -25,7 +25,7 @@ export function contextListItems(context) {
 		selected: !ctx.disabled,
 		actionable: context.canManage,
 		statusLabel: ctx.disabled ? context.disabledContextLabel : context.enabledContextLabel,
-		badge: ctx.inherited ? context.inheritedLabel : null
+		badge: contextBadge(ctx, context.listTarget.dataset)
 	}))
 
 	return items
