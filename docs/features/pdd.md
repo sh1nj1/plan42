@@ -49,6 +49,10 @@ rate ("3/11 approved") next to the slide counter, and on each leaf slide an
 - Every progress change of a slide is announced on `PddApprovalChannel` for its
   deck, and each open slide view reloads the rate, so other viewers see
   approvals live. The view also reloads after its own toggle.
+- Slides added, moved, archived or removed are announced the same way, so the
+  view also refetches its slide list (`GET /creatives/:id/slide_view.json`)
+  and stays on the slide on screen. Slides the PDD writer creates after
+  **PDD** reloaded the view can be navigated to and approved without a reload.
 - Editing an approved leaf slide's description sets its progress back to 0 in
   the same save, unless that save sets the progress itself
   (`Creative::SlideApproval`). Re-approval is needed, and the deck drops below
@@ -125,9 +129,12 @@ protected (`:both`), so the selector cannot create or dissolve templates.
 
 ## System Creative Context
 
-When a creative becomes a deck, through **PDD** or a type change, the acting
-human user's template (the owner's, when an agent or no one is acting) is added
-to the deck's `data["system_context_ids"]`. Adding it is idempotent, and later
+When a creative becomes a deck, through **PDD** or a type change, a template
+is added to the deck's `data["system_context_ids"]`. Its workflow rules run as
+the deck owner, so the acting human user's template is used only when they are
+an admin of the deck (the permission needed to change its contexts, as in
+`CreativesController#update_contexts`); a writer, an agent or no one acting gets
+the owner's template (`Creative::Deckable#pdd_template_owner`). Adding it is idempotent, and later
 edits of an existing deck do not add it again.
 
 System contexts are part of the normal context model (`Creative::Contextual`):

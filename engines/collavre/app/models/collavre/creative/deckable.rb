@@ -25,6 +25,16 @@ module Collavre
         creative_type == SLIDE_KIND
       end
 
+      # Whose PDD template the deck links. Its workflow rules run as the deck
+      # owner, so only someone who may change the deck's contexts (admin, like
+      # CreativesController#update_contexts) brings their own; everyone else,
+      # including agents and jobs, gets the owner's template.
+      def pdd_template_owner(actor = Current.user)
+        return user if actor.nil? || actor.ai_user? || !has_permission?(actor, :admin)
+
+        actor
+      end
+
       private
 
       def becoming_deck?
@@ -35,8 +45,7 @@ module Collavre
       end
 
       def register_pdd_template
-        owner = Current.user
-        owner = user if owner.nil? || owner.ai_user?
+        owner = pdd_template_owner
         add_system_context_id(Pdd::Template.for(owner).id) if owner
       end
 

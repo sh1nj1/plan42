@@ -26,6 +26,30 @@ function announceSlide(ids, index) {
   }));
 }
 
+function showPosition(counterEl, linkEl, ids, index) {
+  if (counterEl) {
+    counterEl.textContent = (index + 1) + ' / ' + ids.length;
+  }
+  if (linkEl) {
+    linkEl.href = '/creatives/' + ids[index];
+  }
+}
+
+// Refetches the slide view's slides into its data attributes (read by
+// modules/slide_chat and slide_reveal too). Resolves to the new slide ids, or
+// null when they could not be loaded.
+function refetchSlides(container) {
+  return fetch('/creatives/' + container.dataset.rootId + '/slide_view.json', { headers: { Accept: 'application/json' } })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(data) {
+      if (!data?.slide_ids?.length) return null;
+      container.dataset.slideIds = data.slide_ids.join(',');
+      container.dataset.slideParentIds = data.slide_parent_ids.map(function(id) { return id ?? ''; }).join(',');
+      return data.slide_ids;
+    })
+    .catch(function() { return null; });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   var container = document.getElementById('slide-view');
   if (!container?.dataset.slideIds) return;
@@ -57,6 +81,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // The slide chat asks for the current slide again after an agent changed it.
   document.addEventListener('slide-view:reload', function() { load(index, false); });
+  // A deck's slides changed (modules/slide_approval), e.g. the PDD writer
+  // added some after the page loaded: refetch them, staying on this slide.
+  document.addEventListener('slide-view:slides-changed', function() {
+    refetchSlides(container).then(function(newIds) {
+      if (!newIds) return;
+      var kept = newIds.indexOf(ids[index]);
+      ids = newIds;
+      if (kept === -1) return load(Math.min(index, ids.length - 1), false);
+      index = kept;
+      updateUrl(index);
+      showPosition(counterEl, linkEl, ids, index);
+    });
+  });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
   document.addEventListener('slide-view:navigate', function(e) { load(index + e.detail.step, true); });
   // A quote selected in the slide chat goes to its slide (modules/slide_reveal).
@@ -72,12 +109,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (idx < 0 || idx >= ids.length) return;
     index = idx;
     updateUrl(index);
-    if (counterEl) {
-      counterEl.textContent = (index + 1) + ' / ' + ids.length;
-    }
-    if (linkEl) {
-      linkEl.href = '/creatives/' + ids[index];
-    }
+    showPosition(counterEl, linkEl, ids, index);
     var url = '/creatives/' + ids[index] + '.json';
     if (rootId) {
       url += '?root_id=' + rootId;
@@ -163,12 +195,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  if (counterEl) {
-    counterEl.textContent = (index + 1) + ' / ' + ids.length;
-  }
-  if (linkEl) {
-    linkEl.href = '/creatives/' + ids[index];
-  }
+  showPosition(counterEl, linkEl, ids, index);
 
   startTimer();
 
