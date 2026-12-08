@@ -86,6 +86,15 @@ describe('installSlideChatResize', () => {
     window.dispatchEvent(new window.Event('resize'))
     expect(chatWidth()).toBe('580px')
     expect(divider.getAttribute('aria-valuemax')).toBe('580')
+
+    // Widening the window again restores the chosen split, not the fitted one.
+    window.innerWidth = 600
+    window.dispatchEvent(new window.Event('resize'))
+    expect(chatWidth()).toBe('320px')
+    window.innerWidth = VIEWPORT
+    window.dispatchEvent(new window.Event('resize'))
+    expect(chatWidth()).toBe('700px')
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe('700')
   })
 
   test('ignores a stored width that is not a number, or storage that fails', () => {

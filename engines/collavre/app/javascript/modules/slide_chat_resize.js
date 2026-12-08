@@ -80,25 +80,29 @@ class SlideChatResize {
     return this.win.innerWidth
   }
 
-  // The chat's width on screen: the chosen one, else what the stylesheet gives.
+  // The chosen width fitted to the current window. The choice itself is kept,
+  // so a window narrowed for a while gets the user's split back once it widens.
+  get fittedWidth() {
+    return this.width === null ? null : clampChatWidth(this.width, this.viewportWidth)
+  }
+
+  // The chat's width on screen: the fitted choice, else what the stylesheet gives.
   get currentWidth() {
-    return this.width ?? Math.round(this.panel.getBoundingClientRect().width)
+    return this.fittedWidth ?? Math.round(this.panel.getBoundingClientRect().width)
   }
 
   // Applies the chosen width, refitted to the window, and announces it.
   refresh() {
-    if (this.width !== null) {
-      this.width = clampChatWidth(this.width, this.viewportWidth)
-      this.doc.body.style.setProperty('--slide-chat-width', `${this.width}px`)
-    }
+    if (this.width !== null) this.doc.body.style.setProperty('--slide-chat-width', `${this.fittedWidth}px`)
     const { min, max } = chatWidthBounds(this.viewportWidth)
     this.divider.setAttribute('aria-valuemin', String(min))
     this.divider.setAttribute('aria-valuemax', String(max))
     this.divider.setAttribute('aria-valuenow', String(this.currentWidth))
   }
 
+  // A resize by the user is a new choice, fitted to the window it was made in.
   resizeTo(width) {
-    this.width = width
+    this.width = clampChatWidth(width, this.viewportWidth)
     this.refresh()
   }
 
