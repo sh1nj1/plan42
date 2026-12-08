@@ -397,6 +397,30 @@ describe('the source link', () => {
     expect(activeQuoteSource()).toBeNull()
   })
 
+  test.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])(
+    'leaves native navigation and the active quote alone for %j', (options) => {
+    const item = message({ creativeId: 2, anchors: [{ kind: 'creative', text: 'gamma', ranges: [] }], url: '/creatives/2' },
+      '<a class="comment-creative-quote-source" href="/creatives/2" data-turbo-frame="_top">src</a>')
+    const link = item.querySelector('a')
+    const cancellations = []
+    link.addEventListener('click', event => {
+      cancellations.push(event.defaultPrevented)
+      event.preventDefault()
+    })
+    const modifiedClick = () => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...options }))
+
+    modifiedClick()
+    expect(activeQuoteSource()).toBeNull()
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull()
+
+    click(link)
+    expect(painted()).toEqual(['gamma'])
+
+    modifiedClick()
+    expect(painted()).toEqual(['gamma'])
+    expect(cancellations).toEqual([false, true, false])
+  })
+
   test('navigates normally and highlights after the page loads', () => {
     const item = message({ creativeId: 404, anchors: [{ kind: 'creative', text: 'gamma', ranges: [] }], url: '/creatives/404' },
       '<a class="comment-creative-quote-source" href="/creatives/404">src</a>')

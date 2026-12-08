@@ -11,6 +11,7 @@
 
 import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { isPlainLinkClick } from './utils/creative_link_navigation'
 
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
@@ -308,6 +309,7 @@ function selectingWithin(element, win) {
 function handleTrigger(event, trigger, doc, win) {
   if (selectingWithin(trigger, win)) return
   const isLink = trigger.matches('a[href]')
+  if (isLink && !isPlainLinkClick(event)) return
 
   if (state?.trigger === trigger) {
     if (isLink) event.preventDefault()
