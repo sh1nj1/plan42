@@ -34,6 +34,17 @@ export function syncedCreativeIds(creative) {
   return [ creative.id, creative.linked_id, creative.origin_id ].filter(Boolean).map(String)
 }
 
+// Every way the popup closes itself (a tap on the close button, a swipe down,
+// a back gesture) closes the panel instead: a hidden popup would leave the
+// panel open and empty, and the reused frame could not show the chat again.
+export function routePopupClose(win, post) {
+  const popup = win.document.getElementById('comments-popup')
+  const controller = popup && win.Stimulus?.getControllerForElementAndIdentifier(popup, 'comments--popup')
+  if (!controller || controller.slideChatClose) return
+  controller.slideChatClose = () => post({ type: CLOSE_MESSAGE })
+  controller.close = controller.slideChatClose
+}
+
 const SLIDE_STEPS = { ArrowLeft: -1, ArrowRight: 1 }
 const TEXT_FIELDS = [ 'TEXTAREA', 'INPUT' ]
 
@@ -98,7 +109,9 @@ export function installSlideChatBridge(win = window) {
   // quotes included, so each asks the slide view to quote its slide again. The
   // form's submit event does not bubble; capture still sees it.
   const requestQuote = (sent) => {
-    if (slideChatForm(win)) post({ type: READY_MESSAGE, sent })
+    if (!slideChatForm(win)) return
+    routePopupClose(win, post)
+    post({ type: READY_MESSAGE, sent })
   }
   doc.addEventListener(LIST_LOADED_EVENT, () => requestQuote(false), { signal })
   doc.addEventListener(SUBMIT_SETTLED_EVENT, () => requestQuote(true), { signal, capture: true })

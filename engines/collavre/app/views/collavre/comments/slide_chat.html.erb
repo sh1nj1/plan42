@@ -6,4 +6,7 @@
   <%= collavre_stylesheet_link_tag 'collavre/comments_popup', media: 'all' %>
   <%= stylesheet_link_tag 'collavre/mention_menu', media: 'all' %>
 <% end %>
+<%# Edits to the deck reach the slide view through this stream
+    (collavre:creative-synced), as the creative list would carry it. %>
+<%= turbo_stream_from Current.user, :creative_tree if authenticated? %>
 <div class="slide-chat-page" hidden></div>

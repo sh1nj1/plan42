@@ -3,6 +3,7 @@ import {
   CREATIVE_SYNCED_EVENT,
   EMBEDDED_CLASS,
   installSlideChatBridge,
+  routePopupClose,
   isSlideChatFrame,
   slideChatForm,
   slideStep,
@@ -255,5 +256,43 @@ describe('installSlideChatBridge', () => {
       [{ type: NAVIGATE_MESSAGE, step: 1 }, ORIGIN],
       [{ type: NAVIGATE_MESSAGE, step: -1 }, ORIGIN],
     ])
+  })
+})
+
+describe('routePopupClose', () => {
+  test('every popup close closes the slide view\'s panel, once installed', () => {
+    renderPopup()
+    const popup = { close: jest.fn() }
+    const win = { document, Stimulus: { getControllerForElementAndIdentifier: jest.fn(() => popup) } }
+    const post = jest.fn()
+
+    routePopupClose(win, post)
+    routePopupClose(win, post)
+    popup.close({ cleanHistory: true })
+
+    expect(win.Stimulus.getControllerForElementAndIdentifier).toHaveBeenCalledWith(document.getElementById('comments-popup'), 'comments--popup')
+    expect(post.mock.calls).toEqual([ [ { type: CLOSE_MESSAGE } ] ])
+    expect(popup.close).toBe(popup.slideChatClose)
+  })
+
+  test('does nothing without the popup or its controller', () => {
+    const post = jest.fn()
+    document.body.innerHTML = ''
+    expect(() => routePopupClose({ document }, post)).not.toThrow()
+    renderPopup()
+    routePopupClose({ document, Stimulus: { getControllerForElementAndIdentifier: () => null } }, post)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  test('the bridge routes the popup\'s close once the chat opens', () => {
+    renderPopup()
+    const form = { creativeId: '7', close: jest.fn() }
+    const win = frameWindow({ form })
+    bridge = installSlideChatBridge(win)
+
+    document.dispatchEvent(new window.CustomEvent('comments--list:loaded'))
+    form.close()
+
+    expect(win.parent.postMessage).toHaveBeenLastCalledWith({ type: CLOSE_MESSAGE }, ORIGIN)
   })
 })
