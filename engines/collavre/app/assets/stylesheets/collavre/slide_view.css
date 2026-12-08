@@ -314,9 +314,13 @@
   color: currentColor;
 }
 
-#slide-chat {
-  --slide-chat-width: min(420px, 40vw);
+/* The chat's width beside the slide; modules/slide_chat_resize sets the one
+   chosen with the divider on <body>. */
+body {
+  --slide-chat-width: min(504px, 48vw);
+}
 
+#slide-chat {
   position: fixed;
   top: 0;
   right: 0;
@@ -337,6 +341,49 @@
   flex: 1;
   width: 100%;
   border: 0;
+}
+
+/* The divider straddles the chat's left edge; a wider band than the line is grabbable. */
+.slide-chat-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 9px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.slide-chat-divider::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.slide-chat-divider:hover::after,
+.slide-chat-divider:focus-visible::after,
+body.slide-chat-resizing .slide-chat-divider::after {
+  background: var(--color-brand);
+}
+
+.slide-chat-divider:focus-visible {
+  outline: none;
+}
+
+/* While dragging, the frame must not take the pointer, nor the slide its text selection. */
+body.slide-chat-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.slide-chat-resizing .slide-chat-frame {
+  pointer-events: none;
 }
 
 /* Review / Ask under a selection in the slide (modules/slide_selection); the
@@ -370,11 +417,11 @@
 }
 
 body.slide-chat-open #slide-view {
-  margin-right: var(--slide-chat-width, min(420px, 40vw));
+  margin-right: var(--slide-chat-width);
 }
 
 body.slide-chat-open #slide-controls {
-  left: calc((100% - min(420px, 40vw)) / 2);
+  left: calc((100% - var(--slide-chat-width)) / 2);
 }
 
 @media (max-width: 900px) {
@@ -386,6 +433,10 @@ body.slide-chat-open #slide-controls {
     border-left: 0;
     border-top: 1px solid var(--border-color);
     box-shadow: 0 -4px 16px rgb(0 0 0 / 15%);
+  }
+
+  .slide-chat-divider {
+    display: none;
   }
 
   /* The slide fits the space above the sheet instead of hiding behind it. */

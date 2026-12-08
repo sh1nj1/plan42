@@ -1,31 +1,27 @@
-// Slide chat: the chat (comment icon) button under a slide opens the deck's chat beside the
-// slide, with the slide already quoted. The chat is the regular chat page in
-// an iframe (see lib/slide_chat_bridge); the two sides talk via postMessage.
+// Slide chat: the chat (comment icon) button under a slide opens the deck's chat
+// beside the slide. The chat is the regular chat page in an iframe (see
+// lib/slide_chat_bridge); the two sides talk via postMessage. Opening the chat
+// or paging the deck quotes nothing: a part of the slide picked with Review /
+// Ask (modules/slide_selection) goes to the chat as its own quote, opening the
+// chat first when it is closed.
 //
-//   slide view  --quote-->         chat: quote the slide on screen
+//   slide view  --quote-->         chat: quote the part of the slide picked
 //   chat        --slide-updated--> slide view: reload it when it changed
 //   chat        --navigate-->      slide view: ← / → from the chat input
 //   chat        --close-->         slide view: the chat's own close button
-//   chat        --ready-->         slide view: quote again (input was reset)
+//   chat        --ready-->         slide view: quote a pending pick again (input was reset)
 //   chat        --reveal-->        slide view: go to a quoted slide (modules/slide_reveal)
 //   chat        --reveal-clear-->  slide view: drop that highlight
 //
-// A part of the slide picked with Review / Ask (modules/slide_selection) goes
-// to the chat as its own quote, opening the chat first when it is closed.
+// On wide screens a divider between the slide and the chat resizes the chat
+// (modules/slide_chat_resize).
 
 import {
   CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
 } from '../lib/slide_chat_messages'
 import { installSlideSelection } from './slide_selection'
-import { SlideReveal, TRUNCATION_MARK } from './slide_reveal'
-
-const QUOTE_LENGTH = 500
-
-// The text the agent receives as the quoted passage: the slide body, flattened.
-export function slideQuoteText(contentEl, limit = QUOTE_LENGTH) {
-  const text = (contentEl?.innerText ?? contentEl?.textContent ?? '').replace(/\s+/gu, ' ').trim()
-  return text.length > limit ? `${text.slice(0, limit - 1)}${TRUNCATION_MARK}` : text
-}
+import { installSlideChatResize } from './slide_chat_resize'
+import { SlideReveal } from './slide_reveal'
 
 export function slideLabel(template, index) {
   return (template || 'Slide %{number}').replace('%{number}', String(index + 1))
@@ -51,7 +47,7 @@ export function slideAncestorIds(doc, slideId) {
 // slide_view announces the first slide on DOMContentLoaded, possibly before
 // this module listens, so it is read from the page itself. Any other starting
 // slide (?slide=N) is fetched while the page still shows the deck root, so
-// there is no slide to quote until slide_view announces it has loaded.
+// nothing on it can be quoted until slide_view announces it has loaded.
 function initialSlide(doc) {
   const container = doc.getElementById('slide-view')
   const ids = (container?.dataset.slideIds || '').split(',').filter(Boolean)
@@ -68,7 +64,6 @@ function updatesSlide(data, slide) {
 class SlideChat {
   constructor(doc, win, panel, toggle) {
     Object.assign(this, { doc, win, panel, toggle })
-    this.contentEl = doc.getElementById('slide-content')
     this.frame = null
     this.ready = false
     this.slide = initialSlide(doc)
@@ -99,14 +94,13 @@ class SlideChat {
     this.doc.body.classList.toggle('slide-chat-open', open)
     if (!open) return
     this.ensureFrame()
-    this.quoteCurrentSlide()
+    this.resize?.refresh()
   }
 
   showing(slide) {
     this.slide = slide
     if (String(this.picked?.slide.id) !== String(slide?.id)) this.picked = null
     this.revealer.showing(slide)
-    if (this.open) this.quoteCurrentSlide()
   }
 
   receive(event) {
@@ -130,7 +124,6 @@ class SlideChat {
     this.ready = true
     // Sending clears the chat input; a selection already sent is done.
     if (data.sent) this.picked = null
-    if (this.open) this.quoteCurrentSlide()
     this.flushSelection()
   }
 
@@ -152,16 +145,10 @@ class SlideChat {
     this.panel.appendChild(this.frame)
   }
 
-  quoteCurrentSlide() {
-    if (!this.frame || !this.ready || !this.slide) return
-    const label = slideLabel(this.panel.dataset.slideLabel, this.slide.index)
-    this.post({ type: QUOTE_MESSAGE, ...this.slideTarget(), label, text: slideQuoteText(this.contentEl) || label })
-  }
-
   // A part of the slide on screen, picked as `kind` ('review' | 'question').
   // The chat input resets while the chat opens or switches topic, so the pick
-  // is quoted again after the slide's own quote each time, until it is sent or
-  // the slide changes; the chat skips a pick it already shows.
+  // is quoted again each time, until it is sent or the slide changes; the chat
+  // skips a pick it already shows.
   quoteSelection({ kind, text, ranges = [] }) {
     if (!this.slide || !text) return
     this.picked = { kind, text, ranges, slide: this.slide }
@@ -179,7 +166,7 @@ class SlideChat {
     })
   }
 
-  slideTarget(slide = this.slide) {
+  slideTarget(slide) {
     return { creativeId: slide.id, ancestorIds: slideAncestorIds(this.doc, slide.id) }
   }
 
@@ -194,9 +181,11 @@ export function installSlideChat(doc = document, win = window) {
   if (!panel || !toggle) return null
   const chat = new SlideChat(doc, win, panel, toggle).listen()
   chat.selection = installSlideSelection(doc, win, panel.dataset, pick => chat.quoteSelection(pick))
+  chat.resize = installSlideChatResize(doc, win, panel)
   const destroy = chat.destroy.bind(chat)
   chat.destroy = () => {
     chat.selection?.destroy()
+    chat.resize?.destroy()
     destroy()
   }
   return chat
