@@ -24,8 +24,10 @@ import "./lib/turbo_confirm"
 import "./lib/utils/creative_link_navigation"
 import "./lib/workspace_scroll_restoration"
 import { installQuoteSourceHighlight } from "./lib/quote_source_highlight"
+import { installSlideChatBridge } from "./lib/slide_chat_bridge"
 
 installQuoteSourceHighlight()
+installSlideChatBridge()
 
 // Export controller registration
 export { registerControllers } from "./controllers"

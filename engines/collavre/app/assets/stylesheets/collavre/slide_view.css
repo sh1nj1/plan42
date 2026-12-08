@@ -294,3 +294,95 @@
   color: var(--text-color);
   text-align: center;
 }
+
+/* ─── Slide chat (modules/slide_chat) ───────────────────────────────
+   Wide screens split: the slide shrinks to the left of the chat so both stay
+   readable. Narrow screens overlay the chat as a bottom sheet over the slide. */
+#slide-chat-toggle {
+  background: none;
+  border: 0;
+  padding: 0 var(--space-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+#slide-chat {
+  --slide-chat-width: min(420px, 40vw);
+
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--slide-chat-width);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+  background: var(--surface-bg);
+}
+
+#slide-chat[hidden] {
+  display: none;
+}
+
+.slide-chat-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
+
+.slide-chat-close {
+  position: absolute;
+  top: var(--space-1);
+  left: calc(-1 * var(--space-6));
+  width: var(--space-5);
+  height: var(--space-5);
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  background: var(--surface-bg);
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+body.slide-chat-open #slide-view {
+  margin-right: var(--slide-chat-width, min(420px, 40vw));
+}
+
+body.slide-chat-open #slide-controls {
+  left: calc((100% - min(420px, 40vw)) / 2);
+}
+
+@media (max-width: 900px) {
+  #slide-chat {
+    top: auto;
+    left: 0;
+    width: auto;
+    height: 65dvh;
+    border-left: 0;
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 15%);
+  }
+
+  .slide-chat-close {
+    top: calc(-1 * var(--space-6));
+    left: auto;
+    right: var(--space-2);
+  }
+
+  /* The slide fits the space above the sheet instead of hiding behind it. */
+  body.slide-chat-open #slide-view {
+    --slide-view-height: 35dvh;
+    --slide-controls-space: 0px;
+
+    margin-right: 0;
+    font-size: 70%;
+  }
+
+  body.slide-chat-open #slide-swipe {
+    display: none;
+  }
+
+  body.slide-chat-open #slide-controls {
+    left: 50%;
+  }
+}

@@ -5,6 +5,7 @@
 import { jest } from '@jest/globals'
 import { Application } from '@hotwired/stimulus'
 import FormController from '../form_controller'
+import { quoteSlide } from '../slide_quote'
 import CommentController from '../../comment_controller'
 
 // jsdom has no CSS.escape; creative_quote uses it to build row selectors.
@@ -98,6 +99,49 @@ describe('FormController - Review Quote Chips', () => {
   // Helper accessors for the refactored store-based API
   const getQuotes = (ctrl) => ctrl._reviewStore.quotes
   const getActiveId = (ctrl) => ctrl._reviewStore.activeId
+
+  describe('quoteSlide (slide chat)', () => {
+    test('quotes a slide as a document-mode review', () => {
+      quoteSlide(controller, 11, 'Slide text', { label: 'Slide 2' })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, commentId: null, label: 'Slide 2', text: 'Slide text', type: 'review' }),
+      ])
+    })
+
+    test('ignores a slide without id or text, or one already quoted', () => {
+      quoteSlide(controller, null, 'Slide text')
+      quoteSlide(controller, 11, '')
+      expect(getQuotes(controller)).toHaveLength(0)
+
+      quoteSlide(controller, 11, 'Slide text')
+      quoteSlide(controller, '11', 'Slide text again')
+      expect(getQuotes(controller)).toHaveLength(1)
+    })
+
+    test('the next slide replaces a slide quote without feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlide(controller, 12, 'Slide three')
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+    })
+
+    test('a slide with feedback stays quoted beside the next one', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 12, 'Slide three')
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title'], [12, '']])
+    })
+
+    test('keeps quotes picked from chat messages', () => {
+      controller.appendReviewQuote(42, 'A message')
+      quoteSlide(controller, 11, 'Slide two')
+
+      expect(getQuotes(controller).map(q => q.commentId || q.creativeId)).toEqual([42, 11])
+    })
+  })
 
   describe('auto focus on open', () => {
     test('passes the original opening control to deferred autofocus', async () => {

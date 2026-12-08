@@ -10,6 +10,19 @@ function decorateInitialSlide(contentEl) {
   addTableDownloadButtons(contentEl);
 }
 
+// Top-level slides read as headings, deeper ones as body text.
+function slideTag(depth) {
+  return depth >= 1 && depth <= 3 ? 'h' + depth : 'div';
+}
+
+// Tells the slide chat (modules/slide_chat) which slide is on screen, once its
+// content is in place so the chat can quote it.
+function announceSlide(ids, index) {
+  document.dispatchEvent(new window.CustomEvent('slide-view:changed', {
+    detail: { id: ids[index], index: index, total: ids.length }
+  }));
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   var container = document.getElementById('slide-view');
   if (!container?.dataset.slideIds) return;
@@ -36,7 +49,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial slide is server-rendered (static ERB): re-tokenize its code blocks
     // and attach table download buttons, same as the JS-loaded slides below.
     decorateInitialSlide(contentEl);
+    announceSlide(ids, index);
   }
+
+  // The slide chat asks for the current slide again after an agent changed it.
+  document.addEventListener('slide-view:reload', function() { load(index, false); });
 
   function updateUrl(idx) {
     var url = new URL(window.location);
@@ -61,17 +78,8 @@ document.addEventListener('DOMContentLoaded', function() {
     fetch(url)
       .then(function(r) { return r.json(); })
       .then(function(data) {
-        var depth = data.depth || 1;
-        var tag = 'div';
-        if (depth === 1) {
-          tag = 'h1';
-        } else if (depth === 2) {
-          tag = 'h2';
-        } else if (depth === 3) {
-          tag = 'h3';
-        }
         contentEl.replaceChildren()
-        var el = document.createElement(tag);
+        var el = document.createElement(slideTag(data.depth || 1));
         el.className = 'creative-content';
         el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
         contentEl.appendChild(el);
@@ -80,6 +88,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (captionEl) {
           captionEl.textContent = data.prompt || '';
         }
+        announceSlide(ids, index);
         requestAnimationFrame(function() {
           container.scrollLeft = 0;
           container.scrollTop = 0;

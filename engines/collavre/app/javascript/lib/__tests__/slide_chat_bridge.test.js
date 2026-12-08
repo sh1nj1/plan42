@@ -1,0 +1,150 @@
+import { jest } from '@jest/globals'
+import {
+  CREATIVE_SYNCED_EVENT,
+  EMBEDDED_CLASS,
+  installSlideChatBridge,
+  isSlideChatFrame,
+  slideChatForm,
+  syncedCreativeIds,
+} from '../slide_chat_bridge'
+import { QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
+
+const ORIGIN = window.location.origin
+
+// The chat page as it runs inside the slide view's panel: jsdom's own window
+// is top-level, so stand in for one with a parent.
+function frameWindow({ search = '?slide_chat=1', form = null } = {}) {
+  const parent = { postMessage: jest.fn() }
+  return {
+    parent,
+    document,
+    location: { search, origin: ORIGIN },
+    addEventListener: window.addEventListener.bind(window),
+    Stimulus: { getControllerForElementAndIdentifier: jest.fn(() => form) },
+  }
+}
+
+function renderPopup(display = 'flex') {
+  document.body.innerHTML = `<div id="comments-popup" style="display:${display}"></div>`
+}
+
+// jsdom's MessageEvent only takes a real window as its source.
+function messageFrom(source, data, origin = ORIGIN) {
+  const event = new window.Event('message')
+  Object.defineProperties(event, { data: { value: data }, origin: { value: origin }, source: { value: source } })
+  window.dispatchEvent(event)
+}
+
+let bridge
+afterEach(() => {
+  bridge?.destroy()
+  bridge = null
+  document.body.innerHTML = ''
+  document.documentElement.classList.remove(EMBEDDED_CLASS)
+})
+
+describe('isSlideChatFrame', () => {
+  test('only a framed page opened for the slide chat', () => {
+    expect(isSlideChatFrame()).toBe(false)
+    expect(isSlideChatFrame(window)).toBe(false)
+    expect(isSlideChatFrame(frameWindow())).toBe(true)
+    expect(isSlideChatFrame(frameWindow({ search: '?slide_chat=0' }))).toBe(false)
+  })
+})
+
+describe('slideChatForm', () => {
+  test('is the chat form once the popup is open on a creative', () => {
+    const form = { creativeId: '3' }
+    expect(slideChatForm()).toBeNull()
+    expect(slideChatForm(frameWindow({ form }))).toBeNull()
+    renderPopup('none')
+    expect(slideChatForm(frameWindow({ form }))).toBeNull()
+    renderPopup()
+    expect(slideChatForm(frameWindow({ form: { creativeId: null } }))).toBeNull()
+    expect(slideChatForm({ ...frameWindow(), Stimulus: undefined })).toBeNull()
+    expect(slideChatForm(frameWindow({ form }))).toBe(form)
+  })
+})
+
+describe('syncedCreativeIds', () => {
+  test('lists every id the slide view may know the creative by', () => {
+    expect(syncedCreativeIds(null)).toEqual([])
+    expect(syncedCreativeIds({ id: 4, linked_id: 9, origin_id: null })).toEqual([ '4', '9' ])
+  })
+})
+
+describe('installSlideChatBridge', () => {
+  test('stays out of pages outside the slide chat', () => {
+    expect(installSlideChatBridge()).toBeNull()
+    expect(installSlideChatBridge(window)).toBeNull()
+    expect(document.documentElement.classList.contains(EMBEDDED_CLASS)).toBe(false)
+  })
+
+  test('marks the page as embedded', () => {
+    bridge = installSlideChatBridge(frameWindow())
+    expect(document.documentElement.classList.contains(EMBEDDED_CLASS)).toBe(true)
+  })
+
+  test('quotes the slide the parent sends', () => {
+    renderPopup()
+    const quotes = []
+    const form = {
+      creativeId: '3',
+      textareaTarget: { value: '' },
+      _reviewStore: { quotes, saveActiveFeedback: jest.fn() },
+      appendReviewQuote: jest.fn((commentId, text, options) => quotes.push({ id: 1, text, ...options })),
+    }
+    const win = frameWindow({ form })
+    bridge = installSlideChatBridge(win)
+
+    messageFrom(win.parent, { type: QUOTE_MESSAGE, creativeId: 11, text: 'Title', label: 'Slide 2' })
+
+    expect(form.appendReviewQuote).toHaveBeenCalledWith(null, 'Title', { type: 'review', creativeId: 11, label: 'Slide 2' })
+  })
+
+  test('ignores other messages, origins and windows', () => {
+    renderPopup()
+    const form = { creativeId: '3', appendReviewQuote: jest.fn() }
+    const win = frameWindow({ form })
+    bridge = installSlideChatBridge(win)
+
+    messageFrom(win.parent, { type: 'other' })
+    messageFrom(win.parent, null)
+    messageFrom(win.parent, { type: QUOTE_MESSAGE, creativeId: 1, text: 'x' }, 'https://evil.example')
+    messageFrom(window, { type: QUOTE_MESSAGE, creativeId: 1, text: 'x' })
+
+    expect(form.appendReviewQuote).not.toHaveBeenCalled()
+  })
+
+  test('drops a quote that arrives before the chat opened', () => {
+    const win = frameWindow({ form: null })
+    bridge = installSlideChatBridge(win)
+    expect(() => messageFrom(win.parent, { type: QUOTE_MESSAGE, creativeId: 1, text: 'x' })).not.toThrow()
+  })
+
+  test('reports synced creatives and applied changes to the slide view', () => {
+    const win = frameWindow()
+    bridge = installSlideChatBridge(win)
+
+    document.dispatchEvent(new window.CustomEvent(CREATIVE_SYNCED_EVENT, { detail: { creative: { id: 4, origin_id: 2 } } }))
+    document.dispatchEvent(new window.CustomEvent(CREATIVE_SYNCED_EVENT, { detail: {} }))
+    document.dispatchEvent(new window.CustomEvent('creative-history:applied', { bubbles: true }))
+
+    expect(win.parent.postMessage.mock.calls).toEqual([
+      [{ type: UPDATED_MESSAGE, creativeIds: [ '4', '2' ] }, ORIGIN],
+      [{ type: UPDATED_MESSAGE, all: true }, ORIGIN],
+    ])
+  })
+
+  test('asks for the slide quote whenever a conversation loads', () => {
+    const win = frameWindow({ form: { creativeId: '3' } })
+    bridge = installSlideChatBridge(win)
+
+    document.dispatchEvent(new window.CustomEvent('comments--list:loaded'))
+    expect(win.parent.postMessage).not.toHaveBeenCalled()
+
+    renderPopup()
+    document.dispatchEvent(new window.CustomEvent('comments--list:loaded'))
+    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
+  })
+})

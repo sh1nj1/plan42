@@ -1,0 +1,5 @@
+// postMessage types between the slide view (modules/slide_chat) and the chat
+// page in its panel (lib/slide_chat_bridge).
+export const QUOTE_MESSAGE = 'collavre:slide-chat:quote'
+export const UPDATED_MESSAGE = 'collavre:slide-chat:creative-updated'
+export const READY_MESSAGE = 'collavre:slide-chat:ready'

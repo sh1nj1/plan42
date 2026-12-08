@@ -216,3 +216,12 @@ test('an older update broadcast cannot replace a queued local row after the edit
   dispatchCreativeTreeStream(payload)
   expect(applyRowProperties).toHaveBeenCalledTimes(1)
 })
+
+test('creative tree streams announce the synced creative for the slide chat', () => {
+  const synced = []
+  document.addEventListener('collavre:creative-synced', (event) => synced.push(event.detail), { once: true })
+
+  dispatchCreativeTreeStream({ action: 'destroyed', creative: { id: 7, parent_id: 3 } })
+
+  expect(synced).toEqual([{ action: 'destroyed', creative: { id: 7, parent_id: 3 } }])
+})

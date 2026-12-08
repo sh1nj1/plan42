@@ -41,6 +41,30 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_select "body.creative-description-justified"
   end
 
+  test "slide_view offers the deck chat to users who can comment" do
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    assert_select "button#slide-chat-toggle[aria-controls=slide-chat][aria-expanded=false]"
+    assert_select "aside#slide-chat[hidden]" do |panels|
+      panel = panels.first
+      assert_equal collavre.fullscreen_creative_comments_path(@root, slide_chat: 1), panel["data-src"]
+      assert_equal "Slide %{number}", panel["data-slide-label"]
+    end
+  end
+
+  test "slide_view hides the deck chat from read-only viewers" do
+    viewer = User.create!(email: "slide_viewer@example.com", password: TEST_PASSWORD, name: "Slide Viewer")
+    CreativeShare.create!(creative: @root, user: viewer, permission: :read)
+    sign_in_as(viewer, password: TEST_PASSWORD)
+
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    assert_select "#slide-chat-toggle", count: 0
+    assert_select "#slide-chat", count: 0
+  end
+
   test "slide_view omits justification class when the preference is disabled" do
     @owner.update!(justify_creative_descriptions: false)
 
