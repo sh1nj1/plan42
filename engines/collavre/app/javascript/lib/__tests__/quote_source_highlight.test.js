@@ -3,6 +3,7 @@
  */
 import { jest } from '@jest/globals'
 import { quotesForTrigger } from '../quote_trigger'
+import { renderCommentMarkdown } from '../utils/markdown'
 import ListController from '../../controllers/comments/list_controller'
 import { registerCreativeNavigator } from '../creative_navigation'
 import {
@@ -117,6 +118,16 @@ describe('quotesForTrigger', () => {
     expect(quotes.map(quote => [quote.text, quote.scopeId])).toEqual([['beta', 1], ['Delta', 1], ['hi', null]])
   })
 
+  test('a creative anchor that names its own creative is scoped to it, not the message target', () => {
+    const item = message({ creativeId: 1, anchors: [
+      { kind: 'creative', text: 'Slide A', ranges: [], id: 2 },
+      { kind: 'creative', text: 'Slide B', ranges: [], id: 3 },
+    ] }, '<div class="comment-content"><blockquote>Slide A</blockquote><blockquote>Slide B</blockquote></div>')
+    const [first, second] = item.querySelectorAll('blockquote')
+    expect(quotesForTrigger(first).quotes[0].scopeId).toBe(2)
+    expect(quotesForTrigger(second).quotes[0].scopeId).toBe(3)
+  })
+
   test('a legacy source link uses the stored text, else the first quote', () => {
     const stored = message({ creativeId: 1, text: 'gamma' }, '<a class="comment-creative-quote-source" href="/c">s</a>')
     expect(quotesForTrigger(stored.querySelector('a')).quotes[0].text).toBe('gamma')
@@ -215,6 +226,91 @@ describe('clicking a quote', () => {
     expect(painted()).toEqual(['beta'])
     expect(row('2').scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
     expect(activeQuoteSource().trigger).toBe(quote)
+  })
+
+  test.each(['legacy', 'anchored'])('highlights the revised creative paragraph for a %s review', (type) => {
+    const old = '반복 확인 대신 이벤트로 깨우기: 이전 설명입니다.'
+    const revised = '반복 확인 대신 이벤트로 깨우기: 병합 충돌과 CI 체크 실패에도 대응합니다.'
+    const paragraph = document.createElement('p')
+    paragraph.textContent = revised
+    row('2').querySelector('.creative-content').append(paragraph)
+    const anchors = type === 'anchored'
+      ? [{ kind: 'creative', text: old, ranges: [{ id: 2, start: 0, end: old.length, text: old }] }]
+      : []
+    item = message({ creativeId: 2, review: true, anchors }, `<div class="comment-content"><blockquote>${old}</blockquote></div>`)
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted()).toEqual([revised])
+    expect(row('2').scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+  })
+
+  test.each([
+    ['Release status: **deployed** today.', 'Release status: deployed today.'],
+    ['Release status: **deployed** today.\n\nUnrelated paragraph.', 'Release status: deployed today.'],
+    ['- Release status: **deployed** today.\n\n- Unrelated item.', 'Release status: deployed today.'],
+    ['- Release status: deployed today.\n\n- Release status: rolled back.', ''],
+    ['<pre>Release status: deployed today.</pre>', ''],
+  ])('highlights the revised comment paragraph in %s', (markdown, expected) => {
+    const source = document.querySelector('[data-comment-id="50"] .comment-content')
+    source.innerHTML = renderCommentMarkdown(markdown)
+    item = message({ commentId: 50, review: true },
+      '<div class="comment-content"><blockquote>Release status: waiting for approval.</blockquote></div>')
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted().join('')).toBe(expected)
+  })
+
+  test.each([
+    [false, 'Release status: deployed.'],
+    [true, 'Release status: deployed.</p><p>Release status: rolled back.'],
+    [true, 'The quoted paragraph was removed.'],
+  ])('avoids guessing a revised paragraph (review=%s, content=%s)', (review, content) => {
+    row('2').querySelector('.creative-content').innerHTML = `<p>${content}</p>`
+    item = message({ creativeId: 2, review },
+      '<div class="comment-content"><blockquote>Release status: waiting for approval.</blockquote></div>')
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted()).toEqual([])
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+  })
+
+  test.each(['document', 'workspace'])('centers the quoted line in the %s scroll area', (layout) => {
+    const source = row('2')
+    const scroller = document.createElement(layout === 'workspace' ? 'main' : 'div')
+    const shell = document.createElement('div')
+    shell.className = 'creative-workspace-shell'
+    shell.append(scroller)
+    document.body.append(shell)
+    scroller.append(source)
+    if (layout === 'document') {
+      Object.defineProperty(document, 'scrollingElement', { configurable: true, value: scroller })
+    }
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 1200 },
+      clientTop: { value: 2 },
+      scrollBy: { value: jest.fn() },
+    })
+    scroller.getBoundingClientRect = () => ({ top: 48 })
+    Range.prototype.getClientRects = jest.fn(function () {
+      expect(this.toString()).toBe('beta')
+      return [{ top: 740, height: 20 }]
+    })
+
+    try {
+      click(quote)
+
+      const viewportTop = layout === 'workspace' ? 50 : 0
+      expect(scroller.scrollBy).toHaveBeenCalledWith({ top: 550 - viewportTop, behavior: 'smooth' })
+      expect(source.scrollIntoView).not.toHaveBeenCalled()
+      expect(painted()).toEqual(['beta'])
+    } finally {
+      delete Range.prototype.getClientRects
+      if (layout === 'document') delete document.scrollingElement
+    }
   })
 
   test('clicking the same quote again clears it', () => {
@@ -747,7 +843,7 @@ describe('activateQuoteSource', () => {
   test('a repaint after clearing is ignored', () => {
     const frames = []
     window.requestAnimationFrame.mockImplementation((cb) => { frames.push(cb); return 1 })
-    activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }])
+    activateQuoteSource([{ kind: 'creative', text: 'gamma', ranges: [], scopeId: 2 }], { scroll: false })
     row('2').querySelector('.creative-content').append(' more')
     return Promise.resolve().then(() => {
       // A second change before the frame runs is folded into it.

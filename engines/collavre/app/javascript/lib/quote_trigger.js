@@ -38,9 +38,10 @@ export function quotesForTrigger(trigger) {
   const scopeId = payload.creativeId || payload.commentId
   const anchors = (payload.anchors || []).map(anchor => ({
     ...anchor,
-    scopeId: anchor.kind === kind ? scopeId : null,
+    ...(payload.review && { review: true }),
+    scopeId: anchor.kind === kind ? (anchor.id ?? scopeId) : null,
   }))
-  const legacy = text => ({ kind, text, ranges: [], scopeId })
+  const legacy = text => ({ kind, text, ranges: [], scopeId, ...(payload.review && { review: true }) })
 
   if (trigger.tagName === 'BLOCKQUOTE') {
     const content = trigger.closest(COMMENT_BODY_SELECTOR)

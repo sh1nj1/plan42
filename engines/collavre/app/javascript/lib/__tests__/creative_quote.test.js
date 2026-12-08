@@ -380,7 +380,7 @@ describe('scrollToQuoteSource', () => {
 describe('quote anchors', () => {
   test('quoteAnchor names the source kind and keeps the ranges', () => {
     expect(quoteAnchor({ creativeId: '11', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] }))
-      .toEqual({ kind: 'creative', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] })
+      .toEqual({ kind: 'creative', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }], id: '11' })
     expect(quoteAnchor({ commentId: '4', text: 'Msg' })).toEqual({ kind: 'comment', text: 'Msg', ranges: [] })
   })
 
@@ -392,7 +392,7 @@ describe('quote anchors', () => {
 
     applyQuoteAnchors(formData, [{ creativeId: '1', text: 'a' }, { commentId: '2', text: 'b' }])
     expect(JSON.parse(formData.get('comment[quote_anchors]'))).toEqual([
-      { kind: 'creative', text: 'a', ranges: [] },
+      { kind: 'creative', text: 'a', ranges: [], id: '1' },
       { kind: 'comment', text: 'b', ranges: [] },
     ])
   })

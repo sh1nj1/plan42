@@ -69,6 +69,18 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   include SystemDragHelper
   include Html5DndHelpers
 
+  # The PC-agent guide starts once onboarding is done, which backfill decides
+  # for most fixture users; its bar would then slide in and shift the pages
+  # these tests drive. Tests that cover the guide can re-register it.
+  setup do
+    Collavre::NoticeRegistry.group(Collavre::OnboardingNotices::LOCAL_AGENT_GROUP)
+                            .each { |notice| Collavre::NoticeRegistry.unregister(notice.key) }
+  end
+
+  teardown do
+    Collavre::OnboardingNotices.register_local_agent
+  end
+
   # Helper to access engine routes
   def collavre
     Collavre::Engine.routes.url_helpers

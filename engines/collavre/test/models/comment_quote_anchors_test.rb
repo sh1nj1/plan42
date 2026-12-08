@@ -20,6 +20,22 @@ module Collavre
                    comment.reload.quote_anchors
     end
 
+    test "keeps a creative anchor's own creative id, only for creative anchors" do
+      comment = quoting_message(quote_anchors: [
+        { "kind" => "creative", "text" => "Slide A", "ranges" => [], "id" => @document.id.to_s },
+        { "kind" => "creative", "text" => "Slide B", "ranges" => [], "id" => "x" },
+        { "kind" => "creative", "text" => "Slide C", "ranges" => [], "id" => 0 },
+        { "kind" => "comment", "text" => "Msg", "ranges" => [], "id" => 9 }
+      ])
+
+      assert_equal [
+        { "kind" => "creative", "text" => "Slide A", "ranges" => [], "id" => @document.id },
+        { "kind" => "creative", "text" => "Slide B", "ranges" => [] },
+        { "kind" => "creative", "text" => "Slide C", "ranges" => [] },
+        { "kind" => "comment", "text" => "Msg", "ranges" => [] }
+      ], comment.reload.quote_anchors
+    end
+
     test "drops anchors and ranges that do not make sense" do
       comment = quoting_message(quote_anchors: [
         { "kind" => "page", "text" => "x", "ranges" => [] },

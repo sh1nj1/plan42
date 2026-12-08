@@ -11,14 +11,16 @@
 
 import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { revisedParagraph } from './revised_quote_paragraph'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
+import { storePending, takePending } from './pending_quote_source'
+import { scrollToSource } from './quote_source_scroll'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
 import { creativeNavigator } from './creative_navigation'
-import { storePending, takePending } from './quote_source_pending'
 
-export { PENDING_KEY } from './quote_source_pending'
+export { PENDING_KEY } from './pending_quote_source'
 
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
@@ -103,6 +105,10 @@ function textSegments(kind, elements, text) {
   return lines.length > 1 ? lines.flatMap(line => segmentsFor(kind, elements, line)) : []
 }
 
+function revisedSegments(quote, elements, text) {
+  return revisedParagraph(quote, elements.map(element => ({ element, body: bodyOf(quote.kind, element) })), text)
+}
+
 // A stored range when its source text is unchanged; otherwise its text is
 // looked up again in the same source, then anywhere in the quote's scope.
 function rangeSegments(quote, range, doc, scope) {
@@ -113,7 +119,8 @@ function rangeSegments(quote, range, doc, scope) {
     return [{ element, body, start: range.start, end: range.end }]
   }
   const own = element ? segmentsFor(quote.kind, [element], text) : []
-  const matches = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const exact = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const matches = exact.length ? exact : revisedSegments(quote, element ? [element] : scope, text)
   return element || matches.length ? matches : null
 }
 
@@ -126,7 +133,8 @@ export function resolveQuote(quote, doc = document) {
   const anchored = uniqueElements(ranges.map(range => sourceElement(quote.kind, range.id, doc)))
   const matches = ranges.map(range => rangeSegments(quote, range, doc, scope))
   if (matches.includes(null)) return { segments: [], blocks: [] }
-  const segments = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const exact = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const segments = exact.length || ranges.length ? exact : revisedSegments(quote, scope, quote.text)
   const blocks = segments.length
     ? uniqueElements(segments.map(segment => segment.element))
     : ranges.length ? anchored : scope.slice(0, 1)
@@ -140,14 +148,15 @@ function paint() {
   blocks.forEach(block => block.classList.add(SOURCE_CLASS))
   state.blocks = blocks
 
+  const ranges = resolved.flatMap(result => result.segments)
+    .flatMap(({ body, start, end }) => domRangesAt(body, start, end))
   const highlights = state.win.CSS?.highlights
   const Highlight = state.win.Highlight
   if (highlights && Highlight) {
-    const ranges = resolved.flatMap(result => result.segments)
-      .flatMap(({ body, start, end }) => domRangesAt(body, start, end))
     highlights.set(HIGHLIGHT_NAME, new Highlight(...ranges))
   }
   observe()
+  return ranges[0]
 }
 
 // Re-rendered source text (live edits, Lit updates, streamed messages)
@@ -202,8 +211,9 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   clearQuoteSource()
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
   trigger?.classList.add(TRIGGER_CLASS)
-  paint()
-  if (scroll) state.blocks[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  const range = paint()
+  const active = state
+  if (scroll) scrollToSource(active, range, () => state === active)
   return true
 }
 

@@ -104,6 +104,21 @@ en:
           tips:
             - "Archive a topic when it is finished — it stays readable but leaves the active list."
             - "Compressing requires write permission and an available AI agent. Collavre tries the topic's primary agent, the policy primary agent, then any AI agent shared on the Creative with comment permission."
+        local_agent:
+          title: "Register my PC agent"
+          tagline: "Use the coding CLI on your own computer as a Collavre AI agent."
+          meta_description: "Install cli-openai-proxy with a setup prompt, connect it through a reverse gateway, and register it as an AI agent in Collavre."
+          sections:
+            - heading: "1. Connect and use the agent on your PC"
+              body: "Create a setup prompt and paste it into the coding agent on your computer, such as Claude Code or Codex. The agent installs cli-openai-proxy, connects it to Collavre through a reverse gateway with a one-time token, and registers it to start automatically when the computer boots. Your computer only makes outbound connections, so no port needs to be opened."
+            - heading: "2. Register the agent"
+              body: "Create an AI agent with the CLI Proxy vendor and pick the gateway you just connected. Choose a model that matches the CLI you are signed in to. The agent then answers mentions and topics like any other agent, running on your computer."
+            - heading: "3. Push notifications (administrators)"
+              body: "System administrators can also save Firebase (FCM) settings so members get push notifications."
+          tips:
+            - "The guide starts on its own once onboarding is done. Press Follow along on this card to run it again from the first step."
+            - "A new setup prompt invalidates the token in the previous one. Tokens expire after 24 hours."
+            - "The agent can only answer while your computer is on and the proxy is running."
         inbox_notifications:
           title: "Inbox notifications"
           tagline: "Your System topic collects the updates that need your attention."

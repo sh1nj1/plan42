@@ -1669,7 +1669,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes @response.body, 'id="no-comments"'
     assert_includes @response.body, I18n.t("collavre.comments.empty_state.title")
-    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user].each do |key|
+    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user local_agent].each do |key|
       assert_includes @response.body, %(data-key="#{key}")
     end
     assert_not_includes @response.body, %(data-key="inbox_notifications")
@@ -1771,7 +1771,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_includes @response.body, I18n.t("collavre.comments.empty_state.learn_more")
-    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user].each do |key|
+    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user local_agent].each do |key|
       assert_includes @response.body, %(href="/features/#{key}?locale=en"),
                       "expected the #{key} card to link its guide in the active locale"
     end
@@ -1781,7 +1781,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
     get creative_comments_path(@creative), env: { "SCRIPT_NAME" => "/collavre" }
 
     assert_response :success
-    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user].each do |key|
+    %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user local_agent].each do |key|
       assert_includes @response.body, %(href="/collavre/features/#{key}?locale=en"),
                       "expected the #{key} card guide to retain the mount prefix"
     end
@@ -1798,7 +1798,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "index shows the minimal empty state once every card is dismissed" do
-    @user.update!(dismissed_notices: %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user])
+    @user.update!(dismissed_notices: %w[kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user local_agent])
 
     get creative_comments_path(@creative)
 
@@ -1886,6 +1886,18 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_includes @response.body, %(data-controller="comments--feature-cards comments--placeholder")
+  end
+
+  test "the PC agent card offers a follow-along button that restarts its guide" do
+    get creative_comments_path(@creative)
+
+    assert_response :success
+    assert_select ".feature-card[data-key=local_agent] a.feature-card-action[href=?][data-turbo-method=post]",
+                  collavre.onboarding_replay_path(group: :local_agent),
+                  text: I18n.t("collavre.comments.empty_state.cards.local_agent.action")
+
+    get creative_comments_path(@creative), env: { "SCRIPT_NAME" => "/collavre" }
+    assert_select "a.feature-card-action[href=?]", "/collavre/onboarding_replay?group=local_agent"
   end
 
   test "index wires the no-results message to the placeholder controller" do

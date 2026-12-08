@@ -340,6 +340,10 @@ ko:
             title: 사용자 추가
             description: 팀원이나 AI 에이전트를 이 대화에 초대해보세요.
             action: 사용자 추가
+          local_agent:
+            title: 내 PC 에이전트 등록하기
+            description: 내 컴퓨터의 코딩 CLI(Claude Code, Codex)를 연결해 Collavre의 AI 에이전트로 써보세요.
+            action: 따라해보기
           inbox_notifications:
             title: 알림이 모이는 곳
             description: 멘션, 공유, 권한 요청, 중요한 시스템 안내가 이 토픽에 모입니다.

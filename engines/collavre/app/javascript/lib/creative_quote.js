@@ -76,11 +76,14 @@ export function applyQuoteTarget(formData, { creativeId, commentId, text, quotes
 
 // Where a quote came from, stored so a click on the sent quote can highlight
 // the exact passage in its source (Comment::QuoteAnchors).
+// A creative quote keeps its own creative (id): a message quoting several
+// slides targets their common ancestor, but each quote still reveals its slide.
 export function quoteAnchor(quote) {
   return {
     kind: quote.creativeId ? 'creative' : 'comment',
     text: quote.text,
     ranges: quote.ranges || [],
+    ...(quote.creativeId && { id: quote.creativeId }),
   }
 }
 

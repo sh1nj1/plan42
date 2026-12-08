@@ -28,7 +28,7 @@ class FeatureGuideTest < ApplicationSystemTestCase
 
     assert_current_path collavre.features_path(locale: I18n.locale)
     assert_equal windows_before, page.windows.size, "the help link must not open a new window"
-    assert_selector ".feature-guide-link-card", count: 10
+    assert_selector ".feature-guide-link-card", count: 11
 
     find("a[href^='/features/mention_agent']").click
 

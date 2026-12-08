@@ -780,8 +780,9 @@ describe('FormController - Review Quote Chips', () => {
       // Every quote's source, in the order the quotes appear in the message.
       expect(JSON.parse(body.get('comment[quote_anchors]'))).toEqual([
         { kind: 'comment', text: 'message text', ranges: [] },
-        { kind: 'creative', text: 'Child A', ranges: [] },
-        { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }] },
+        // Each creative quote keeps its own creative, not the common ancestor (10).
+        { kind: 'creative', text: 'Child A', ranges: [], id: '11' },
+        { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }], id: '12' },
       ])
     })
 
@@ -805,7 +806,7 @@ describe('FormController - Review Quote Chips', () => {
 
       const body = fetchMock.mock.calls[0][1].body
       expect(JSON.parse(body.get('comment[quote_anchors]')))
-        .toEqual([{ kind: 'creative', text: 'Child A', ranges: [{ id: 11, start: 0, end: 7 }] }])
+        .toEqual([{ kind: 'creative', text: 'Child A', ranges: [{ id: 11, start: 0, end: 7 }], id: '11' }])
       expect(body.get('comment[review_type]')).toBe('question')
       expect(body.get('comment[quoted_creative_id]')).toBe('11')
       expect(body.get('comment[quoted_text]')).toBe('Child A')

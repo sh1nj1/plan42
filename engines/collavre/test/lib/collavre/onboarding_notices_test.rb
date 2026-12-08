@@ -23,7 +23,7 @@ module Collavre
       Notices::Feed.new(@user).items.map { |item| item[:key] }
     end
 
-    test "a new user walks the three missions in order" do
+    test "the PC agent guide starts as its own group once onboarding is done" do
       Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
         assert_equal %w[onboarding_first_creative], feed_keys
 
@@ -36,7 +36,11 @@ module Collavre
 
         Comment.create!(creative: @user.inbox_creative, user: @user, content: "@Kollavy: How do I use Collavre?")
         assert_equal "completed", status(:onboarding_call_agent)
-        assert_empty feed_keys
+        item = Notices::Feed.new(@user).items.sole
+        assert_equal "local_agent_connect_proxy", item[:key]
+        assert_equal Collavre::Engine.routes.url_helpers.local_agent_setup_path, item[:cta_url]
+        assert_equal "#local-agent-setup-generate, #local-agent-setup-copy", item[:target]
+        assert_equal I18n.t("collavre.notices.groups.local_agent", step: 1, total: 2), item[:tag]
       end
     end
 
@@ -116,7 +120,7 @@ module Collavre
 
         Creative.create!(user: @user, parent: root, description: "Step")
         assert_equal "completed", status(:onboarding_call_agent)
-        assert_empty feed_keys
+        assert_equal %w[local_agent_connect_proxy], feed_keys
       end
     end
 
@@ -138,12 +142,13 @@ module Collavre
         assert_equal %w[onboarding_first_creative], feed_keys
         Creative.create!(user: @user, description: "New plan")
         Creative.create!(user: @user, parent: root, description: "New step")
-        assert_empty feed_keys
+        assert_equal %w[local_agent_connect_proxy], feed_keys
 
         Notices::OnboardingReplay.call(@user)
         Creative.create!(user: @user, parent: root, description: "Another replay")
         assert_equal "pending", status(:onboarding_call_agent)
-        assert_equal %w[onboarding_call_agent], feed_keys
+        # The PC agent guide already started, so it keeps its place alongside.
+        assert_equal %w[onboarding_call_agent local_agent_connect_proxy], feed_keys
       end
     end
 
@@ -169,7 +174,7 @@ module Collavre
       agent.update!(searchable: true)
       Comment.create!(creative: root, user: @user, content: "@#{agent.name}: summarize")
 
-      assert_empty feed_keys
+      assert_equal %w[local_agent_connect_proxy], feed_keys
       assert_equal %w[completed completed completed],
                    %i[onboarding_first_creative onboarding_sub_creative onboarding_call_agent].map { |key| status(key) }
     end
@@ -213,6 +218,33 @@ module Collavre
       @user.update!(last_visited_creative: shared)
 
       assert_equal routes.creatives_path, OnboardingNotices.latest_creative_path(routes, @user)
+    end
+
+    test "the PC agent guide waits for onboarding unless the user starts it" do
+      Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+        assert_equal %w[onboarding_first_creative], feed_keys
+        assert_nil status(:local_agent_connect_proxy)
+
+        Notices::OnboardingReplay.call(@user, group: :local_agent)
+        assert_equal %w[onboarding_first_creative local_agent_connect_proxy], feed_keys
+      end
+    end
+
+    test "completing a PC agent step early does not start the guide during onboarding" do
+      Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+        UserNotice.complete!(@user, :local_agent_connect_proxy)
+        assert_equal %w[onboarding_first_creative], feed_keys
+
+        Notices::OnboardingReplay.call(@user, group: :local_agent)
+        assert_equal %w[onboarding_first_creative local_agent_connect_proxy], feed_keys
+      end
+    end
+
+    test "finishing the PC agent guide celebrates with its own message" do
+      completion = Notices::Feed.new(@user).completion(:local_agent_register)
+      assert_nil completion[:next_key]
+      assert_equal I18n.t("collavre.notices.group_done.local_agent"), completion[:group_done]
+      assert_nil Notices::Feed.new(@user).completion(:onboarding_call_agent)[:group_done]
     end
   end
 end
