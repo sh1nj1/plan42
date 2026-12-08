@@ -61,6 +61,8 @@
 
 #slide-counter {
   pointer-events: none;
+  /* The controls now carry PDD too; keep "2 / 4" on one line on phones. */
+  white-space: nowrap;
 }
 
 #slide-goto {
@@ -95,6 +97,23 @@
 }
 
 #slide-approve-toggle:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* "PDD" start (docs/features/pdd.md), right after the chat button. */
+#slide-pdd-start {
+  border: 1px solid var(--color-brand);
+  border-radius: 999px;
+  padding: 0 var(--space-2);
+  background: var(--surface-bg);
+  color: var(--color-brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#slide-pdd-start:disabled {
   cursor: progress;
   opacity: 0.6;
 }

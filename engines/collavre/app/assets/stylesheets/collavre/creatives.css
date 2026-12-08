@@ -824,35 +824,6 @@ creative-tree-row.chat-active .creative-row.selected {
     background: var(--color-brand);
 }
 
-/* "PDD" start button right after the chat button; like an empty chat button
-   it stays out of the way until the row is hovered. */
-.pdd-start-btn {
-    height: 28px;
-    padding: 0 var(--space-1);
-    font-size: 0.7em;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--text-muted);
-    visibility: hidden;
-}
-
-.pdd-start-btn:hover {
-    color: var(--color-brand);
-}
-
-@media (hover: hover) and (not (any-pointer: coarse)) {
-    .creative-row:hover .pdd-start-btn {
-        visibility: visible;
-    }
-}
-
-@media (max-width: 768px), (hover: none), (any-pointer: coarse) {
-    .pdd-start-btn {
-        visibility: visible;
-        opacity: 0.4;
-    }
-}
-
 /* Metadata popup styles — mirrors #comments-popup positioning */
 .metadata-popup {
     position: absolute;

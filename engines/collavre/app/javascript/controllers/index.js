@@ -17,7 +17,6 @@ import CreativesRowEditorController from "./creatives/row_editor_controller"
 import CreativesTreeController from "./creatives/tree_controller"
 import CreativesSyncController from "./creatives/sync_controller"
 import CreativesWriteAccessRequestController from "./creatives/write_access_request_controller"
-import CreativesPddStartController from "./creatives/pdd_start_controller"
 import CommentsLoadingController from "./comments/loading_controller"
 import CommentsListController from "./comments/list_controller"
 import CommentsFormController from "./comments/form_controller"
@@ -155,7 +154,6 @@ function registerCreativeControllers(application) {
   application.register("creatives--tree", CreativesTreeController)
   application.register("creatives--sync", CreativesSyncController)
   application.register("creatives--write-access-request", CreativesWriteAccessRequestController)
-  application.register("creatives--pdd-start", CreativesPddStartController)
 }
 
 // Chat header loop controls: the loop status button and the topic run chip.

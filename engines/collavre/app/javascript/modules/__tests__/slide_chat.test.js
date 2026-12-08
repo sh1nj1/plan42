@@ -4,7 +4,7 @@ import {
   CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
 } from '../../lib/slide_chat_messages'
 
-function renderSlideView({ chat = true, divider = false, ids = '10,11,12', parents = ',10,11', initialIndex = '1' } = {}) {
+function renderSlideView({ chat = true, divider = false, ids = '10,11,12', parents = ',10,11', initialIndex = '1', openOnLoad = false } = {}) {
   document.body.className = ''
   document.body.innerHTML = `
     <div id="slide-view" data-slide-ids="${ids}" data-slide-parent-ids="${parents}" data-initial-index="${initialIndex}">
@@ -12,7 +12,7 @@ function renderSlideView({ chat = true, divider = false, ids = '10,11,12', paren
     </div>
     ${chat ? `<button id="slide-chat-toggle" aria-expanded="false">💬</button>
     <aside id="slide-chat" hidden data-src="/creatives/10/comments/fullscreen?slide_chat=1"
-           data-slide-label="Slide %{number}" data-frame-title="Chat">${divider ? '<div class="slide-chat-divider"></div>' : ''}</aside>` : ''}
+           data-slide-label="Slide %{number}" data-frame-title="Chat"${openOnLoad ? ' data-open-on-load="true"' : ''}>${divider ? '<div class="slide-chat-divider"></div>' : ''}</aside>` : ''}
   `
 }
 
@@ -102,6 +102,27 @@ describe('installSlideChat', () => {
     messageFrom(frameWindow, { type: READY_MESSAGE, sent: true })
 
     expect(frameWindow.postMessage).not.toHaveBeenCalled()
+  })
+
+  test('opens on load after PDD start and drops ?topic_id= from the address', () => {
+    window.history.replaceState({ keep: 1 }, '', '/creatives/10/slide_view?slide=1&topic_id=42')
+    renderSlideView({ openOnLoad: true })
+    install()
+
+    expect(document.getElementById('slide-chat').hidden).toBe(false)
+    expect(document.getElementById('slide-chat-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(frameOf().getAttribute('src')).toBe('/creatives/10/comments/fullscreen?slide_chat=1')
+    expect(window.location.pathname + window.location.search).toBe('/creatives/10/slide_view?slide=1')
+    expect(window.history.state).toEqual({ keep: 1 })
+    window.history.replaceState(null, '', '/')
+  })
+
+  test('stays closed on load without the PDD start flag', () => {
+    renderSlideView()
+    install()
+
+    expect(document.getElementById('slide-chat').hidden).toBe(true)
+    expect(frameOf()).toBeNull()
   })
 
   test('reads a slide\'s ancestors within the deck from the page', () => {

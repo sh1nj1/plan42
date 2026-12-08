@@ -7,9 +7,11 @@ already presents it.
 
 ## Flow
 
-1. A writer clicks **PDD**, right after a creative's chat button. The button
-   appears for writers on creatives that are not already a deck, a slide, a
-   workflow rule, an inbox or a PDD template. On desktop it shows on row hover.
+1. A writer opens the creative's slide view and clicks **PDD** in the controls
+   under the slide, right after the chat button. The button appears for writers
+   on creatives that are not already a deck, a slide, a workflow rule, an inbox
+   or a PDD template. The creative list (the tree) has no PDD button; PDD
+   start and slide approval both live in the slide view.
 2. `POST /creatives/:id/pdd_start` (`Creatives::PddStartsController`,
    `Pdd::Starter`) requires write access to the placement and its origin. It:
    - changes the origin's type to `deck` through the ordinary type transition,
@@ -20,7 +22,8 @@ already presents it.
    - posts, as the user, an instruction asking the agent to write the deck from
      the creative's current description, following the PDD template. Ordinary
      routing then starts the agent.
-3. The chat opens. The agent creates one child per slide. Untyped creatives
+3. The slide view reloads as a deck (with its Approve controls) and opens its
+   chat on the deck's main topic, where the kickoff messages are. The agent creates one child per slide. Untyped creatives
    created under a deck, or under a slide inside a deck, become `slide`
    automatically (`Creative::Deckable`). An explicit type, a linked creative
    and a slide outside any deck keep their type.
