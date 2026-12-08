@@ -32,7 +32,7 @@ The host application is designed to be a "shell" that loads core features and op
   - `npm test`: Runs Jest tests for both host and engines (configured in `jest.config.cjs`).
 
 ## 3. Best Practices for Host Development
-- **Partials**: Extracted common UI elements (like `shared/footer`, `shared/navbar`) into partials to make them easily overridable by engines.
+- **Partials**: Extracted common UI elements (like `collavre/creatives/tree_footer`, `shared/navbar`) into partials to make them easily overridable by engines.
 - **I18n**: Use `t('app.key')` helper everywhere. Do not hardcode strings. This allows engines to change terminology (e.g., "Plan" vs "Project").
 - **Helpers**: Use `method_defined?` checks if calling engine-specific helpers or use a hook pattern.
 
