@@ -7,6 +7,7 @@ import { createEditorSession, bindSessionActions } from './creative_row_editor/s
 import { stopSessionEditingPing } from './creative_row_editor/editing_presence'
 import { bindProgressInput } from './creative_row_editor/progress_input'
 import { onLexicalChange, bindMarkdownControls } from './creative_row_editor/markdown_mode'
+import { bindSlideNotice } from './creative_row_editor/slide_lock'
 import { bindMetadataPopup } from './creative_row_editor/metadata_popup'
 import { handleUploadStateChange, uploadControls } from './creative_row_editor/upload_state'
 import { updateActionButtonStates } from './creative_row_editor/action_buttons'
@@ -190,4 +191,5 @@ function setupEditorSession() {
   bindLinkActions(session);
   bindMetadataPopup(session);
   bindMarkdownControls(session);
+  bindSlideNotice(session);
 }

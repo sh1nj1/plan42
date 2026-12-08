@@ -22,7 +22,7 @@ describe('queryEditorElements', () => {
     // Not rendered by the test skeleton.
     expect(elements.deletePopupToggle).toBeNull()
     expect(elements.toggleMarkdownBtn).toBe(document.getElementById('inline-toggle-markdown'))
-    expect(Object.keys(elements)).toHaveLength(37)
+    expect(Object.keys(elements)).toHaveLength(38)
   })
 
   test('every element is null without the form', () => {
