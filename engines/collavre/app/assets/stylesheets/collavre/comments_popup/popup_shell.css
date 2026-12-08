@@ -321,11 +321,13 @@ body.chat-fullscreen {
 }
 
 /* The slide chat page (comments/slide_chat) paints nothing but the chat, so
-   the app chrome around the popup never shows while it opens. */
-body:has(.slide-chat-page) {
+   the app chrome around the popup never shows while it opens. Only the chrome
+   is hidden: dialogs, toasts and pickers appended to <body> (lib/utils/dialog,
+   list/lightbox modals, the reaction picker) must stay visible. */
+body:has(.slide-chat-page) > nav,
+body:has(.slide-chat-page) > main,
+body:has(.slide-chat-page) #notification-permission-modal,
+body:has(.slide-chat-page) .notice-zone__stack,
+body:has(.slide-chat-page) .creative-workspace-shell > :not(#comments-popup) {
   visibility: hidden;
-}
-
-body:has(.slide-chat-page) #comments-popup {
-  visibility: visible;
 }
