@@ -13,7 +13,7 @@ module Collavre
     TURN_EVENTS = %w[comment_created async_approval claude_channel_approval].freeze
     # Events whose task opens a loop turn on its own: a comment, or the first
     # turn of a rule's `run: until_done` loop (child_added, workflow_step_completed).
-    LOOP_START_EVENTS = %w[comment_created child_added workflow_step_completed].freeze
+    LOOP_START_EVENTS = %w[comment_created child_added workflow_step_completed github_pr_opened github_pr_closed github_pr_merged].freeze
 
     def admit!(creative, topic:, generation:, comment_id:)
       config = LoopState.read(creative, topic: topic) || {}

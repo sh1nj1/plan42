@@ -209,7 +209,10 @@ module CollavreGithub
       # Process all links for this repo (same repo can be linked to multiple creatives)
       all_links = all_repository_links_for(payload)
       all_links.each do |link|
-        create_system_comment_for(link, event, payload) if link.creative && !channel_only_event?(event)
+        unless channel_only_event?(event)
+          comment = create_system_comment_for(link, event, payload)
+          PrWorkflowEvent.dispatch(event, payload, comment: comment, delivery_guid: delivery_guid)
+        end
         trigger_markdown_sync_for(link, event, payload) if link.markdown_sync_enabled?
       end
 

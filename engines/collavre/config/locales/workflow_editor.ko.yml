@@ -83,7 +83,11 @@ ko:
             workflow_step_completed: "다른 규칙 실행 완료"
             post_response: "에이전트 응답 후"
             pre_dispatch: "에이전트가 메시지를 받기 전"
+            github_pr_opened: "GitHub PR 열림"
+            github_pr_closed: "GitHub PR 머지 없이 닫힘"
+            github_pr_merged: "GitHub PR 머지됨"
           source_labels:
+            github_webhook: "GitHub 웹훅"
             comment_callback: "댓글"
             cron: "예약"
             a2a: "에이전트 간"

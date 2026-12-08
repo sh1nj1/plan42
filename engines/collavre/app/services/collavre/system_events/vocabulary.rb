@@ -21,6 +21,15 @@ module Collavre
         "workflow_step_completed" => Definition.new(
           name: "workflow_step_completed", required_keys: %w[comment creative workflow], sources: %w[workflow]
         ),
+        "github_pr_opened" => Definition.new(
+          name: "github_pr_opened", required_keys: %w[comment creative pull_request], sources: %w[github_webhook], rule_only: true
+        ),
+        "github_pr_closed" => Definition.new(
+          name: "github_pr_closed", required_keys: %w[comment creative pull_request], sources: %w[github_webhook], rule_only: true
+        ),
+        "github_pr_merged" => Definition.new(
+          name: "github_pr_merged", required_keys: %w[comment creative pull_request], sources: %w[github_webhook], rule_only: true
+        ),
         # A creative was created under, or moved into, +parent+. The new child
         # (+creative+) is where the rule runs.
         "child_added" => Definition.new(
