@@ -32,10 +32,13 @@ function activateQuote(form, quote) {
 }
 
 // While a message is edited (its quotes set aside), slides are not quoted;
-// the slide on screen is quoted again once the edit ends.
+// the slide on screen is quoted again once the edit ends. Nor while a send is
+// in flight: its success resets the form (dropping a quote and feedback added
+// meanwhile) and its failure restores the sent quotes over them. The bridge
+// quotes the slide on screen once the send settles.
 function paused(form) {
   installReviewQuoteSuspension(form)
-  return Boolean(form.editingId) || form._reviewStore.isSuspended
+  return Boolean(form.editingId) || form._reviewStore.isSuspended || Boolean(form.sending)
 }
 
 // The slide changed while its own quote waits for feedback (live refresh):

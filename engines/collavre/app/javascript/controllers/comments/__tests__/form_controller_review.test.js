@@ -1165,6 +1165,43 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).not.toContain('Too long')
     })
 
+    test('paging while a review is sending quotes the next slide only after it settles', async () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click')) // commits the feedback
+      controller.handleSend(new Event('click')) // sends the review
+
+      quoteSlide(controller, 12, 'Slide three') // paged while the review is in flight
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+      respond({ ok: true, text: () => Promise.resolve('') })
+      await settle()
+
+      quoteSlide(controller, 12, 'Slide three') // the bridge re-quotes once settled
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(getQuotes(controller)[0].text).toBe('Slide three')
+    })
+
+    test('paging while a review is sending keeps the sent review intact if it fails', async () => {
+      let fail
+      fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click'))
+      controller.handleSend(new Event('click'))
+
+      quoteSlide(controller, 12, 'Slide three')
+      fail(new Error('offline'))
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11, 12])
+    })
+
     test('closing the chat drops a failed command kept for a retry', async () => {
       await failCommand()
 
