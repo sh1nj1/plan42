@@ -109,7 +109,7 @@ en:
           tagline: "Use the coding CLI on your own computer as a Collavre AI agent."
           meta_description: "Install cli-openai-proxy with a setup prompt, connect it through a reverse gateway, and register it as an AI agent in Collavre."
           sections:
-            - heading: "1. Connect cli-openai-proxy"
+            - heading: "1. Connect and use the agent on your PC"
               body: "Create a setup prompt and paste it into the coding agent on your computer, such as Claude Code or Codex. The agent installs cli-openai-proxy, connects it to Collavre through a reverse gateway with a one-time token, and registers it to start automatically when the computer boots. Your computer only makes outbound connections, so no port needs to be opened."
             - heading: "2. Register the agent"
               body: "Create an AI agent with the CLI Proxy vendor and pick the gateway you just connected. Choose a model that matches the CLI you are signed in to. The agent then answers mentions and topics like any other agent, running on your computer."

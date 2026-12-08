@@ -56,7 +56,7 @@ en:
           tip: "Type @%{agent_name}: How do I use Collavre? and send"
           done: "Onboarding complete! 🎉"
         local_agent_connect_proxy:
-          title: "Connect cli-openai-proxy"
+          title: "Connect and use the agent on your PC"
           summary: "Bring the coding CLI on your computer into Collavre"
           body: "Paste a setup prompt into the coding agent on your computer (Claude Code, Codex, and so on). It installs cli-openai-proxy, connects it through a reverse gateway, and makes it start at boot."
           cta: "Create setup prompt"

@@ -42,6 +42,11 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
       assert_includes setup_prompt, "LaunchAgent"
       assert_includes setup_prompt, "loginctl enable-linger"
       assert_includes setup_prompt, "TUNNEL_ALLOW_INSECURE=1"
+      assert_includes setup_prompt, "PORT=<PORT>"
+      assert_includes setup_prompt, "cli-openai-proxy-www-example-com"
+      assert_includes setup_prompt, "TUNNEL_CREDENTIAL_FILE=$HOME/.cli-openai-proxy/www-example-com/tunnel-credential.json"
+      assert_includes setup_prompt, "http://127.0.0.1:<PORT>/health"
+      refute_includes setup_prompt, "127.0.0.1:3456"
       assert_equal setup_prompt, css_select("#local-agent-setup-copy").sole["data-copy-link-url-value"]
       assert_equal "pending", status(:local_agent_connect_proxy)
 
@@ -108,6 +113,15 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     post collavre.prompt_local_agent_setup_path
     assert_includes setup_prompt, "COLLAVRE_URL=http://localhost"
     refute_includes setup_prompt, "TUNNEL_ALLOW_INSECURE"
+  end
+
+  test "each Collavre instance gets its own proxy service and credential file" do
+    host! "collavre.test:43867"
+    sign_in_as(@owner, password: "password")
+    post collavre.prompt_local_agent_setup_path
+    assert_includes setup_prompt, "COLLAVRE_URL=http://collavre.test:43867"
+    assert_includes setup_prompt, "cli-openai-proxy-collavre-test-43867"
+    assert_includes setup_prompt, "$HOME/.cli-openai-proxy/collavre-test-43867/tunnel-credential.json"
   end
 
   test "agent form ignores gateways the user cannot use" do

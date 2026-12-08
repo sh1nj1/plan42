@@ -14,12 +14,19 @@ module Collavre
       @agent_gateway = setup_gateway
       @registration_token = @agent_gateway.issue_tunnel_registration_token!
       @collavre_url = request.base_url
+      @instance_id = instance_id
       @allow_insecure = request.scheme == "http" && LOOPBACK_HOSTS.exclude?(request.host)
       response.headers["Cache-Control"] = "no-store"
       render :show
     end
 
     private
+
+    # Names this Collavre's proxy service, credential file and port choice so a
+    # computer can run one proxy per Collavre instance without them colliding.
+    def instance_id
+      [ request.host, request.optional_port ].compact.join("-").parameterize
+    end
 
     # Reuses an active reverse gateway no proxy has registered with yet, so
     # asking for the prompt again does not pile up unused gateways. Disabled

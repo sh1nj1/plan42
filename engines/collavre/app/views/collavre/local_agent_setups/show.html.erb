@@ -9,12 +9,13 @@
       <div class="gateway-token" data-turbo-temporary>
         <p><%= t("collavre.local_agent_setups.show.prompt_ready", gateway: @agent_gateway.name, hours: Collavre::AgentGatewayTunnel::REGISTRATION_TOKEN_TTL.in_hours.to_i) %></p>
         <% setup_prompt = render(partial: "collavre/local_agent_setups/prompt", formats: :text,
-                                 locals: { url: @collavre_url, token: @registration_token, allow_insecure: @allow_insecure }) %>
-        <pre class="gateway-token__command" id="local-agent-setup-prompt"><%= setup_prompt %></pre>
+                                 locals: { url: @collavre_url, instance: @instance_id, token: @registration_token,
+                                           allow_insecure: @allow_insecure }) %>
+        <pre class="gateway-token__command" id="local-agent-setup-prompt"><%= String.new(setup_prompt) %></pre>
         <p>
           <button type="button" id="local-agent-setup-copy" class="btn btn-primary"
                   data-controller="copy-link" data-action="copy-link#copy"
-                  data-copy-link-url-value="<%= setup_prompt %>"
+                  data-copy-link-url-value="<%= String.new(setup_prompt) %>"
                   data-copy-link-copied-label-value="<%= t("collavre.local_agent_setups.show.copied") %>"><%= t("collavre.local_agent_setups.show.copy") %></button>
         </p>
         <p class="text-muted"><%= t("collavre.local_agent_setups.show.waiting") %></p>

@@ -56,7 +56,7 @@ ko:
           tip: "@%{agent_name}: 콜라브는 어떻게 사용하나요? 를 입력하고 전송하세요"
           done: "온보딩 완료! 🎉"
         local_agent_connect_proxy:
-          title: "cli-openai-proxy 연결"
+          title: "내 PC의 에이전트 연결해서 사용하기"
           summary: "내 컴퓨터의 코딩 CLI를 Collavre로 가져와요"
           body: "내 컴퓨터의 코딩 에이전트(Claude Code, Codex 등)에 설치 프롬프트를 붙여 넣으세요. cli-openai-proxy를 설치하고 역방향 게이트웨이로 연결한 뒤 컴퓨터를 켤 때 자동으로 시작되게 설정해요."
           cta: "설치 프롬프트 만들기"
