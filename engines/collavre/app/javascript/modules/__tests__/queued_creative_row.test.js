@@ -105,8 +105,8 @@ test('only the latest completion of a save that wrote progress requests a refetc
   const release = jest.fn()
   document.addEventListener('creative-sync:refetch', refetch)
   document.addEventListener('creative-sync:release', release)
-  const superseded = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), true)
-  const latest = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), true)
+  const superseded = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), { persistProgress: true })
+  const latest = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), { persistProgress: true })
 
   expect(superseded()).toBe(false)
   expect(refetch).not.toHaveBeenCalled()
@@ -116,6 +116,30 @@ test('only the latest completion of a save that wrote progress requests a refetc
 
   expect(refetch).toHaveBeenCalledTimes(1)
   expect(release).not.toHaveBeenCalled()
+})
+
+// Editing an approved PDD slide sends it back to review on the server; the
+// saving tab gets no broadcast for that, so the save ends in a refetch.
+test.each([
+  [1, { progress: 0 }, 'refetch'],
+  [0, { progress: 0.5 }, 'release'],
+  [1, { progress: 1 }, 'release'],
+  [1, {}, 'release'],
+  [undefined, { progress: 0 }, 'release']
+])('a text save sent with progress %s answered %o dispatches %s', (sent, data, event) => {
+  document.body.innerHTML = '<creative-tree-row><div class="creative-tree"></div></creative-tree-row>'
+  const tree = document.querySelector('.creative-tree')
+  const refetch = jest.fn()
+  const release = jest.fn()
+  document.addEventListener('creative-sync:refetch', refetch)
+  document.addEventListener('creative-sync:release', release)
+
+  expect(queuedCreativeCompletion(tree, jest.fn(), jest.fn(), { progress: sent })(data)).toBe(true)
+  document.removeEventListener('creative-sync:refetch', refetch)
+  document.removeEventListener('creative-sync:release', release)
+
+  expect(refetch).toHaveBeenCalledTimes(event === 'refetch' ? 1 : 0)
+  expect(release).toHaveBeenCalledTimes(event === 'release' ? 1 : 0)
 })
 
 test.each([
@@ -146,7 +170,7 @@ function settle(tree, progressChanged = false) {
   const release = jest.fn()
   document.addEventListener('creative-sync:refetch', refetch)
   document.addEventListener('creative-sync:release', release)
-  const complete = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), progressChanged)
+  const complete = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), { persistProgress: progressChanged })
   const settled = complete()
   document.removeEventListener('creative-sync:refetch', refetch)
   document.removeEventListener('creative-sync:release', release)
@@ -158,7 +182,7 @@ function settle(tree, progressChanged = false) {
 test('a text save that supersedes a progress save still ends in one refetch', () => {
   document.body.innerHTML = '<creative-tree-row creative-id="1"><div class="creative-tree"></div></creative-tree-row>'
   const tree = document.querySelector('.creative-tree')
-  const superseded = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), true)
+  const superseded = queuedCreativeCompletion(tree, jest.fn(), jest.fn(), { persistProgress: true })
 
   const first = settle(tree)
   expect(superseded()).toBe(false)
