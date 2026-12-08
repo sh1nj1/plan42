@@ -382,6 +382,13 @@
     cursor: pointer;
 }
 
+.comment-content blockquote.quote-trigger-active,
+.comment-quoted-block.quote-trigger-active > .comment-quoted-text {
+    background-color: var(--color-highlight);
+    border-left-color: transparent;
+    color: var(--color-text);
+}
+
 .comment-creative-quote-source.quote-trigger-active {
     color: var(--color-active);
 }
