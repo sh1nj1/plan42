@@ -28,7 +28,8 @@ thin agent entry point that indexes into this directory.
 
 - [features/token-usage.md](features/token-usage.md) — provider token usage reporting.
 - [features/pdd.md](features/pdd.md) — PPT Driven Development: decks, slides,
-  the per-user PDD template and System Creative Contexts.
+  the per-user PDD template and System Creative Contexts, slide approval,
+  implementation on approval and slide sync from merged PRs.
 
 ## Building & Contributing
 
