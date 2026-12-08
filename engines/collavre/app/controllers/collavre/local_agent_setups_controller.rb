@@ -25,7 +25,7 @@ module Collavre
     # Names this Collavre's proxy service, credential file and port choice so a
     # computer can run one proxy per Collavre instance without them colliding.
     def instance_id
-      [ request.host, request.optional_port ].compact.join("-").parameterize
+      [ request.host, request.optional_port ].compact.join("-").downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-|-\z/, "")
     end
 
     # Reuses an active reverse gateway no proxy has registered with yet, so

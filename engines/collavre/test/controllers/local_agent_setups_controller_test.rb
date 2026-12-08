@@ -124,6 +124,12 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_includes setup_prompt, "$HOME/.cli-openai-proxy/collavre-test-43867/tunnel-credential.json"
   end
 
+  test "the instance id accepts the binary host string a live server passes" do
+    controller = Collavre::LocalAgentSetupsController.new
+    controller.request = ActionDispatch::TestRequest.create("HTTP_HOST" => "Box.Tail-Net.ts.net:43867".b)
+    assert_equal "box-tail-net-ts-net-43867", controller.send(:instance_id)
+  end
+
   test "agent form ignores gateways the user cannot use" do
     sign_in_as(@owner, password: "password")
     other = create_reverse_gateway(owner: users(:three))
