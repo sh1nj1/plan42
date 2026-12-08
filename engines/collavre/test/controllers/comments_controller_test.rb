@@ -335,6 +335,7 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
 
     system_comment = @creative.comments.order(:id).last
     assert_nil system_comment.user
+    assert_equal @creative.main_topic.id, system_comment.topic_id
     first_child = @creative.children.order(:id).first
     expected_title = ActionController::Base.helpers.strip_tags(first_child.description).strip
     expected_message = I18n.t(
@@ -343,6 +344,22 @@ class CommentsControllerTest < ActionDispatch::IntegrationTest
       url: creative_path(first_child)
     )
     assert_equal expected_message, system_comment.content
+  end
+
+  test "conversion posts the system comment in the source topic" do
+    topic = @creative.topics.create!(name: "Conversion", user: @user)
+    comment = @creative.comments.create!(content: "- Topic task", user: @user, topic: topic)
+
+    main_topic = @creative.main_topic
+    assert_no_difference(-> { @creative.comments.where(topic: main_topic).count }) do
+      post convert_creative_comment_path(@creative, comment)
+    end
+
+    assert_response :no_content
+    assert_not Comment.exists?(comment.id)
+    system_comment = @creative.comments.where(topic: topic).sole
+    assert_nil system_comment.user
+    assert_includes system_comment.content, creative_path(@creative.children.sole)
   end
 
   test "creative admin can convert another user's comment" do
