@@ -7,6 +7,7 @@ import { Application } from '@hotwired/stimulus'
 import FormController from '../form_controller'
 import { quoteSlide, quoteSlideSelection } from '../slide_quote'
 import CommentController from '../../comment_controller'
+import chatDrafts from '../../../lib/chat_drafts'
 
 // jsdom has no CSS.escape; creative_quote uses it to build row selectors.
 if (!globalThis.CSS?.escape) {
@@ -905,6 +906,23 @@ describe('FormController - Review Quote Chips', () => {
       expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title']])
       expect(controller.textareaTarget.value).toBe('Shorten the title')
       expect(resumed).toHaveBeenCalledTimes(1)
+    })
+
+    test('starting an edit leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+
+      controller.startEditing({ id: 7, content: 'Old message' })
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      controller.handleCancel(new Event('click'))
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.feedback)).toEqual(['Shorten the title'])
     })
 
     test('cancelling an edit brings the slide quote back', () => {
