@@ -28,7 +28,7 @@ describe('TopicsController create-button placement', () => {
   beforeEach(() => {
     container = document.createElement('div')
     container.innerHTML = `
-      <div id="topics" data-controller="comments--topics">
+      <div id="topics" data-controller="comments--topics" data-action="keydown.ctrl+t@window->comments--topics#openTopicInputFromShortcut">
         <div class="comment-topics-bar">
           <div data-comments--topics-target="list" class="comment-topics-list"
                data-new-topic-placeholder="New Topic"></div>
@@ -55,6 +55,55 @@ describe('TopicsController create-button placement', () => {
     document.body.innerHTML = ''
     application.stop()
     jest.clearAllMocks()
+  })
+
+  describe('Ctrl+T', () => {
+    const pressShortcut = (options = {}) => {
+      const event = new KeyboardEvent('keydown', {
+		key: 't', ctrlKey: true, bubbles: true, cancelable: true, ...options,
+      })
+      document.body.dispatchEvent(event)
+      return event
+    }
+
+    beforeEach(() => {
+      controller.renderTopics(TOPICS, true, true)
+      controller.creationContainerTarget.checkVisibility = jest.fn(() => true)
+    })
+
+    test('opens the inline input and preserves its draft on a second press', () => {
+      expect(pressShortcut().defaultPrevented).toBe(true)
+      const input = controller.creationContainerTarget.querySelector('.topic-input')
+      input.value = 'Draft topic'
+
+      expect(pressShortcut().defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(input)
+      expect(input.value).toBe('Draft topic')
+    })
+
+    test.each([
+      ['without permission', () => controller.renderTopics(TOPICS, false, false)],
+      ['with chat hidden or collapsed', () => controller.creationContainerTarget.checkVisibility.mockReturnValue(false)],
+      ['after switching chats', () => { controller.creativeIdValue = '77' }],
+      ['while submitting', () => { controller.creating = true }],
+      ['without a creation container', () => controller.creationContainerTarget.remove()],
+    ])('ignores the shortcut %s', (_condition, arrange) => {
+      arrange()
+      expect(pressShortcut().defaultPrevented).toBe(false)
+      expect(document.querySelector('.topic-input')).toBeNull()
+    })
+
+    test('ignores composing and plain T keypresses', () => {
+      expect(pressShortcut({ isComposing: true }).defaultPrevented).toBe(false)
+      expect(pressShortcut({ ctrlKey: false }).defaultPrevented).toBe(false)
+      expect(document.querySelector('.topic-input')).toBeNull()
+    })
+
+    test('respects a handler that already consumed the shortcut', () => {
+      document.body.addEventListener('keydown', event => event.preventDefault(), { once: true })
+      pressShortcut()
+      expect(document.querySelector('.topic-input')).toBeNull()
+    })
   })
 
   test('renders the create button outside the scrolling strip, left of the topic-list button', () => {
