@@ -421,11 +421,13 @@ describe('the source link', () => {
     expect(cancellations).toEqual([false, true, false])
   })
 
-  test('navigates and waits for every quote when only one source is present', async () => {
-    const anchors = [
+  test.each([false, true])('waits for every creative source after navigation (mixed quotes: %s)', async (mixed) => {
+    const creativeAnchors = [
       { kind: 'creative', text: 'beta', ranges: [{ id: 2, start: 6, end: 10 }] },
       { kind: 'creative', text: 'Omega', ranges: [{ id: 404, start: 0, end: 5 }] },
     ]
+    const commentAnchor = { kind: 'comment', text: 'hello', ranges: [{ id: 50, start: 11, end: 16 }] }
+    const anchors = mixed ? [commentAnchor, ...creativeAnchors] : creativeAnchors
     const item = message({ creativeId: 1, anchors, url: '/creatives/1' },
       '<a class="comment-creative-quote-source" href="/creatives/1">src</a>')
     const link = item.querySelector('a')
@@ -439,7 +441,8 @@ describe('the source link', () => {
     expect(intercepted).toBe(false)
     expect(activeQuoteSource()).toBeNull()
     expect(JSON.parse(window.sessionStorage.getItem(PENDING_KEY)).quotes)
-      .toEqual(anchors.map(anchor => ({ ...anchor, scopeId: 1 })))
+      .toEqual(creativeAnchors.map(anchor => ({ ...anchor, scopeId: 1 })))
+    document.querySelector('[data-comment-id="50"]').remove()
     expect(applyPendingQuoteSource()).toBe(false)
     expect(activeQuoteSource()).toBeNull()
 

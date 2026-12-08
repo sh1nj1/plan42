@@ -329,8 +329,10 @@ function handleTrigger(event, trigger, doc, win) {
 
   // The source is elsewhere: open the quoted creative, then highlight there.
   clearQuoteSource()
-  if (!quotes.some(quote => quote.kind === 'creative') || !payload.url) return
-  storePending(quotes, win)
+  // The destination has its own chat, so only carry document sources across.
+  const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
+  if (!creativeQuotes.length || !payload.url) return
+  storePending(creativeQuotes, win)
   if (!isLink) visit(payload.url, win)
 }
 
