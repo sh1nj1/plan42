@@ -11,17 +11,19 @@
 
 import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { revisedParagraph } from './revised_quote_paragraph'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
+import { storePending, takePending } from './pending_quote_source'
 import { scrollToSource } from './quote_source_scroll'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
 
+export { PENDING_KEY } from './pending_quote_source'
+
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
 export const TRIGGER_CLASS = 'quote-trigger-active'
-export const PENDING_KEY = 'collavre:pending-quote-source'
-const PENDING_TTL_MS = 30000
 const PENDING_WAIT_MS = 8000
 
 const ROW_SELECTOR = 'creative-tree-row'
@@ -102,6 +104,10 @@ function textSegments(kind, elements, text) {
   return lines.length > 1 ? lines.flatMap(line => segmentsFor(kind, elements, line)) : []
 }
 
+function revisedSegments(quote, elements, text) {
+  return revisedParagraph(quote, elements.map(element => ({ element, body: bodyOf(quote.kind, element) })), text)
+}
+
 // A stored range when its source text is unchanged; otherwise its text is
 // looked up again in the same source, then anywhere in the quote's scope.
 function rangeSegments(quote, range, doc, scope) {
@@ -112,7 +118,8 @@ function rangeSegments(quote, range, doc, scope) {
     return [{ element, body, start: range.start, end: range.end }]
   }
   const own = element ? segmentsFor(quote.kind, [element], text) : []
-  const matches = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const exact = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const matches = exact.length ? exact : revisedSegments(quote, element ? [element] : scope, text)
   return element || matches.length ? matches : null
 }
 
@@ -125,7 +132,8 @@ export function resolveQuote(quote, doc = document) {
   const anchored = uniqueElements(ranges.map(range => sourceElement(quote.kind, range.id, doc)))
   const matches = ranges.map(range => rangeSegments(quote, range, doc, scope))
   if (matches.includes(null)) return { segments: [], blocks: [] }
-  const segments = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const exact = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const segments = exact.length || ranges.length ? exact : revisedSegments(quote, scope, quote.text)
   const blocks = segments.length
     ? uniqueElements(segments.map(segment => segment.element))
     : ranges.length ? anchored : scope.slice(0, 1)
@@ -205,29 +213,6 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   const active = state
   if (scroll) scrollToSource(active, range, () => state === active)
   return true
-}
-
-function storePending(quotes, win, commentId = null) {
-  try {
-    const plain = quotes.map(({ kind, text, ranges, scopeId }) => ({ kind, text, ranges, scopeId }))
-    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now(), commentId }))
-  } catch {
-    // Storage unavailable (private mode): the page opens without the highlight.
-  }
-}
-
-function takePending(win, commentId) {
-  try {
-    const raw = win.sessionStorage.getItem(PENDING_KEY)
-    if (!raw) return null
-    const pending = JSON.parse(raw)
-    const fresh = Date.now() - pending.at <= PENDING_TTL_MS
-    if (fresh && String(pending.commentId ?? '') !== String(commentId ?? '')) return null
-    win.sessionStorage.removeItem(PENDING_KEY)
-    return fresh ? pending.quotes : null
-  } catch {
-    return null
-  }
 }
 
 function visit(url, win) {
