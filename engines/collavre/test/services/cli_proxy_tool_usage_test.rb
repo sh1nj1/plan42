@@ -317,6 +317,43 @@ class CliProxyToolUsageTest < ActiveSupport::TestCase
       arguments_digest: Collavre::ToolUsage.arguments_digest(arguments), succeeded: succeeded)
   end
 
+  test "meta tool results replace only the workspace row matching their target and full wrapper arguments" do
+    arguments = { action: "run", tool_name: "cron_list", arguments: { creative_id: 1 } }
+    unrelated = mcp_row("cron_list", workspace_id: 7, at: 30.seconds.ago, arguments: { creative_id: 1 })
+    recorder = Collavre::ToolUsage::CliProxyRecorder.new(context: {}, execution_id: "exec-meta",
+      agent_workspace: Struct.new(:id).new(7), since: 1.minute.ago)
+
+    %w[mcp__workspace__meta_tool workspace.meta_tool].zip(%w[cron_list meta_tool]).each do |alias_name, stored_name|
+      row = mcp_row(stored_name, workspace_id: 7, at: Time.current, arguments: arguments)
+      recorder.observe(event(alias_name, "call", alias_name, input: arguments.deep_stringify_keys))
+      2.times { recorder.observe(event(alias_name, "result", alias_name, ok: true)) }
+      refute Collavre::ToolUsage.exists?(row.id)
+    end
+
+    assert_equal [ unrelated.id ], Collavre::ToolUsage.where(source: "mcp").pluck(:id)
+    assert_equal %w[cron_list cron_list], Collavre::ToolUsage.where(source: "cli_proxy").order(:id).pluck(:tool_name)
+  end
+
+  test "clipped meta tool input keeps the wrapper name without replacing a discovery row" do
+    arguments = { action: "get", tool_name: "cron_list" }
+    discovery = mcp_row("meta_tool", workspace_id: 7, at: Time.current, arguments: arguments)
+    recorder = Collavre::ToolUsage::CliProxyRecorder.new(context: {}, execution_id: "exec-clipped-meta",
+      agent_workspace: Struct.new(:id).new(7), since: 1.minute.ago)
+
+    recorder.observe(event("clipped", "call", "workspace.meta_tool", input: '{"action":"run"… [truncated 9000 bytes]'))
+    recorder.observe(event("clipped", "result", "workspace.meta_tool", ok: true))
+
+    assert Collavre::ToolUsage.exists?(discovery.id)
+    assert_equal "workspace.meta_tool", Collavre::ToolUsage.where(source: "cli_proxy").sole.tool_name
+
+    recorder.observe(event("get", "call", "workspace.meta_tool", input: arguments))
+    recorder.observe(event("get", "result", "workspace.meta_tool", ok: true))
+
+    refute Collavre::ToolUsage.exists?(discovery.id)
+    assert_equal %w[workspace.meta_tool workspace.meta_tool],
+      Collavre::ToolUsage.where(source: "cli_proxy").order(:id).pluck(:tool_name)
+  end
+
   test "among identical /mcp calls a proxy result replaces one with the same outcome" do
     arguments = { id: 1 }
     succeeded_row = mcp_row("creatives_update", workspace_id: 7, at: 30.seconds.ago, arguments: arguments)

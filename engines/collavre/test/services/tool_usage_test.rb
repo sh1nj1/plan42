@@ -98,6 +98,35 @@ class ToolUsageTest < ActiveSupport::TestCase
     assert_nil untagged.arguments_digest
   end
 
+  test "meta tool usage resolves only execution actions with a valid target name" do
+    usage = Collavre::ToolUsage
+    assert_equal "cron_list", usage.resolved_tool_name("meta_tool", { action: "run", tool_name: "cron_list" })
+    assert_equal "cron_list", usage.resolved_tool_name("meta_tool", { "action" => "call", "tool_name" => "cron_list" })
+
+    %w[list search get list_summary unknown].each do |action|
+      assert_equal "meta_tool", usage.resolved_tool_name("meta_tool", { action: action, tool_name: "cron_list" })
+    end
+    [ nil, "", "  ", [], 1 ].each do |target|
+      assert_equal "meta_tool", usage.resolved_tool_name("meta_tool", { action: "run", tool_name: target })
+    end
+    assert_equal "meta_tool", usage.resolved_tool_name("meta_tool", "clipped")
+    assert_equal "direct_tool", usage.resolved_tool_name("direct_tool", { action: "run", tool_name: "cron_list" })
+  end
+
+  test "the FastMcp meta tool entry point records its target and the wrapped failure once" do
+    arguments = { action: "run", tool_name: "cron_list", arguments: { creative_id: 0 } }
+    @agent.update!(tools: %w[meta_tool cron_list])
+    workspace = Struct.new(:id, :agent).new(42, @agent)
+    Collavre::Current.set(user: @requester, mcp_agent_workspace: workspace) do
+      result, = Mcp::MetaTool.new.call_with_schema_validation!(**arguments)
+      assert_equal "Creative not found", result.dig(:result, :error)
+    end
+
+    row = Collavre::ToolUsage.sole
+    assert_equal [ "mcp", "cron_list", false ], [ row.source, row.tool_name, row.succeeded ]
+    assert_equal Collavre::ToolUsage.arguments_digest(arguments), row.arguments_digest
+  end
+
   test "arguments digest ignores key order and key type but not values" do
     digest = Collavre::ToolUsage.arguments_digest(b: [ { y: 1.0, x: "a" } ], a: nil)
 

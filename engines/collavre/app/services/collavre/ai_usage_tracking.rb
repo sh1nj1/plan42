@@ -69,7 +69,8 @@ module Collavre
     def start_tool_usage(tool_call)
       return unless @usage_recorder
 
-      @pending_tool_usage = { name: tool_call.name, started_at: Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      name = ToolUsage.resolved_tool_name(tool_call.name, tool_call.arguments)
+      @pending_tool_usage = { name: name, started_at: Process.clock_gettime(Process::CLOCK_MONOTONIC) }
     end
 
     # Tool rows share the LLM rows' execution_id so both join by execution.

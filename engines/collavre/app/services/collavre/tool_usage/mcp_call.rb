@@ -35,7 +35,7 @@ module Collavre
       def self.record(tool_name, arguments, succeeded, duration_ms)
         workspace = Current.mcp_agent_workspace
         Recorder.new(context: context(Current.user, workspace), source: SOURCE, agent_workspace: workspace).record(
-          tool_name: tool_name, succeeded: succeeded, duration_ms: duration_ms,
+          tool_name: ToolUsage.resolved_tool_name(tool_name, arguments), succeeded: succeeded, duration_ms: duration_ms,
           arguments_digest: workspace && ToolUsage.arguments_digest(arguments)
         )
       rescue StandardError => e
