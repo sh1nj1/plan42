@@ -54,6 +54,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // The slide chat asks for the current slide again after an agent changed it.
   document.addEventListener('slide-view:reload', function() { load(index, false); });
+  // ← / → typed in the slide chat, whose frame keeps the keys from this window.
+  document.addEventListener('slide-view:navigate', function(e) { load(index + e.detail.step, true); });
 
   function updateUrl(idx) {
     var url = new URL(window.location);

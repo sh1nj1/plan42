@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals'
 import { installSlideChat, slideLabel, slideQuoteText } from '../slide_chat'
-import { QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
+import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
 
 function renderSlideView({ chat = true, ids = '10,11,12', initialIndex = '1' } = {}) {
   document.body.className = ''
@@ -166,6 +166,24 @@ describe('installSlideChat', () => {
     expect(reload).toHaveBeenCalledTimes(2)
 
     document.removeEventListener('slide-view:reload', reload)
+  })
+
+  test('pages the slide view when ← / → is pressed in the chat', () => {
+    renderSlideView()
+    install()
+    document.getElementById('slide-chat-toggle').click()
+    const frameWindow = stubFrameWindow()
+    const steps = []
+    const record = event => steps.push(event.detail.step)
+    document.addEventListener('slide-view:navigate', record)
+
+    messageFrom(frameWindow, { type: NAVIGATE_MESSAGE, step: 1 })
+    messageFrom(frameWindow, { type: NAVIGATE_MESSAGE, step: -1 })
+    messageFrom(frameWindow, { type: NAVIGATE_MESSAGE, step: 5 })
+    messageFrom(frameWindow, { type: NAVIGATE_MESSAGE })
+    expect(steps).toEqual([ 1, -1 ])
+
+    document.removeEventListener('slide-view:navigate', record)
   })
 
   test('ignores messages from other origins, other windows, or before the frame exists', () => {

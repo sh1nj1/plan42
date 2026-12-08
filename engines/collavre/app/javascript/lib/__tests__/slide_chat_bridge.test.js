@@ -5,9 +5,10 @@ import {
   installSlideChatBridge,
   isSlideChatFrame,
   slideChatForm,
+  slideStep,
   syncedCreativeIds,
 } from '../slide_chat_bridge'
-import { QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
+import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
 
 const ORIGIN = window.location.origin
 
@@ -70,6 +71,37 @@ describe('syncedCreativeIds', () => {
   test('lists every id the slide view may know the creative by', () => {
     expect(syncedCreativeIds(null)).toEqual([])
     expect(syncedCreativeIds({ id: 4, linked_id: 9, origin_id: null })).toEqual([ '4', '9' ])
+  })
+})
+
+describe('slideStep', () => {
+  const key = (keyName, target, init = {}) => ({ key: keyName, target, defaultPrevented: false, ...init })
+  const field = (tagName, value = '') => ({ tagName, value })
+
+  test('pages by ← / → outside text fields and in empty ones', () => {
+    expect(slideStep(key('ArrowRight', document.body))).toBe(1)
+    expect(slideStep(key('ArrowLeft', null))).toBe(-1)
+    expect(slideStep(key('ArrowLeft', field('TEXTAREA')))).toBe(-1)
+    expect(slideStep(key('ArrowRight', field('INPUT')))).toBe(1)
+    expect(slideStep(key('ArrowRight', { isContentEditable: true, textContent: '' }))).toBe(1)
+  })
+
+  test('leaves the arrows to text being written', () => {
+    expect(slideStep(key('ArrowLeft', field('TEXTAREA', 'typo')))).toBe(0)
+    expect(slideStep(key('ArrowRight', { isContentEditable: true, textContent: 'x' }))).toBe(0)
+    expect(slideStep(key('ArrowRight', field('SELECT')))).toBe(0)
+  })
+
+  test('ignores other keys, modified arrows, composition and handled keys', () => {
+    const body = document.body
+    expect(slideStep(key('ArrowUp', body))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { altKey: true }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { ctrlKey: true }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { metaKey: true }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { shiftKey: true }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { isComposing: true }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { keyCode: 229 }))).toBe(0)
+    expect(slideStep(key('ArrowLeft', body, { defaultPrevented: true }))).toBe(0)
   })
 })
 
@@ -155,5 +187,28 @@ describe('installSlideChatBridge', () => {
 
     document.getElementById('comments-popup').dispatchEvent(new window.CustomEvent('comments--form:submit-settled'))
     expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
+  })
+
+  test('asks the slide view to page on ← / → from an empty chat input', () => {
+    const win = frameWindow()
+    bridge = installSlideChatBridge(win)
+    document.body.innerHTML = '<textarea></textarea>'
+    const textarea = document.querySelector('textarea')
+    const press = (keyName) => {
+      const event = new window.KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })
+      textarea.dispatchEvent(event)
+      return event
+    }
+
+    expect(press('ArrowRight').defaultPrevented).toBe(true)
+    press('ArrowLeft')
+    textarea.value = 'feedback'
+    expect(press('ArrowLeft').defaultPrevented).toBe(false)
+    press('Enter')
+
+    expect(win.parent.postMessage.mock.calls).toEqual([
+      [{ type: NAVIGATE_MESSAGE, step: 1 }, ORIGIN],
+      [{ type: NAVIGATE_MESSAGE, step: -1 }, ORIGIN],
+    ])
   })
 })

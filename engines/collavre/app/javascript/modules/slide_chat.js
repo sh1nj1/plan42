@@ -4,8 +4,9 @@
 //
 //   slide view  --quote-->         chat: quote the slide on screen
 //   chat        --slide-updated--> slide view: reload it when it changed
+//   chat        --navigate-->      slide view: ← / → from the chat input
 
-import { QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../lib/slide_chat_messages'
+import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../lib/slide_chat_messages'
 
 const QUOTE_LENGTH = 500
 
@@ -83,6 +84,8 @@ class SlideChat {
       if (this.open) this.quoteCurrentSlide()
     } else if (data.type === UPDATED_MESSAGE && updatesSlide(data, this.slide)) {
       this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:reload'))
+    } else if (data.type === NAVIGATE_MESSAGE && (data.step === 1 || data.step === -1)) {
+      this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:navigate', { detail: { step: data.step } }))
     }
   }
 

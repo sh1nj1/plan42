@@ -95,6 +95,11 @@ test('announces each slide for the slide chat and reloads it on request', async 
     await settle()
     expect(fetchMock).toHaveBeenCalledWith('/creatives/2.json')
     expect(announced[2]).toEqual({id: 2, index: 1, total: 2})
+
+    document.dispatchEvent(new window.CustomEvent('slide-view:navigate', {detail: {step: -1}}))
+    await settle()
+    expect(announced.at(-1)).toEqual({id: 1, index: 0, total: 2})
+    expect(fetchMock).toHaveBeenLastCalledWith('/creatives/1.json')
   } finally {
     document.removeEventListener('slide-view:changed', record)
     globalThis.requestAnimationFrame = animationFrame

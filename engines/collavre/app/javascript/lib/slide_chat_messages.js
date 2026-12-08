@@ -3,3 +3,4 @@
 export const QUOTE_MESSAGE = 'collavre:slide-chat:quote'
 export const UPDATED_MESSAGE = 'collavre:slide-chat:creative-updated'
 export const READY_MESSAGE = 'collavre:slide-chat:ready'
+export const NAVIGATE_MESSAGE = 'collavre:slide-chat:navigate'

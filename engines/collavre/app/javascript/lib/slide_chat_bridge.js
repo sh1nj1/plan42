@@ -3,7 +3,7 @@
 // slide the parent shows and tells the parent when a creative changed, so an
 // agent's edit to the slide appears without leaving the chat.
 
-import { QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
+import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
 import { quoteSlide } from '../controllers/comments/slide_quote'
 
 export const EMBEDDED_CLASS = 'slide-chat-embedded'
@@ -30,6 +30,30 @@ export function slideChatForm(win = window) {
 export function syncedCreativeIds(creative) {
   if (!creative) return []
   return [ creative.id, creative.linked_id, creative.origin_id ].filter(Boolean).map(String)
+}
+
+const SLIDE_STEPS = { ArrowLeft: -1, ArrowRight: 1 }
+const TEXT_FIELDS = [ 'TEXTAREA', 'INPUT' ]
+
+// Keys an IME is composing, modified arrows (Alt+← is the chat's own back) and
+// keys something else already handled are not paging.
+function plainKey(event) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false
+  return !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+}
+
+// Whether the arrows have nowhere else to go: outside any field, or in an empty
+// text field, where the caret cannot move.
+function arrowsFree(target) {
+  if (target?.isContentEditable) return !target.textContent
+  if (TEXT_FIELDS.includes(target?.tagName)) return !target.value
+  return target?.tagName !== 'SELECT'
+}
+
+// ← / → in the chat page the slide, unless text being written needs them.
+export function slideStep(event) {
+  const step = SLIDE_STEPS[event.key] || 0
+  return step && plainKey(event) && arrowsFree(event.target) ? step : 0
 }
 
 export function installSlideChatBridge(win = window) {
@@ -65,5 +89,12 @@ export function installSlideChatBridge(win = window) {
   }
   doc.addEventListener(LIST_LOADED_EVENT, requestQuote, { signal })
   doc.addEventListener(SUBMIT_SETTLED_EVENT, requestQuote, { signal, capture: true })
+
+  doc.addEventListener('keydown', (event) => {
+    const step = slideStep(event)
+    if (!step) return
+    event.preventDefault()
+    post({ type: NAVIGATE_MESSAGE, step })
+  }, { signal })
   return { destroy: () => listening.abort() }
 }
