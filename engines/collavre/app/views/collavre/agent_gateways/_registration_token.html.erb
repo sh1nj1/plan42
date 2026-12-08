@@ -10,5 +10,6 @@ COLLAVRE_REGISTRATION_TOKEN=<%= @registration_token %> \
 cli-openai-proxy</code>
     <p class="text-muted"><%= t("collavre.agent_gateways.tunnel.token_security") %></p>
   </section>
-  <p><%= link_to t("collavre.agent_gateways.tunnel.done"), collavre.agent_gateways_path, class: "btn btn-primary" %></p>
+  <p><%= link_to t("collavre.agent_gateways.tunnel.done"), collavre.agent_gateways_path, class: "btn btn-primary" %>
+    <%= link_to t("collavre.local_agent_setups.show.title"), collavre.local_agent_setup_path, class: "btn btn-secondary" %></p>
 </div>

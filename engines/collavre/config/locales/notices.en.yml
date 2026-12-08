@@ -49,4 +49,11 @@ en:
           body: "In Inbox#Main, mention @%{agent_name} and ask how to use Collavre. %{agent_name} is already there to help."
           cta: "Talk to %{agent_name}"
           tip: "Type @%{agent_name}: How do I use Collavre? and send"
-          done: "Onboarding complete! 🎉"
+          done: "You called an AI agent!"
+        onboarding_local_agent:
+          title: "Set up a local AI agent"
+          summary: "Connect a coding CLI on your computer to Collavre"
+          body: "Install cli-openai-proxy, connect it through a reverse gateway, and register an agent that uses it."
+          cta: "Open setup guide"
+          tip: "Run this command in a terminal on your computer"
+          done: "You registered your local AI agent!"

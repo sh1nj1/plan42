@@ -1,0 +1,44 @@
+<%= stylesheet_link_tag "collavre/agent_gateways", media: "all" %>
+<div class="gateway-settings gateway-settings--form">
+  <h1 class="no-top-margin"><%= t(".title") %></h1>
+
+  <section class="gateway-form__section">
+    <h2><%= t(".install_title") %></h2>
+    <p><%= t(".install_body") %></p>
+    <pre id="local-agent-install-command"><code>npm install -g cli-openai-proxy</code></pre>
+  </section>
+
+  <section class="gateway-form__section">
+    <h2><%= t(".gateway_title") %></h2>
+    <p><%= t(".gateway_body") %></p>
+    <%= link_to t(".create_gateway"), collavre.new_agent_gateway_path(connection_mode: "reverse"), class: "btn btn-primary" %>
+    <% if @gateways.any? %>
+      <%= link_to t(".manage_gateways"), collavre.agent_gateways_path, class: "btn btn-secondary" %>
+    <% end %>
+  </section>
+
+  <section class="gateway-form__section">
+    <h2><%= t(".agent_title") %></h2>
+    <% if @agent_registered %>
+      <p><%= t(".agent_registered") %></p>
+    <% elsif @connected_gateways.empty? %>
+      <p><%= t(".waiting_for_gateway") %></p>
+      <%= link_to t(".check_connection"), collavre.local_agent_setup_path, class: "btn btn-secondary" %>
+    <% else %>
+      <p><%= t(".agent_body") %></p>
+      <ul>
+        <% @connected_gateways.each do |gateway| %>
+          <li><%= link_to gateway.name, collavre.new_ai_users_path(local_agent_setup: "1", agent_gateway_id: gateway.id) %></li>
+        <% end %>
+      </ul>
+    <% end %>
+  </section>
+
+  <% if Current.user.system_admin? %>
+    <section class="gateway-form__section">
+      <h2><%= t(".fcm_title") %></h2>
+      <p><%= t(".fcm_body") %></p>
+      <%= link_to t(".configure_fcm"), collavre.admin_integrations_path(anchor: "integration-firebase"), class: "btn btn-secondary" %>
+    </section>
+  <% end %>
+</div>

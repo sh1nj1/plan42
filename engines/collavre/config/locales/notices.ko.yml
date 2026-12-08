@@ -49,4 +49,11 @@ ko:
           body: "Inbox#Main에 이미 있는 %{agent_name}를 @ 멘션하고 콜라브 사용법을 물어보세요."
           cta: "%{agent_name}에게 말 걸기"
           tip: "@%{agent_name}: 콜라브는 어떻게 사용하나요? 를 입력하고 전송하세요"
-          done: "온보딩 완료! 🎉"
+          done: "AI 에이전트에게 말을 걸었어요!"
+        onboarding_local_agent:
+          title: "로컬 AI 에이전트 설정"
+          summary: "내 컴퓨터의 코딩 CLI를 Collavre에 연결하세요"
+          body: "cli-openai-proxy를 설치하고 역방향 게이트웨이에 연결한 뒤, 이 게이트웨이를 사용하는 에이전트를 등록하세요."
+          cta: "설정 가이드 열기"
+          tip: "내 컴퓨터의 터미널에서 이 명령을 실행하세요"
+          done: "로컬 AI 에이전트를 등록했어요!"

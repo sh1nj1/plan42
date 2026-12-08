@@ -14,6 +14,10 @@ module Collavre
       @llm_models = Collavre::LlmModel.suggestions
       @agent_gateways = chat_capable_agent_gateways(Current.user)
 
+      if params[:local_agent_setup] == "1"
+        @setup_gateway = @agent_gateways.find { |gateway| gateway.reverse? && gateway.id.to_s == params[:agent_gateway_id] }
+      end
+
       if params[:copy_from].present?
         source = Collavre::User.find_by(id: params[:copy_from])
         if source&.ai_user? && source.created_by_id == Current.user.id
@@ -37,7 +41,7 @@ module Collavre
       end
 
       if saved
-        redirect_to current_user_contacts_path, notice: I18n.t("collavre.users.create_ai.success")
+        complete_ai_creation
       else
         flash.now[:alert] = @user.errors.full_messages.to_sentence
         @available_tools = load_available_tools
@@ -93,6 +97,19 @@ module Collavre
     end
 
     private
+
+    def complete_ai_creation
+      owner = Current.user
+      ActiveRecord.after_all_transactions_commit do
+        ActiveSupport::Notifications.instrument(OnboardingNotices::AI_AGENT_CREATED, user: owner, agent: @user)
+      end
+      destination = if params[:local_agent_setup] == "1" && OnboardingNotices.local_agent?(@user, owner)
+        local_agent_setup_path
+      else
+        current_user_contacts_path
+      end
+      redirect_to destination, notice: I18n.t("collavre.users.create_ai.success")
+    end
 
     def new_ai_user_attributes
       {

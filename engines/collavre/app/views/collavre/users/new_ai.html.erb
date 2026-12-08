@@ -4,6 +4,9 @@
 <%= form_with url: collavre.create_ai_users_path,
               class: "stacked-form",
               data: { controller: "agent-vendor", agent_vendor_default_model_value: "paperclip/claude_local" } do |form| %>
+  <% if @setup_gateway || (params[:local_agent_setup] == "1" && @user) %>
+    <%= form.hidden_field :local_agent_setup, value: "1" %>
+  <% end %>
   <% if params[:creative_id].present? %>
     <%= form.hidden_field :creative_id, value: params[:creative_id] %>
     <% creative = Collavre::Creative.find_by(id: params[:creative_id]) %>
@@ -34,10 +37,10 @@
 
   <%= render "collavre/users/llm_fields",
              form: form,
-             selected_vendor: @user&.llm_vendor || @copy_source&.llm_vendor || "google",
+             selected_vendor: @user&.llm_vendor || @copy_source&.llm_vendor || (@setup_gateway ? "cli_proxy" : "google"),
              selected_model: @user&.llm_model || @copy_source&.llm_model,
-             selected_gateway_id: @user&.agent_gateway_id || @copy_source&.agent_gateway_id,
-             selected_gateway: @user&.agent_gateway || @copy_source&.agent_gateway,
+             selected_gateway_id: @user&.agent_gateway_id || @copy_source&.agent_gateway_id || @setup_gateway&.id,
+             selected_gateway: @user&.agent_gateway || @copy_source&.agent_gateway || @setup_gateway,
              agent_source: @user || @copy_source %>
 
   <div class="form-group" data-agent-vendor-target="legacyCredential">

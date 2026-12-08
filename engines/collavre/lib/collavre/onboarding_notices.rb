@@ -8,6 +8,7 @@ module Collavre
   module OnboardingNotices
     CREATIVE_CREATED = "creative_created.collavre"
     COMMENT_CREATED = "comment_created.collavre"
+    AI_AGENT_CREATED = "ai_agent_created.collavre"
 
     module_function
 
@@ -35,6 +36,29 @@ module Collavre
         cta_path: method(:agent_chat_path),
         done_when: method(:agent_called?),
         completes_on: { COMMENT_CREATED => ->(payload) { payload[:comment].mentioned_users.ai_agents.exists? } })
+
+      register_local_agent
+    end
+
+    def register_local_agent
+      NoticeRegistry.register(:onboarding_local_agent,
+        kind: :mission, group: :onboarding, icon: "💻",
+        target: "#local-agent-install-command",
+        audience: ->(user) { !user.ai_user? },
+        allow_early_completion: true,
+        cta_path: ->(routes, _user) { routes.local_agent_setup_path },
+        done_when: method(:local_agent_created?),
+        completes_on: { AI_AGENT_CREATED => ->(payload) { local_agent?(payload[:agent], payload[:user]) } })
+    end
+
+    def local_agent_created?(user)
+      user.created_ai_users.ai_agents.with_llm_vendors([ "cli_proxy" ])
+          .where(agent_gateway_id: user.owned_agent_gateways.where(connection_mode: :reverse).select(:id)).exists?
+    end
+
+    def local_agent?(agent, user)
+      gateway = agent.agent_gateway
+      agent.llm_vendor == "cli_proxy" && gateway&.reverse? && gateway.owner_id == user.id
     end
 
     def content_creation?(creative)
