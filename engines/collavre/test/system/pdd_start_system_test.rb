@@ -11,6 +11,9 @@ class PddStartSystemTest < ApplicationSystemTestCase
       locale: "en"
     )
     @creative = Creative.create!(description: "Checkout redesign", user: @user)
+    # The chat would otherwise reopen here; PDD has to land on its kickoff topic.
+    side_topic = Collavre::Topic.create!(creative: @creative, name: "Side topic", user: @user)
+    Collavre::UserCreativePreference.create!(creative: @creative, user: @user, last_topic: side_topic)
 
     resize_window_to
     sign_in_via_ui(@user)
@@ -28,6 +31,7 @@ class PddStartSystemTest < ApplicationSystemTestCase
 
     assert_selector "#comments-popup", wait: 10
     assert_selector "#comments-popup", text: "Set up the PDD template and workflow rules. You can start the review.", wait: 10
+    assert_selector "#comment-topics .topic-tag.active[data-id='#{@creative.main_topic.id}']", wait: 10
     # The self-context chip always leads; linked contexts follow, system ones first.
     chip = find("#comment-contexts .context-chip[data-context-id]", match: :first, wait: 10)
     assert_equal "true", chip["data-system"]

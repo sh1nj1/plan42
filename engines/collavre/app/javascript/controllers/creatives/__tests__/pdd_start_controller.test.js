@@ -22,13 +22,14 @@ describe('CreativesPddStartController', () => {
   let button
   let commentsButton
   let rowClick
+  let chatOpen
 
   beforeEach(async () => {
     csrfFetch.mockReset()
     alertDialog.mockClear()
     document.body.innerHTML = `
       <div class="creative-row-end">
-        <button class="comments-btn"></button>
+        <button class="comments-btn" data-creative-id="7"></button>
         <button class="pdd-start-btn" data-controller="creatives--pdd-start"
                 data-action="creatives--pdd-start#start"
                 data-creatives--pdd-start-url-value="/creatives/7/pdd_start"
@@ -36,9 +37,10 @@ describe('CreativesPddStartController', () => {
       </div>`
     button = document.querySelector('.pdd-start-btn')
     commentsButton = document.querySelector('.comments-btn')
-    commentsButton.click = jest.fn()
     rowClick = jest.fn()
     document.body.addEventListener('click', rowClick)
+    chatOpen = jest.fn()
+    document.addEventListener('creative-comments-click', chatOpen)
 
     application = Application.start()
     application.register('creatives--pdd-start', PddStartController)
@@ -48,11 +50,12 @@ describe('CreativesPddStartController', () => {
   afterEach(() => {
     application.stop()
     document.body.removeEventListener('click', rowClick)
+    document.removeEventListener('creative-comments-click', chatOpen)
     document.body.innerHTML = ''
   })
 
-  test('starts PDD, removes the button and opens the chat', async () => {
-    csrfFetch.mockResolvedValue({ ok: true, redirected: false })
+  test('starts PDD, removes the button and opens the chat on the kickoff topic', async () => {
+    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({ creative_id: 7, topic_id: 42 }) })
 
     button.click()
     await flush()
@@ -60,7 +63,39 @@ describe('CreativesPddStartController', () => {
     expect(csrfFetch).toHaveBeenCalledWith('/creatives/7/pdd_start', { method: 'POST', headers: { Accept: 'application/json' } })
     expect(rowClick).not.toHaveBeenCalled()
     expect(document.querySelector('.pdd-start-btn')).toBeNull()
-    expect(commentsButton.click).toHaveBeenCalled()
+    expect(chatOpen).toHaveBeenCalledTimes(1)
+    expect(chatOpen.mock.calls[0][0].detail).toEqual({
+      button: commentsButton, creativeId: '7', topicId: '42', openRequested: true,
+    })
+  })
+
+  test('still opens the chat when the success body is unreadable', async () => {
+    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.reject(new Error('html')) })
+
+    button.click()
+    await flush()
+
+    expect(chatOpen.mock.calls[0][0].detail.topicId).toBeNull()
+  })
+
+  test('opens the chat without a topic when the response names none', async () => {
+    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({}) })
+
+    button.click()
+    await flush()
+
+    expect(chatOpen.mock.calls[0][0].detail.topicId).toBeNull()
+  })
+
+  test('only removes the button when the row has no chat button', async () => {
+    commentsButton.remove()
+    csrfFetch.mockResolvedValue({ ok: true, redirected: false, json: () => Promise.resolve({ topic_id: 42 }) })
+
+    button.click()
+    await flush()
+
+    expect(document.querySelector('.pdd-start-btn')).toBeNull()
+    expect(chatOpen).not.toHaveBeenCalled()
   })
 
   test('ignores clicks while a start is in flight', async () => {
@@ -82,7 +117,7 @@ describe('CreativesPddStartController', () => {
 
     expect(alertDialog).toHaveBeenCalledWith('Already a deck')
     expect(button.disabled).toBe(false)
-    expect(commentsButton.click).not.toHaveBeenCalled()
+    expect(chatOpen).not.toHaveBeenCalled()
   })
 
   test('falls back to the generic error for unreadable responses and network failures', async () => {
@@ -106,7 +141,7 @@ describe('CreativesPddStartController', () => {
     await flush()
 
     expect(redirect).toHaveBeenCalledWith('http://localhost/session/new')
-    expect(commentsButton.click).not.toHaveBeenCalled()
+    expect(chatOpen).not.toHaveBeenCalled()
     redirect.mockRestore()
   })
 })
