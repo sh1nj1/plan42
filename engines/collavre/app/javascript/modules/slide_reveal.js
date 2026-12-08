@@ -18,6 +18,17 @@ export function revealIndex(slideIds, creativeIds) {
   return -1
 }
 
+// Ends a slide quote clipped to its first characters (modules/slide_chat).
+export const TRUNCATION_MARK = '…'
+
+// The quoted text on the slide; a clipped slide quote is found by the part it
+// kept, since the slide has no mark where it was clipped.
+function findQuoteText(contentEl, text) {
+  const found = findTextIn([ contentEl ], text)
+  if (found.length || !text.endsWith(TRUNCATION_MARK)) return found
+  return findTextIn([ contentEl ], text.slice(0, -TRUNCATION_MARK.length))
+}
+
 // A stored range when the slide still has that text there; otherwise the
 // quoted text looked up again anywhere on the slide.
 function quoteSegments(contentEl, slideId, quote) {
@@ -26,7 +37,7 @@ function quoteSegments(contentEl, slideId, quote) {
   const anchored = own.filter(({ start, end, text: rangeText }) =>
     compactText(text.slice(start, end)) === compactText(rangeText ?? quote.text))
   if (anchored.length) return anchored.map(({ start, end }) => ({ body: contentEl, start, end }))
-  return findTextIn([ contentEl ], quote.text || '')
+  return findQuoteText(contentEl, quote.text || '')
 }
 
 export function slideQuoteRanges(contentEl, slideId, quotes) {

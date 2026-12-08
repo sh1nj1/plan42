@@ -17,14 +17,14 @@ import {
   CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
 } from '../lib/slide_chat_messages'
 import { installSlideSelection } from './slide_selection'
-import { SlideReveal } from './slide_reveal'
+import { SlideReveal, TRUNCATION_MARK } from './slide_reveal'
 
 const QUOTE_LENGTH = 500
 
 // The text the agent receives as the quoted passage: the slide body, flattened.
 export function slideQuoteText(contentEl, limit = QUOTE_LENGTH) {
   const text = (contentEl?.innerText ?? contentEl?.textContent ?? '').replace(/\s+/gu, ' ').trim()
-  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+  return text.length > limit ? `${text.slice(0, limit - 1)}${TRUNCATION_MARK}` : text
 }
 
 export function slideLabel(template, index) {
@@ -48,14 +48,16 @@ export function slideAncestorIds(doc, slideId) {
   return chain
 }
 
-// slide_view announces slides on DOMContentLoaded, possibly before this module
-// listens, so the first slide is read from the page itself.
+// slide_view announces the first slide on DOMContentLoaded, possibly before
+// this module listens, so it is read from the page itself. Any other starting
+// slide (?slide=N) is fetched while the page still shows the deck root, so
+// there is no slide to quote until slide_view announces it has loaded.
 function initialSlide(doc) {
   const container = doc.getElementById('slide-view')
   const ids = (container?.dataset.slideIds || '').split(',').filter(Boolean)
   if (ids.length === 0) return null
   const index = Math.min(Math.max(parseInt(container.dataset.initialIndex || '0', 10) || 0, 0), ids.length - 1)
-  return { id: Number(ids[index]), index, total: ids.length }
+  return index === 0 ? { id: Number(ids[0]), index, total: ids.length } : null
 }
 
 // Whether an update from the chat touches the slide on screen.

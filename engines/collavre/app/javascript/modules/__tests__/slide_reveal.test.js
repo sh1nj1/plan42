@@ -58,6 +58,15 @@ describe('slideQuoteRanges', () => {
       .toEqual([ 'point' ])
   })
 
+  test('finds a clipped slide quote by the part it kept', () => {
+    expect(slideQuoteRanges(content(), '4', [ { text: 'Tiny title sec…' } ]).map(String))
+      .toEqual([ 'Tiny title', 'sec' ])
+    // A slide that itself has the mark keeps it in the match.
+    renderSlide('<p>Wait…</p><p>Wait for it</p>')
+    expect(slideQuoteRanges(content(), '4', [ { text: 'Wait…' } ]).map(String)).toEqual([ 'Wait…' ])
+    expect(slideQuoteRanges(content(), '4', [ { text: 'Nope…' } ])).toEqual([])
+  })
+
   test('a whole-slide quote spans its blocks; unknown text and no slide find nothing', () => {
     expect(slideQuoteRanges(content(), '4', [ { text: 'Tiny title second point' } ]).map(String))
       .toEqual([ 'Tiny title', 'second point' ])

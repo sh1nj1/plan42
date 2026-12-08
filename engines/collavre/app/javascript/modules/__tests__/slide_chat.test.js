@@ -42,8 +42,18 @@ afterEach(() => {
   document.body.className = ''
 })
 
-function install() {
+// slide_view fetches a nonzero starting slide and announces it once loaded.
+function announceInitialSlide() {
+  const container = document.getElementById('slide-view')
+  const ids = (container?.dataset.slideIds || '').split(',').filter(Boolean)
+  const index = parseInt(container?.dataset.initialIndex, 10)
+  if (!(index > 0 && index < ids.length)) return
+  document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: Number(ids[index]), index, total: ids.length } }))
+}
+
+function install({ loaded = true } = {}) {
   chat = installSlideChat()
+  if (loaded) announceInitialSlide()
   return chat
 }
 
@@ -258,6 +268,24 @@ describe('installSlideChat', () => {
 
     messageFrom(frameWindow, { type: READY_MESSAGE })
     expect(frameWindow.postMessage).not.toHaveBeenCalled()
+  })
+
+  test('waits for a nonzero starting slide to load before quoting it', () => {
+    renderSlideView()
+    const api = install({ loaded: false })
+    document.getElementById('slide-chat-toggle').click()
+    const frameWindow = stubFrameWindow()
+
+    // The page still shows the deck root while slide 2 is fetched.
+    messageFrom(frameWindow, { type: READY_MESSAGE })
+    api.quoteSelection({ kind: 'review', text: 'title' })
+    expect(frameWindow.postMessage).not.toHaveBeenCalled()
+
+    document.getElementById('slide-content').innerHTML = '<h2>Second</h2>'
+    announceInitialSlide()
+    expect(frameWindow.postMessage).toHaveBeenCalledWith({
+      type: QUOTE_MESSAGE, creativeId: 11, ancestorIds: ['11', '10'], label: 'Slide 2', text: 'Second',
+    }, window.location.origin)
   })
 
   test('reads a missing or bad initial index as the first slide', () => {
