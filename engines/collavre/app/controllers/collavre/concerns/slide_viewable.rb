@@ -4,7 +4,7 @@ module Collavre
       extend ActiveSupport::Concern
 
       included do
-        before_action :reject_parent_slide_approval, only: :update
+        before_action :reject_parent_slide_approval, only: :update if respond_to?(:before_action)
       end
 
       def slide_view
