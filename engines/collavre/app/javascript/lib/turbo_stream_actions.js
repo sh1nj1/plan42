@@ -19,7 +19,7 @@ function registerStreamAction(name, handler) {
 
 // ─── Creative tree sync ──────────────────────────────────────────────
 // Receives full creative data via WebSocket and applies changes directly
-// to the DOM — zero HTTP fetch for any CRUD operation.
+// to the DOM. Creates also reconcile the list with the persisted sibling order.
 
 registerStreamAction("refresh_creative_tree", function () {
     const rawData = this.getAttribute("data")
@@ -99,6 +99,14 @@ function handleCreated(creative) {
         insertAtCorrectPosition(newRow, adjustedCreative, targetContainer)
         // The tree is no longer empty — drop the "no sub-creatives" placeholder.
         hideTreeEmptyState(treeContainer)
+
+        // An insert can resequence existing siblings without broadcasting their
+        // new positions. Job delivery can also differ from commit order.
+        const treeUrl = treeContainer.getAttribute('data-creatives--tree-url-value')
+        const params = new URL(treeUrl || '', window.location.origin).searchParams
+        // Chats are ordered by comment recency. Reloading would discard their loaded pages.
+        const isChatsFeed = params.get('comment') === 'true' && params.get('search_mode') !== 'tree'
+        if (!isChatsFeed) document.dispatchEvent(new CustomEvent('creative-sync:refetch'))
     }
     // If no targetContainer found, the creative is relevant but we can't determine
     // the exact insertion point — it will appear on next page load.

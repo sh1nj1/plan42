@@ -116,7 +116,9 @@ describe('TopicsController selection vs. in-flight loadTopics', () => {
       }),
     }))
 
+    const reloadTopics = jest.spyOn(controller, 'loadTopics')
     await controller.archiveTopic({ stopPropagation: jest.fn(), currentTarget: { dataset: { id: '3' } } })
+    await reloadTopics.mock.results[0].value
     controller.cancelPendingSaveLastTopic()
 
     const replacement = controller.element.cloneNode(true)
@@ -1128,6 +1130,7 @@ describe('TopicsController selection vs. higher-priority selection sources', () 
   })
 
   afterEach(() => {
+    controller?.cancelPendingSaveLastTopic()
     document.body.innerHTML = ''
     application.stop()
     jest.clearAllMocks()
@@ -1234,6 +1237,7 @@ describe('TopicsController deep-link sources vs. a preference broadcast', () => 
   })
 
   afterEach(() => {
+    controller?.cancelPendingSaveLastTopic()
     document.body.innerHTML = ''
     application.stop()
     jest.clearAllMocks()
