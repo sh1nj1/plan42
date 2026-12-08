@@ -1,15 +1,40 @@
 # frozen_string_literal: true
 
 module Collavre
-  # Install guide for cli-openai-proxy. Installing happens on the user's own
-  # computer, so the onboarding step completes when the user confirms it here
-  # (or as soon as a proxy registers a reverse gateway).
+  # Builds a prompt the user pastes into their own coding agent so it installs
+  # cli-openai-proxy, connects it to a reverse gateway and makes it start at
+  # boot. The onboarding step completes when the proxy registers.
   class LocalAgentSetupsController < ApplicationController
+    LOOPBACK_HOSTS = %w[localhost 127.0.0.1 ::1].freeze
+
     def show; end
 
-    def installed
-      ActiveSupport::Notifications.instrument(OnboardingNotices::PROXY_INSTALLED, user: Current.user)
-      redirect_to new_agent_gateway_path(connection_mode: "reverse")
+    # The token is shown once, like the gateway registration token page.
+    def prompt
+      @agent_gateway = setup_gateway
+      @registration_token = @agent_gateway.issue_tunnel_registration_token!
+      @collavre_url = request.base_url
+      @allow_insecure = request.scheme == "http" && LOOPBACK_HOSTS.exclude?(request.host)
+      response.headers["Cache-Control"] = "no-store"
+      render :show
+    end
+
+    private
+
+    # Reuses a reverse gateway no proxy has registered with yet, so asking for
+    # the prompt again does not pile up unused gateways.
+    def setup_gateway
+      gateways = Current.user.owned_agent_gateways
+      gateways.reverse_tunnel.where(tunnel_credential_digest: nil).order(:id).last ||
+        gateways.create!(name: unused_gateway_name(gateways), connection_mode: :reverse)
+    end
+
+    def unused_gateway_name(gateways)
+      base = t("collavre.local_agent_setups.gateway_name")
+      taken = gateways.pluck(:name)
+      return base if taken.exclude?(base)
+
+      "#{base} #{(2..).find { |n| taken.exclude?("#{base} #{n}") }}"
     end
   end
 end

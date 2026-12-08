@@ -50,20 +50,13 @@ ko:
           cta: "%{agent_name}에게 말 걸기"
           tip: "@%{agent_name}: 콜라브는 어떻게 사용하나요? 를 입력하고 전송하세요"
           done: "AI 에이전트에게 말을 걸었어요!"
-        onboarding_install_proxy:
-          title: "cli-openai-proxy 설치"
+        onboarding_connect_proxy:
+          title: "cli-openai-proxy 연결"
           summary: "내 컴퓨터의 코딩 CLI를 Collavre로 가져와요"
-          body: "Codex나 Claude Code에 로그인된 컴퓨터에 cli-openai-proxy를 설치하세요."
-          cta: "설치 가이드 열기"
-          tip: "내 컴퓨터의 터미널에서 이 명령을 실행하세요"
-          done: "프록시를 설치했어요!"
-        onboarding_connect_gateway:
-          title: "역방향 게이트웨이 연결"
-          summary: "내 컴퓨터의 프록시를 Collavre에 연결해요"
-          body: "역방향 게이트웨이를 만든 뒤, 일회용 토큰이 담긴 명령을 내 컴퓨터에서 실행하세요. 프록시는 계속 실행해 두세요."
-          cta: "역방향 게이트웨이 만들기"
-          tip: "역방향 모드를 선택해 저장하고, 표시되는 명령을 실행하세요"
-          done: "게이트웨이가 연결됐어요!"
+          body: "내 컴퓨터의 코딩 에이전트(Claude Code, Codex 등)에 설치 프롬프트를 붙여 넣으세요. cli-openai-proxy를 설치하고 역방향 게이트웨이로 연결한 뒤 컴퓨터를 켤 때 자동으로 시작되게 설정해요."
+          cta: "설치 프롬프트 만들기"
+          tip: "프롬프트를 만들어 복사한 뒤 내 에이전트에 붙여 넣으세요"
+          done: "내 컴퓨터의 프록시가 연결됐어요!"
         onboarding_register_agent:
           title: "로컬 AI 에이전트 등록"
           summary: "내 게이트웨이로 응답하는 에이전트를 만들어요"

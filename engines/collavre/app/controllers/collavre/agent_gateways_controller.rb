@@ -10,7 +10,6 @@ module Collavre
 
     def new
       @agent_gateway = Current.user.owned_agent_gateways.new
-      @agent_gateway.connection_mode = :reverse if params[:connection_mode] == "reverse"
     end
 
     def create

@@ -1,7 +1,24 @@
 en:
   collavre:
     local_agent_setups:
+      gateway_name: "My computer"
       show:
-        title: "Install cli-openai-proxy"
-        install_body: "On your computer, install Node.js 24.11 or later and sign in to a supported CLI such as Codex or Claude Code. Then run this command in your terminal."
-        installed: "I've installed it"
+        title: "Connect cli-openai-proxy"
+        intro: "Let the coding agent on your computer (Claude Code, Codex, and so on) do the setup. Create a setup prompt, copy it, and paste it into that agent. It installs cli-openai-proxy, connects it to Collavre through a reverse gateway, and makes it start when your computer starts."
+        generate: "Create setup prompt"
+        prompt_ready: "This prompt connects the gateway \"%{gateway}\". Its one-time token is shown only now and expires in %{hours} hours."
+        copy: "Copy prompt"
+        copied: "Copied!"
+        waiting: "This step completes as soon as the proxy connects. Creating a new prompt voids the token in the previous one."
+        token_security: "Anyone holding the token can connect a proxy to your gateway until it is used, so paste it only into your own agent."
+      prompt:
+        intro: "Install cli-openai-proxy on this computer, connect it to my Collavre through a reverse gateway, and make it start automatically when the computer starts. Ask me before anything that needs administrator rights."
+        node: "Check that Node.js 24.11 or later is installed. If it is missing or older, install or upgrade it."
+        install: "Install cli-openai-proxy globally:"
+        cli: "Check that at least one coding CLI (Claude Code `claude` or Codex `codex`) is installed and signed in. If none is signed in, tell me how to sign in and wait."
+        register: "Run the proxy once in the foreground with the variables below. On first start it exchanges the one-time token for a long-lived credential in ~/.cli-openai-proxy/tunnel-credential.json. Once that file exists, stop the proxy. Do not save the token anywhere."
+        autostart: "Register the proxy as a service for the current user that starts at boot and restarts if it stops. Set only %{env} in the service environment, not the registration token. Use absolute paths for node and cli-openai-proxy, and set a PATH that includes where the claude and codex CLIs are installed."
+        macos: "a LaunchAgent in ~/Library/LaunchAgents with RunAtLoad and KeepAlive, loaded with launchctl"
+        linux: "a systemd user service with Restart=always, enabled with systemctl --user enable --now, plus loginctl enable-linger so it starts before login"
+        windows: "a Task Scheduler task that runs at logon and restarts on failure"
+        verify: "Start the service and check that http://127.0.0.1:3456/health responds. Then tell me the service file path and how to see its logs."

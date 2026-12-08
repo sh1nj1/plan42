@@ -4,7 +4,7 @@ require "test_helper"
 require_relative "../support/gateway_tunnel_test_helper"
 
 # Walks the local agent onboarding cards through the pages and events that
-# complete them: install, reverse gateway, agent registration and, for system
+# complete them: proxy connection, agent registration and, for system
 # administrators, FCM.
 class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
   include GatewayTunnelTestHelper
@@ -16,7 +16,7 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     BASICS.each { |key| Collavre::UserNotice.complete!(@owner, key) }
   end
 
-  test "install guide requires a signed-in user" do
+  test "setup page requires a signed-in user" do
     get collavre.local_agent_setup_path
     assert_response :redirect
   end
@@ -24,20 +24,29 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
   test "each local agent step is its own card that completes from its page" do
     sign_in_as(@owner, password: "password")
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
-      assert_equal "onboarding_install_proxy", current_card[:key]
-
-      get collavre.local_agent_setup_path
-      assert_select "#local-agent-install-command code", text: "npm install -g cli-openai-proxy"
-      post collavre.installed_local_agent_setup_path
-      assert_redirected_to collavre.new_agent_gateway_path(connection_mode: "reverse")
-      assert_equal "completed", status(:onboarding_install_proxy)
-
       card = current_card
-      assert_equal "onboarding_connect_gateway", card[:key]
+      assert_equal "onboarding_connect_proxy", card[:key]
+
       get card[:cta_url]
-      assert_select "input#agent_gateway_connection_mode_reverse[checked]"
-      gateway = create_reverse_gateway(owner: @owner)
-      assert_equal "completed", status(:onboarding_connect_gateway)
+      assert_select "#local-agent-setup-generate"
+      assert_select "#local-agent-setup-prompt", count: 0
+      post collavre.prompt_local_agent_setup_path
+      assert_response :success
+      assert_equal "no-store", response.headers["Cache-Control"]
+      gateway = @owner.owned_agent_gateways.sole
+      assert gateway.reverse?
+      assert gateway.tunnel_registration_pending?
+      token = setup_prompt[/COLLAVRE_REGISTRATION_TOKEN=(\S+)/, 1]
+      assert_includes setup_prompt, "npm install -g cli-openai-proxy"
+      assert_includes setup_prompt, "COLLAVRE_URL=http://www.example.com"
+      assert_includes setup_prompt, "LaunchAgent"
+      assert_includes setup_prompt, "loginctl enable-linger"
+      assert_includes setup_prompt, "TUNNEL_ALLOW_INSECURE=1"
+      assert_equal setup_prompt, css_select("#local-agent-setup-copy").sole["data-copy-link-url-value"]
+      assert_equal "pending", status(:onboarding_connect_proxy)
+
+      Collavre::AgentGateway.register_tunnel(token, name: "laptop", version: "0.4.2")
+      assert_equal "completed", status(:onboarding_connect_proxy)
 
       card = current_card
       assert_equal "onboarding_register_agent", card[:key]
@@ -56,14 +65,37 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "connecting a gateway first also finishes the install card" do
+  test "a new prompt reuses the unregistered gateway and voids the old token" do
+    sign_in_as(@owner, password: "password")
+    post collavre.prompt_local_agent_setup_path
+    first_token = setup_prompt[/COLLAVRE_REGISTRATION_TOKEN=(\S+)/, 1]
+    post collavre.prompt_local_agent_setup_path
+    second_token = setup_prompt[/COLLAVRE_REGISTRATION_TOKEN=(\S+)/, 1]
+
+    assert_equal 1, @owner.owned_agent_gateways.count
+    refute_equal first_token, second_token
+    assert_nil Collavre::AgentGateway.register_tunnel(first_token, name: "laptop", version: "0.4.2")
+  end
+
+  test "a registered gateway is never reused and the new one gets a free name" do
+    sign_in_as(@owner, password: "password")
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
-      create_reverse_gateway(owner: @owner)
+      create_reverse_gateway(owner: @owner, name: "My computer")
+      create_reverse_gateway(owner: @owner, name: "My computer 2")
     end
 
-    assert_equal "completed", status(:onboarding_install_proxy)
-    assert_equal "completed", status(:onboarding_connect_gateway)
-    assert_equal "onboarding_register_agent", current_card[:key]
+    post collavre.prompt_local_agent_setup_path
+    gateway = @owner.owned_agent_gateways.order(:id).last
+    assert_equal "My computer 3", gateway.name
+    assert gateway.tunnel_registration_pending?
+  end
+
+  test "a loopback Collavre does not allow an insecure tunnel" do
+    host! "localhost"
+    sign_in_as(@owner, password: "password")
+    post collavre.prompt_local_agent_setup_path
+    assert_includes setup_prompt, "COLLAVRE_URL=http://localhost"
+    refute_includes setup_prompt, "TUNNEL_ALLOW_INSECURE"
   end
 
   test "agent form ignores gateways the user cannot use" do
@@ -75,7 +107,7 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
 
   test "system admins get an FCM card that completes when Firebase is saved" do
     admin = users(:one)
-    (BASICS + %i[onboarding_install_proxy onboarding_connect_gateway onboarding_register_agent])
+    (BASICS + %i[onboarding_connect_proxy onboarding_register_agent])
       .each { |key| Collavre::UserNotice.complete!(admin, key) }
     sign_in_as(admin, password: "password")
 
@@ -113,6 +145,10 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def setup_prompt
+    css_select("#local-agent-setup-prompt").sole.text
+  end
 
   def current_card(user = @owner)
     Collavre::Notices::Feed.new(user).items.find { |item| item[:kind] == "mission" }

@@ -50,20 +50,13 @@ en:
           cta: "Talk to %{agent_name}"
           tip: "Type @%{agent_name}: How do I use Collavre? and send"
           done: "You called an AI agent!"
-        onboarding_install_proxy:
-          title: "Install cli-openai-proxy"
+        onboarding_connect_proxy:
+          title: "Connect cli-openai-proxy"
           summary: "Bring the coding CLI on your computer into Collavre"
-          body: "Install cli-openai-proxy on the computer where Codex or Claude Code is signed in."
-          cta: "Open install guide"
-          tip: "Run this command in a terminal on your computer"
-          done: "The proxy is installed!"
-        onboarding_connect_gateway:
-          title: "Connect a reverse gateway"
-          summary: "Link the proxy on your computer to Collavre"
-          body: "Create a reverse gateway, then run the command with its one-time token on your computer. Keep the proxy running."
-          cta: "Create reverse gateway"
-          tip: "Choose reverse mode, save, and run the command shown"
-          done: "Your gateway is connected!"
+          body: "Paste a setup prompt into the coding agent on your computer (Claude Code, Codex, and so on). It installs cli-openai-proxy, connects it through a reverse gateway, and makes it start at boot."
+          cta: "Create setup prompt"
+          tip: "Create the prompt, copy it, and paste it into your agent"
+          done: "The proxy on your computer is connected!"
         onboarding_register_agent:
           title: "Register your local AI agent"
           summary: "Create an agent that answers through your gateway"

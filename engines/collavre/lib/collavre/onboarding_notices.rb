@@ -9,7 +9,6 @@ module Collavre
     CREATIVE_CREATED = "creative_created.collavre"
     COMMENT_CREATED = "comment_created.collavre"
     AI_AGENT_CREATED = "ai_agent_created.collavre"
-    PROXY_INSTALLED = "local_proxy_installed.collavre"
     GATEWAY_CONNECTED = "agent_gateway_connected.collavre"
     INTEGRATIONS_UPDATED = "integration_settings_updated.collavre"
     FCM_WIF_KEYS = %i[fcm_wif_audience fcm_wif_credential_source].freeze
@@ -54,12 +53,8 @@ module Collavre
     end
 
     def register_local_agent
-      register_mission(:onboarding_install_proxy, icon: "📦", target: "#local-agent-install-command",
+      register_mission(:onboarding_connect_proxy, icon: "🔌", target: "#local-agent-setup-generate, #local-agent-setup-copy",
         cta_path: ->(routes, _user) { routes.local_agent_setup_path },
-        done_when: method(:gateway_connected?), completes_on: { PROXY_INSTALLED => true, GATEWAY_CONNECTED => true })
-      register_mission(:onboarding_connect_gateway, icon: "🔌",
-        target: "#agent_gateway_connection_mode_reverse, .gateway-token__command",
-        cta_path: ->(routes, _user) { routes.new_agent_gateway_path(connection_mode: "reverse") },
         done_when: method(:gateway_connected?), completes_on: { GATEWAY_CONNECTED => true })
       register_mission(:onboarding_register_agent, icon: "🤖", target: "#create-ai-agent-submit",
         cta_path: method(:agent_registration_path), done_when: method(:local_agent_created?),
