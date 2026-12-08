@@ -404,6 +404,8 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert_select "body.creative-workspace", count: 0
     assert_select ".creative-workspace-shell", count: 0
     assert_select "#creative-workspace-tree", count: 0
+    assert_select "#creatives + .creative-tree-footer", count: 1
+    assert_select "body > footer", count: 0
     assert_select "turbo-frame#creative-workspace-content", count: 0
     assert_select "[data-workspace-navigation-state]", count: 0
     assert_select "[data-controller='last-visited-creative'][data-last-visited-creative-creative-id-value='#{creative.id}'][data-last-visited-creative-visit-token-value]"
@@ -419,7 +421,11 @@ class CreativesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "body.creative-workspace"
     assert_select ".creative-workspace-shell"
-    assert_select "#creative-workspace-tree"
+    assert_select "#creative-workspace-tree > .creative-workspace-tree-nav + .creative-tree-footer", count: 1 do
+      assert_select "a[href='https://github.com/sh1nj1/plan42']", text: "GitHub"
+      assert_select "span", text: I18n.t("collavre.creatives.tree_footer.attribution", app_name: I18n.t("app.name"))
+    end
+    assert_select "body > footer", count: 0
     assert_select "[data-controller='workspace-tree'][data-workspace-tree-last-visited-creative-visit-token-value]"
     assert_select "[data-controller='workspace-tree'][data-workspace-tree-last-visited-creative-visit-sequence-value]"
     assert_select "[data-controller='workspace-tree'][data-workspace-tree-partial-failure-text-value=?]",
