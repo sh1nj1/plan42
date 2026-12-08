@@ -26,12 +26,31 @@ module Collavre
 
       private
 
+      # Walks the deck the way the slide view does: a linked placement stands
+      # for its origin, so it is keyed by its own id (the slide view's id) but
+      # takes its type, progress and sub-slides from the origin.
       def leaf_slides
-        slides = @deck.descendants.active.where("data->>'kind' = ?", Creative::Deckable::SLIDE_KIND).to_a
-        ids = slides.map(&:id)
-        parents = Creative.active.where(parent_id: ids).distinct.pluck(:parent_id).to_set
-        readable = Creatives::PermissionFilter.new(user: @user).readable_ids(ids, min_permission: :read).to_set
-        slides.select { |slide| readable.include?(slide.id) && !parents.include?(slide.id) }
+        leaves = []
+        expanded = Set[@deck.id]
+        level = active_children([ @deck.id ])
+        until level.empty?
+          origins = level.to_h { |node| [ node.id, node.effective_origin(Set.new) ] }
+          parents = Creative.active.where(parent_id: origins.values.map(&:id)).distinct.pluck(:parent_id).to_set
+          leaves.concat(level.select { |node| origins[node.id].slide? && !parents.include?(origins[node.id].id) })
+          level = active_children(parents.select { |id| expanded.add?(id) })
+        end
+        readable(leaves)
+      end
+
+      def active_children(parent_ids)
+        return [] if parent_ids.empty?
+
+        Creative.active.where(parent_id: parent_ids).includes(:origin).to_a
+      end
+
+      def readable(slides)
+        ids = Creatives::PermissionFilter.new(user: @user).readable_ids(slides.map(&:id), min_permission: :read).to_set
+        slides.select { |slide| ids.include?(slide.id) }
       end
     end
   end
