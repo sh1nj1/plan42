@@ -29,6 +29,14 @@ export function compactText(text) {
   return String(text || '').replace(/\s+/gu, '')
 }
 
+// [from, to] of a text node covered by `range`; empty when it is not.
+function coveredSpan(node, range) {
+  if (!range.intersectsNode(node)) return [0, 0]
+  const from = node === range.startContainer ? range.startOffset : 0
+  const to = node === range.endContainer ? range.endOffset : node.length
+  return [from, to]
+}
+
 // {start, end, text} of the part of `range` inside `body`, trimmed of
 // surrounding whitespace; null when the range covers no text of the body.
 export function rangeOffsetsIn(body, range) {
@@ -37,13 +45,10 @@ export function rangeOffsetsIn(body, range) {
   let end = null
   let text = ''
   for (const node of textNodesIn(body)) {
-    if (range.intersectsNode(node)) {
-      const from = node === range.startContainer ? range.startOffset : 0
-      const to = node === range.endContainer ? range.endOffset : node.length
-      if (to > from) {
-        if (start === null) start = pos + from
-        end = pos + to
-      }
+    const [from, to] = coveredSpan(node, range)
+    if (to > from) {
+      start ??= pos + from
+      end = pos + to
     }
     text += node.data
     pos += node.length

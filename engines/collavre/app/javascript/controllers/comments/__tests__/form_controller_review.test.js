@@ -643,7 +643,6 @@ describe('FormController - Review Quote Chips', () => {
         { kind: 'creative', text: 'Child A', ranges: [] },
         { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }] },
       ])
-      expect(controller._pendingQuotes).toBeNull()
     })
 
     test('review send of message quotes only keeps quoted_comment_id', () => {

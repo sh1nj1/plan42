@@ -54,7 +54,8 @@ export function creativeQuoteTarget(quotes, root = document) {
 
 // Quote target fields on a comment form. A creative quote and a message quote
 // are exclusive, so a creative quote drops any message quote already present.
-export function applyQuoteTarget(formData, { creativeId, commentId, text } = {}) {
+// `quotes` are every quote of the message, stored as its quote anchors.
+export function applyQuoteTarget(formData, { creativeId, commentId, text, quotes } = {}) {
   if (creativeId) {
     formData.delete('comment[quoted_comment_id]')
     formData.set('comment[quoted_creative_id]', creativeId)
@@ -62,6 +63,7 @@ export function applyQuoteTarget(formData, { creativeId, commentId, text } = {})
   } else if (commentId) {
     formData.set('comment[quoted_comment_id]', commentId)
   }
+  applyQuoteAnchors(formData, quotes)
 }
 
 // Where a quote came from, stored so a click on the sent quote can highlight
@@ -80,9 +82,11 @@ export function applyQuoteAnchors(formData, quotes) {
 }
 
 // Offsets of the selected text in a chat message, for its quote anchor.
-export function commentQuoteRanges(commentId, contentEl, range) {
+export function commentQuoteRanges(commentEl, range) {
+  const contentEl = commentEl?.querySelector('.comment-content')
   const offsets = contentEl && range ? rangeOffsetsIn(contentEl, range) : null
-  return offsets && commentId ? [{ id: Number(commentId), ...offsets }] : []
+  const commentId = Number(commentEl?.dataset.commentId)
+  return offsets && commentId ? [{ id: commentId, ...offsets }] : []
 }
 
 // Chip prefix telling a document-mode quote apart from a message quote.

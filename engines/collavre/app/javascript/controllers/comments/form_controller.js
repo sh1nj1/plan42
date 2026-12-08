@@ -11,7 +11,7 @@ import { alertDialog } from '../../lib/utils/dialog'
 import chatDrafts from '../../lib/chat_drafts'
 import { focusWhenAvailable } from '../../lib/utils/focus'
 import { openingFocusOptions } from './popup_focus'
-import { applyQuoteAnchors, applyQuoteTarget, creativeQuoteSource, creativeQuoteTarget, scrollToQuoteSource } from '../../lib/creative_quote'
+import { applyQuoteTarget, creativeQuoteSource, creativeQuoteTarget, scrollToQuoteSource } from '../../lib/creative_quote'
 
 // In-flight comment sends, keyed by creative id. This lives at module scope —
 // not on the controller instance — so the duplicate-submit guard survives a
@@ -381,8 +381,7 @@ export default class extends Controller {
     // Build final content from review quotes + user text
     if (hasQuotes) {
       store.backup(this.textareaTarget.value)
-      this._pendingCreativeQuote = creativeQuoteTarget(store.creativeQuotes)
-      this._pendingQuotes = [...store.quotes]
+      this._pendingCreativeQuote = { ...creativeQuoteTarget(store.creativeQuotes), quotes: [...store.quotes] }
       this.textareaTarget.value = store.buildContent(this.textareaTarget.value)
       this._pendingReviewType = 'review'
     }
@@ -891,10 +890,8 @@ export default class extends Controller {
     if (!this._pendingReviewType) return
     formData.append('comment[review_type]', this._pendingReviewType)
     if (this._pendingCreativeQuote) applyQuoteTarget(formData, this._pendingCreativeQuote)
-    applyQuoteAnchors(formData, this._pendingQuotes)
     this._pendingReviewType = null
     this._pendingCreativeQuote = null
-    this._pendingQuotes = null
   }
 
   // Append a review quote as a visual chip above the textarea.
@@ -952,8 +949,7 @@ export default class extends Controller {
     const formData = new FormData()
     formData.append('comment[content]', content)
     formData.append('comment[review_type]', 'question')
-    applyQuoteTarget(formData, quote)
-    applyQuoteAnchors(formData, [quote])
+    applyQuoteTarget(formData, { ...quote, quotes: [quote] })
     const isPrivate = this.privateCheckboxTarget?.checked ?? false
     if (isPrivate) formData.append('comment[private]', '1')
     appendRunOptions(this.formTarget, formData)

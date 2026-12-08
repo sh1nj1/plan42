@@ -386,16 +386,27 @@ describe('quote anchors', () => {
   })
 
   test('commentQuoteRanges locates a selection in a message', () => {
-    const content = document.createElement('div')
-    content.innerHTML = '<p>Hello <b>wide</b> world</p>'
-    document.body.appendChild(content)
+    const comment = document.createElement('div')
+    comment.dataset.commentId = '7'
+    comment.innerHTML = '<div class="comment-content"><p>Hello <b>wide</b> world</p></div>'
+    document.body.appendChild(comment)
     const range = document.createRange()
-    range.setStart(content.querySelector('b').firstChild, 0)
-    range.setEnd(content.querySelector('p').lastChild, 3)
+    range.setStart(comment.querySelector('b').firstChild, 0)
+    range.setEnd(comment.querySelector('p').lastChild, 3)
 
-    expect(commentQuoteRanges('7', content, range)).toEqual([{ id: 7, start: 6, end: 13, text: 'wide wo' }])
-    expect(commentQuoteRanges(null, content, range)).toEqual([])
-    expect(commentQuoteRanges('7', null, range)).toEqual([])
-    expect(commentQuoteRanges('7', content, null)).toEqual([])
+    expect(commentQuoteRanges(comment, range)).toEqual([{ id: 7, start: 6, end: 13, text: 'wide wo' }])
+    expect(commentQuoteRanges(comment, null)).toEqual([])
+    expect(commentQuoteRanges(null, range)).toEqual([])
+    delete comment.dataset.commentId
+    expect(commentQuoteRanges(comment, range)).toEqual([])
+    comment.firstElementChild.className = 'other'
+    expect(commentQuoteRanges(comment, range)).toEqual([])
+  })
+
+  test('applyQuoteTarget also stores the quote anchors', () => {
+    const formData = new FormData()
+    applyQuoteTarget(formData, { quotes: [{ commentId: '2', text: 'b' }] })
+    expect(formData.has('comment[quoted_comment_id]')).toBe(false)
+    expect(JSON.parse(formData.get('comment[quote_anchors]'))).toEqual([{ kind: 'comment', text: 'b', ranges: [] }])
   })
 })

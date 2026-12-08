@@ -262,23 +262,14 @@ export default class extends Controller {
     requestAnimationFrame(() => {
       this.hideReviewPopup()
 
-      const selection = window.getSelection()
-      if (!selection || selection.isCollapsed) return
-
-      const selectedText = selection.toString().trim()
+      // Only a selection within this comment's content
+      const selectedText = this._getSelectedTextInContent()
       if (!selectedText) return
 
-      // Ensure selection is within this comment's content
-      const contentEl = this.element.querySelector('.comment-content')
-      if (!contentEl) return
-
-      const range = selection.getRangeAt(0)
-      if (!contentEl.contains(range.commonAncestorContainer)) return
-
       // Show the review / ask popup below the selection
-      const rect = range.getBoundingClientRect()
-      this._pendingQuoteRanges = commentQuoteRanges(this.element.dataset.commentId, contentEl, range)
-      this.showReviewPopup(rect, selectedText)
+      const range = window.getSelection().getRangeAt(0)
+      this._pendingQuoteRanges = commentQuoteRanges(this.element, range)
+      this.showReviewPopup(range.getBoundingClientRect(), selectedText)
     })
   }
 
@@ -324,8 +315,7 @@ export default class extends Controller {
       return
     }
     const commentId = this.element.dataset.commentId
-    const ranges = commentQuoteRanges(commentId, this.element.querySelector('.comment-content'),
-                                      window.getSelection().getRangeAt(0))
+    const ranges = commentQuoteRanges(this.element, window.getSelection().getRangeAt(0))
     const formController = this.findFormController()
     // Clearing ranges after focus removes the textarea's typing caret in WebKit.
     window.getSelection().removeAllRanges()
