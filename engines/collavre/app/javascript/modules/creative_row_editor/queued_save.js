@@ -142,7 +142,7 @@ function enqueueQueuedSave(session, save) {
   const complete = queuedCreativeCompletion(tree, () => {
     if (cascade) refreshChildren(tree);
     if (session.form.dataset.creativeId === creativeId) setSaveStatus(session.isDirty || session.pendingSave ? 'pending' : 'saved');
-  }, refreshRow, snapshot.persistProgress);
+  }, refreshRow, snapshot);
   if (session.form.dataset.creativeId === creativeId) setSaveStatus('pending');
   enqueueCreativeSnapshot(apiQueue, {
     path: `/creatives/${creativeId}`,

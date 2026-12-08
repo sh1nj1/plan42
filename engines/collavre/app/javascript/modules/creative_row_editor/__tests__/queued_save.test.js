@@ -275,6 +275,7 @@ describe('queueSaveIfDirty', () => {
       'creative[origin_id]': '8',
     })
     expect(typeof complete).toBe('function')
+    expect(queuedCreativeCompletionMock.mock.calls.at(-1)[3]).toMatchObject({ persistProgress: true, progress: 1 })
     expect(status.textContent).toBe('Pending')
     expect(session.originalContent).toBe('<p>hello</p>')
     expect(session.originalProgress).toBe(1)
