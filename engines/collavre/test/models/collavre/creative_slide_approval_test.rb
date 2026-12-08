@@ -86,6 +86,23 @@ module Collavre
       assert_equal [ @deck.id, by_slide.id ].sort, Pdd::Approval.decks_for(slide).map(&:id).sort
     end
 
+    test "completing a subtree in bulk is announced to every deck showing it" do
+      Creative.create!(description: "Slide", user: @user, parent: @deck)
+      linked_section = Creative.create!(description: "Section", user: @user, parent: @deck)
+      Creative.create!(description: "Detail", user: @user, parent: linked_section)
+      other = Creative.create!(description: "Other", user: @user, data: { "kind" => "deck" })
+      Creative.create!(user: @user, parent: other, origin: linked_section)
+      folder = Creative.create!(description: "Folder", user: @user)
+      @deck.update!(parent: folder)
+
+      assert_broadcast_on(PddApprovalChannel.broadcasting_for(@deck), { approval_changed: true }) do
+        assert_broadcast_on(PddApprovalChannel.broadcasting_for(other), { approval_changed: true }) do
+          folder.complete_self_and_descendants!
+        end
+      end
+      assert_equal 1.0, linked_section.reload.progress
+    end
+
     test "a slide outside any deck announces nothing" do
       loose = Creative.create!(description: "Loose", user: @user, data: { "kind" => "slide" })
 
