@@ -25,7 +25,7 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
 
     # 1. Create a temporary engine structure in ISOLATION
     FileUtils.mkdir_p(@temp_engine_path.join("config/locales"))
-    FileUtils.mkdir_p(@temp_engine_path.join("app/views/shared"))
+    FileUtils.mkdir_p(@temp_engine_path.join("app/views/collavre/creatives"))
     FileUtils.mkdir_p(@temp_engine_path.join("public")) # For static asset test
 
     # 2. Define an I18n override for 'app.name'
@@ -36,7 +36,7 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
     YAML
 
     # 3. Define a View Partial override for the footer
-    File.write(@temp_engine_path.join("app/views/shared/_footer.html.erb"), <<~ERB)
+    File.write(@temp_engine_path.join("app/views/collavre/creatives/_tree_footer.html.erb"), <<~ERB)
       <div id="custom-footer">
         Custom Enterprise Footer
       </div>
@@ -96,8 +96,8 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
     assert_equal "Overridden App Name", I18n.t("app.name")
   end
 
-  test "overrides footer partial in layout" do
-    # Must be authenticated to see the main layout (unauthenticated users see the landing page)
+  test "overrides the creative tree footer partial" do
+    # The creative tree is available after sign-in.
     user = users(:one)
     user.update!(email_verified_at: Time.current) unless user.email_verified?
     post collavre.session_path, params: { email: user.email, password: "password" }
@@ -106,7 +106,7 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#custom-footer", text: "Custom Enterprise Footer"
-    assert_select "footer", text: /GitHub/, count: 0
+    assert_select "footer.creative-tree-footer", count: 0
   end
 
   test "idempotency: running setup twice does not duplicate view paths" do
