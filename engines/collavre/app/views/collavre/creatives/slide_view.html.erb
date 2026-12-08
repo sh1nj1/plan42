@@ -11,8 +11,20 @@
 <div id="slide-view" data-slide-ids="<%= @slide_ids.join(',') %>" data-slide-parent-ids="<%= @slide_ids.map { |id| @slide_parent_ids[id] }.join(',') %>" data-initial-index="<%= initial_index %>" data-root-id="<%= @creative.id %>">
   <div id="slide-content"><%= content_tag(tag_name, embed_youtube_iframe(@creative.effective_description), class: 'creative-content') %></div>
 </div>
+<% deck = @creative.effective_origin(Set.new) %>
 <div id="slide-controls">
   <div id="slide-counter"><%= initial_index + 1 %> / <%= @slide_ids.length %></div>
+  <% if Current.user && deck.deck? %>
+    <%# A slide's progress is its approval (modules/slide_approval, Pdd::Approval). %>
+    <div id="slide-approval" hidden data-url="<%= pdd_approval_creative_path(deck) %>" data-deck-id="<%= deck.id %>"
+         data-approve-label="<%= t('collavre.pdd.approval.approve') %>" data-approved-label="<%= t('collavre.pdd.approval.approved') %>"
+         data-approve-title="<%= t('collavre.pdd.approval.approve_title') %>" data-reopen-title="<%= t('collavre.pdd.approval.reopen_title') %>"
+         data-rate-label="<%= t('collavre.pdd.approval.rate', approved: '%{approved}', total: '%{total}') %>"
+         data-failed-label="<%= t('collavre.pdd.approval.failed') %>">
+      <button type="button" id="slide-approve-toggle" aria-pressed="false" hidden></button>
+      <span id="slide-approval-rate" aria-live="polite"></span>
+    </div>
+  <% end %>
   <%= link_to '→', creative_path(@creative), id: 'slide-goto', aria: { label: t('collavre.creatives.slide_view.go_to_creative') } %>
   <% if can_chat %>
     <button type="button" id="slide-chat-toggle" aria-controls="slide-chat" aria-expanded="false"

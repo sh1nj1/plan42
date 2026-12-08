@@ -56,6 +56,9 @@ en:
           pre_dispatch_scopes:
             direct: "Only turns on the linked item itself"
             subtree: "Anywhere in the linked subtree"
+          completed_scopes:
+            direct: "Only the linked item itself"
+            subtree: "The linked item or anything in its subtree"
           conditions: "Conditions"
           sources: "Event sources (none checked means any)"
           author: "Author is an agent"
@@ -80,6 +83,7 @@ en:
           events:
             comment_created: "Comment created"
             child_added: "Child item added"
+            creative_completed: "Item reached 100% progress"
             workflow_step_completed: "Another rule finished"
             post_response: "After an agent replies"
             pre_dispatch: "Before an agent receives a message"
@@ -95,6 +99,7 @@ en:
             trigger_restart: "Trigger restart"
             workflow: "Workflow"
             child_added: "Child added"
+            creative_completed: "Item completed"
             agent_reply: "Agent reply"
             agent_turn: "Agent turn"
           loading: "Loading rule settings…"

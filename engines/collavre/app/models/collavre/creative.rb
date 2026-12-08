@@ -14,8 +14,9 @@ module Collavre
     # ---------------------------------------------------------------------------
     # workflow_rule_authorization is stamped only by Workflow::RuleSettings
     # (Workflow::HookAuthorization), never by a metadata edit, and
-    # system_context_ids only by features such as PDD (Creative::Contextual).
-    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization system_context_ids].freeze
+    # system_context_ids only by features such as PDD (Creative::Contextual),
+    # and pdd_rule marks the rules Pdd::Template added.
+    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization system_context_ids pdd_rule].freeze
 
     SubtreeTouchTransactionRecord = Data.define(:creative_id) do
       def self.run_commit_callbacks_on_first_saved_instances_in_transaction = true
@@ -78,7 +79,7 @@ module Collavre
     include Describable
     include RealtimeBroadcastable
     include Contextual
-    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers, Deckable
+    include HistoryTrackable, CreativeHistoryTopic, CreativeReservedTopics, AiWritePolicy, CreationEvents, AutomationReferrers, Deckable, SlideApproval, CompletionEvents
 
     has_many :comments, class_name: "Collavre::Comment", dependent: :destroy
     has_many :quoting_comments, class_name: "Collavre::Comment", foreign_key: :quoted_creative_id,
@@ -327,9 +328,15 @@ module Collavre
 
     def enqueue_child_added
       @child_added_pending = false
-      return unless origin_id || Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data.values_at("context_ids", "system_context_ids").any?(&:present?) }
+      return unless origin_id || contexts_in_ancestry?
 
       ChildAddedJob.perform_later(id, parent_id)
+    end
+
+    # Whether this creative or an ancestor links a context, i.e. whether any
+    # workflow rule could apply to it.
+    def contexts_in_ancestry?
+      Creative.where(id: self_and_ancestors_ids).pluck(:data).any? { |data| data.is_a?(Hash) && data.values_at("context_ids", "system_context_ids").any?(&:present?) }
     end
 
     def create_main_topic

@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+module Collavre
+  class Creative < ApplicationRecord
+    # A PDD slide's progress is its approval (docs/features/pdd.md). Editing an
+    # approved slide reopens its review, and every approval change is
+    # announced to the deck's slide views (PddApprovalChannel).
+    module SlideApproval
+      extend ActiveSupport::Concern
+
+      included do
+        before_save :reopen_slide_review, if: :approved_slide_edited?
+        after_save :mark_slide_approval_changed
+        after_commit :broadcast_slide_approval, if: :slide_approval_changed?
+      end
+
+      # Remembers an explicit progress write, even of the current value, so
+      # an edit that also sets the approval keeps it.
+      def progress=(value)
+        @progress_assigned = true
+        super
+      end
+
+      private
+
+      # A slide approved at 100% goes back to review (0) when its description
+      # changes, unless the same save sets the progress itself. Slides with
+      # sub-slides take their progress from them instead.
+      def approved_slide_edited?
+        slide? && persisted? && will_save_change_to_description? && !@progress_assigned &&
+          progress_in_database.to_f >= CompletionEvents::COMPLETE_PROGRESS && !children.active.exists?
+      end
+
+      def reopen_slide_review
+        self.progress = 0.0
+      end
+
+      def mark_slide_approval_changed
+        @slide_approval_changed = true if slide? && saved_change_to_progress?
+        @progress_assigned = false
+      end
+
+      def slide_approval_changed?
+        @slide_approval_changed == true
+      end
+
+      def broadcast_slide_approval
+        @slide_approval_changed = false
+        deck = Pdd::Approval.deck_for(self)
+        PddApprovalChannel.broadcast_to(deck, { approval_changed: true }) if deck
+      end
+    end
+  end
+end

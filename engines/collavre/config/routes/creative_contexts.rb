@@ -8,3 +8,5 @@ get :workflow_rule, action: :workflow_rule
 patch :workflow_rule, action: :update_workflow_rule
 # Starting PDD makes the creative a deck with the PDD template as a system context.
 post :pdd_start, to: "creatives/pdd_starts#create"
+# The slide view reads a deck's approval state; approving a slide is a progress update.
+get :pdd_approval, to: "creatives/pdd_approvals#show"

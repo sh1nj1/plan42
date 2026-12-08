@@ -56,6 +56,9 @@ ko:
           pre_dispatch_scopes:
             direct: "연결된 항목 자체의 대화만"
             subtree: "연결된 항목의 하위 전체"
+          completed_scopes:
+            direct: "연결된 항목 자체만"
+            subtree: "연결된 항목 또는 그 하위 전체"
           conditions: "조건"
           sources: "이벤트 출처 (선택하지 않으면 모두)"
           author: "작성자가 에이전트"
@@ -80,6 +83,7 @@ ko:
           events:
             comment_created: "댓글 작성됨"
             child_added: "하위 항목 추가됨"
+            creative_completed: "항목 진행률 100% 도달"
             workflow_step_completed: "다른 규칙 실행 완료"
             post_response: "에이전트 응답 후"
             pre_dispatch: "에이전트가 메시지를 받기 전"
@@ -95,6 +99,7 @@ ko:
             trigger_restart: "Trigger 재시작"
             workflow: "워크플로"
             child_added: "하위 항목 추가"
+            creative_completed: "항목 완료"
             agent_reply: "에이전트 응답"
             agent_turn: "에이전트 턴"
           loading: "규칙 설정을 불러오는 중…"

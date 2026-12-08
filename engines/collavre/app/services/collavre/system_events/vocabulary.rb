@@ -35,6 +35,12 @@ module Collavre
         "child_added" => Definition.new(
           name: "child_added", required_keys: %w[creative parent], sources: %w[child_added], rule_only: true
         ),
+        # A creative with children reached 100% rolled-up progress
+        # (+creative+), e.g. the last slide of a PDD deck was approved. The
+        # completed creative is where the rule runs.
+        "creative_completed" => Definition.new(
+          name: "creative_completed", required_keys: %w[creative], sources: %w[creative_completed], rule_only: true
+        ),
         # An agent finished a reply (+comment+). A hook event: it is never
         # routed to agents; every matching rule runs its hook handler instead
         # (Workflow::PostResponseHooks).
