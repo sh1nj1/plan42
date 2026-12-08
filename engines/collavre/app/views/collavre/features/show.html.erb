@@ -38,6 +38,13 @@
         </section>
       <% end %>
 
+      <% if @card.action&.dig(:type) == :follow_along && authenticated? %>
+        <p class="feature-guide-follow-along">
+          <%= link_to t(@card.action[:label_key]), collavre.onboarding_replay_path(group: @card.action[:group], script_name: request.script_name),
+                      class: "landing-btn", data: { turbo_method: :post } %>
+        </p>
+      <% end %>
+
       <p class="feature-guide-back">
         <%= link_to t('collavre.features.nav.all_arrow'), collavre.features_path(locale: I18n.locale, script_name: request.script_name), class: "landing-btn landing-btn-ghost" %>
       </p>

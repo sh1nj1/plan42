@@ -910,6 +910,13 @@ describe('NoticeBarController', () => {
       expect(toastText()).toBe('Group done')
     })
 
+    test('a finished group with its own message toasts that message', async () => {
+      await mount({ items: [notice('n1'), mission('m1')], top: 'n1' })
+      await replacePayload([notice('n1')], { key: 'm1', done: 'Done', next_key: null, group_done: 'PC agent ready' })
+      await flush()
+      expect(toastText()).toBe('PC agent ready')
+    })
+
     test('completion clears an active spotlight', async () => {
       const target = makeVisible(document.createElement('div'))
       target.id = 'target'

@@ -22,6 +22,9 @@ module Collavre
       # No generated scopes: `reverse` would shadow Relation#reverse.
       enum :connection_mode, { direct: 0, reverse: 1 }, default: :direct, scopes: false
       scope :reverse_tunnel, -> { where(connection_mode: :reverse) }
+      # Holds a live proxy credential. Revoking clears the credential but keeps
+      # tunnel_registered_at, so that column alone does not mean connected.
+      scope :tunnel_credentialed, -> { reverse_tunnel.where.not(tunnel_credential_digest: nil) }
 
       has_many :tunnel_jobs, class_name: "Collavre::GatewayTunnelJob", dependent: :delete_all
 
@@ -48,7 +51,9 @@ module Collavre
         return if token.blank?
 
         gateway = reverse_tunnel.find_by(tunnel_registration_token_digest: tunnel_digest(token))
-        gateway&.with_lock { gateway.complete_tunnel_registration(token, name: name, version: version) }
+        registered = gateway&.with_lock { gateway.complete_tunnel_registration(token, name: name, version: version) }
+        ActiveSupport::Notifications.instrument(OnboardingNotices::GATEWAY_CONNECTED, user: gateway.owner, gateway: gateway) if registered
+        registered
       end
     end
 

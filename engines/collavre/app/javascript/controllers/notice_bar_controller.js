@@ -181,7 +181,7 @@ export default class extends Controller {
     this.spotlight.clear()
     if (this.queue[0]?.key === completion.key) return this.celebrate(items, completion)
     await this.applyItems(items)
-    this.toasts.show(completion.next_key ? this.t.mission_done_toast : this.t.group_done_toast)
+    this.toasts.show(completion.next_key ? this.t.mission_done_toast : (completion.group_done || this.t.group_done_toast))
     return undefined
   }
 

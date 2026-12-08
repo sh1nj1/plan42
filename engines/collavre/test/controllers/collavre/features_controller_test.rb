@@ -11,7 +11,7 @@ module Collavre
 
     GUIDE_KEYS = %w[
       kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user
-      inbox_notifications inbox_reply inbox_source
+      local_agent inbox_notifications inbox_reply inbox_source
     ].freeze
 
     # Card titles and guide copy contain characters ERB escapes ("&", "'"), so
@@ -322,6 +322,20 @@ module Collavre
                       text: I18n.t("collavre.landing.nav.back_to_app", app_name: I18n.t("app.name")),
                       count: 1
       end
+    end
+
+    test "the PC agent guide offers follow along only to signed-in readers" do
+      button = "a.landing-btn[href=?][data-turbo-method=post]"
+      get "/features/local_agent"
+      assert_response :success
+      assert_select button, "/onboarding_replay?group=local_agent", count: 0
+
+      sign_in_as users(:one), password: "password"
+      get "/features/local_agent"
+      assert_select button, "/onboarding_replay?group=local_agent",
+                    text: I18n.t("collavre.comments.empty_state.cards.local_agent.action")
+      get "/features/mention_agent"
+      assert_select ".feature-guide-follow-along", count: 0
     end
 
     test "landing-layout pages omit the back-to-app link when signed out" do

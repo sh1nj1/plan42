@@ -4,6 +4,8 @@ en:
       replay:
         link: "Replay onboarding"
         restarted: "Onboarding restarted. Try the first mission again."
+        started:
+          local_agent: "Follow along: register the AI agent on your PC, step by step."
       kinds:
         urgent: "Urgent"
         mission: "Mission"
@@ -11,6 +13,9 @@ en:
         feature: "New"
       groups:
         onboarding: "Getting started %{step}/%{total}"
+        local_agent: "Register my PC agent %{step}/%{total}"
+      group_done:
+        local_agent: "🎉 Your PC agent is ready"
       bar:
         region: "Notices"
         more: "Details ›"
@@ -50,3 +55,24 @@ en:
           cta: "Talk to %{agent_name}"
           tip: "Type @%{agent_name}: How do I use Collavre? and send"
           done: "Onboarding complete! 🎉"
+        local_agent_connect_proxy:
+          title: "Connect and use the agent on your PC"
+          summary: "Bring the coding CLI on your computer into Collavre"
+          body: "Paste a setup prompt into the coding agent on your computer (Claude Code, Codex, and so on). It installs cli-openai-proxy, connects it through a reverse gateway, and makes it start at boot."
+          cta: "Create setup prompt"
+          tip: "Create the prompt, copy it, and paste it into your agent"
+          done: "The proxy on your computer is connected!"
+        local_agent_register:
+          title: "Register your local AI agent"
+          summary: "Create an agent that answers through your gateway"
+          body: "Choose the CLI Proxy vendor and your connected gateway, then pick a model for the CLI you signed in to."
+          cta: "Register agent"
+          tip: "Check the gateway and model, then create the agent"
+          done: "You registered your local AI agent!"
+        local_agent_configure_fcm:
+          title: "Set up push notifications (FCM)"
+          summary: "Admin: enable push notifications for this instance"
+          body: "Save the Firebase project ID and a service account key in the Firebase settings so members receive push notifications."
+          cta: "Open Firebase settings"
+          tip: "Enter the Firebase project ID and service account JSON, then save"
+          done: "Push notifications are configured!"

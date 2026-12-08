@@ -1,0 +1,28 @@
+en:
+  collavre:
+    local_agent_setups:
+      gateway_name: "My computer"
+      show:
+        title: "Connect and use the agent on your PC"
+        intro: "Let the coding agent on your computer (Claude Code, Codex, and so on) do the setup. Create a setup prompt, copy it, and paste it into that agent. It installs cli-openai-proxy, connects it to Collavre through a reverse gateway, and makes it start when your computer starts."
+        generate: "Create setup prompt"
+        prompt_ready: "This prompt connects the gateway \"%{gateway}\". Its one-time token is shown only now and expires in %{hours} hours."
+        prompt_ready_reconnect: "This prompt reconnects the gateway \"%{gateway}\", so agents that use it keep working. Once the new proxy connects, the proxy that used this gateway before is disconnected. Its one-time token is shown only now and expires in %{hours} hours."
+        reconnect_intro: "Reinstalling on a computer that is already connected? Reconnect its gateway instead of creating a new one, so its agents keep working."
+        reconnect: "Reconnect \"%{gateway}\""
+        copy: "Copy prompt"
+        copied: "Copied!"
+        waiting: "This step completes as soon as the proxy connects. Creating a new prompt voids the token in the previous one."
+        token_security: "Anyone holding the token can connect a proxy to your gateway until it is used, so paste it only into your own agent."
+      prompt:
+        intro: "Install cli-openai-proxy on this computer, connect it to my Collavre through a reverse gateway, and make it start automatically when the computer starts. Ask me before anything that needs administrator rights."
+        node: "Check that Node.js 24.11 or later is installed. If it is missing or older, install or upgrade it."
+        install: "Install cli-openai-proxy globally:"
+        cli: "Check that at least one coding CLI (Claude Code `claude` or Codex `codex`) is installed and signed in. If none is signed in, tell me how to sign in and wait."
+        port: "Pick the local port for this Collavre's proxy. If a service named %{service} already exists, reuse its PORT and replace that service instead of adding another. Otherwise use the first port from 3456 up that nothing is listening on and no other cli-openai-proxy service is set to use. Use that port wherever <PORT> appears below. Other cli-openai-proxy services on this computer serve other gateways or Collavre instances, so leave them alone."
+        register: "Run the proxy once in the foreground with the variables below. On first start it exchanges the one-time token for a long-lived credential in %{credential_file}. If that file already exists, rename it to a .bak file first, or the proxy keeps the old credential and ignores the token. Once the file exists, stop the proxy. Do not save the token anywhere."
+        autostart: "Register the proxy as a service named %{service} for the current user that starts at boot and restarts if it stops. Set only %{env} in the service environment, not the registration token. Use absolute paths for node, cli-openai-proxy and the credential file, and set a PATH that includes where the claude and codex CLIs are installed."
+        macos: "a LaunchAgent in ~/Library/LaunchAgents with RunAtLoad and KeepAlive, loaded with launchctl"
+        linux: "a systemd user service with Restart=always, enabled with systemctl --user enable --now, plus loginctl enable-linger so it starts before login"
+        windows: "a Task Scheduler task that runs at logon and restarts on failure"
+        verify: "Start the service and check that http://127.0.0.1:<PORT>/health responds, using the port you picked. Then tell me the port, the service file path and how to see its logs."

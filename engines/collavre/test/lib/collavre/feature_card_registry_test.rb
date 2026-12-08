@@ -181,7 +181,7 @@ module Collavre
       keys = Collavre::FeatureCardRegistry.with_builtin_guide.map(&:key)
 
       %i[
-        kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user
+        kollavy mention_agent slash_command chat_context automation_trigger topic_management add_user local_agent
         inbox_notifications inbox_reply inbox_source
       ].each do |key|
         assert_includes keys, key
