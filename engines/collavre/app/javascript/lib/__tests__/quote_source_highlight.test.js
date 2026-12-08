@@ -3,6 +3,7 @@
  */
 import { jest } from '@jest/globals'
 import { quotesForTrigger } from '../quote_trigger'
+import { renderCommentMarkdown } from '../utils/markdown'
 import ListController from '../../controllers/comments/list_controller'
 import {
   HIGHLIGHT_NAME,
@@ -233,15 +234,19 @@ describe('clicking a quote', () => {
     expect(paragraph.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
   })
 
-  test('highlights the revised paragraph in a reviewed comment', () => {
+  test.each([
+    ['Release status: **deployed** today.', 'Release status: deployed today.'],
+    ['Release status: **deployed** today.\n\nUnrelated paragraph.', 'Release status: deployed today.'],
+    ['<pre>Release status: deployed today.</pre>', ''],
+  ])('highlights the revised comment paragraph in %s', (markdown, expected) => {
     const source = document.querySelector('[data-comment-id="50"] .comment-content')
-    source.innerHTML = '<p>Release status: <strong>deployed</strong> today.</p>'
+    source.innerHTML = renderCommentMarkdown(markdown)
     item = message({ commentId: 50, review: true },
       '<div class="comment-content"><blockquote>Release status: waiting for approval.</blockquote></div>')
 
     click(item.querySelector('blockquote'))
 
-    expect(painted().join('')).toBe('Release status: deployed today.')
+    expect(painted().join('')).toBe(expected)
   })
 
   test.each([

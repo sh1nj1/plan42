@@ -26,6 +26,7 @@ const PENDING_WAIT_MS = 8000
 const ROW_SELECTOR = 'creative-tree-row'
 const CREATIVE_BODY_SELECTOR = '.creative-content, .creative-title-content'
 const COMMENT_BODY_SELECTOR = '.comment-content'
+const INLINE_COMMENT_TAGS = 'a, abbr, b, bdi, bdo, cite, code, del, em, i, img, ins, kbd, mark, q, s, samp, small, span, strong, sub, sup, time, u, var, wbr'
 
 let state = null
 let stopPendingActivation = null
@@ -111,7 +112,10 @@ function revisedParagraph(quote, elements, text) {
   const matches = elements.flatMap(element => {
     const body = bodyOf(quote.kind, element)
     if (!body) return []
-    return [...body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')].flatMap(paragraph => {
+    const paragraphs = [...body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')]
+    // Single-line comments are rendered without a paragraph wrapper.
+    if (quote.kind === 'comment' && !body.querySelector(`:not(${INLINE_COMMENT_TAGS})`)) paragraphs.push(body)
+    return paragraphs.flatMap(paragraph => {
       const current = bodyText(paragraph).trim()
       if (!compactText(current).startsWith(compactText(label))) return []
       if (compactText(current) === compactText(label)) return []
