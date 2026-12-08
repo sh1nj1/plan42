@@ -120,6 +120,7 @@
 
 .comment-content {
     margin-top: 0.2em;
+    cursor: pointer;
 }
 
 .comment-content img,
