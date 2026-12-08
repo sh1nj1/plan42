@@ -10,6 +10,7 @@ export const EMBEDDED_CLASS = 'slide-chat-embedded'
 export const CREATIVE_SYNCED_EVENT = 'collavre:creative-synced'
 const HISTORY_APPLIED_EVENT = 'creative-history:applied'
 const LIST_LOADED_EVENT = 'comments--list:loaded'
+const SUBMIT_SETTLED_EVENT = 'comments--form:submit-settled'
 
 export function isSlideChatFrame(win = window) {
   if (win.parent === win) return false
@@ -56,10 +57,13 @@ export function installSlideChatBridge(win = window) {
   // not broadcast back to it; the slide on screen may be one of them.
   doc.addEventListener(HISTORY_APPLIED_EVENT, () => post({ type: UPDATED_MESSAGE, all: true }), { signal })
 
-  // Opening the chat or switching its topic resets the form, quotes included,
-  // so each loaded conversation asks the slide view to quote its slide again.
-  doc.addEventListener(LIST_LOADED_EVENT, () => {
+  // Opening the chat, switching its topic or sending a message resets the form,
+  // quotes included, so each asks the slide view to quote its slide again. The
+  // form's submit event does not bubble; capture still sees it.
+  const requestQuote = () => {
     if (slideChatForm(win)) post({ type: READY_MESSAGE })
-  }, { signal })
+  }
+  doc.addEventListener(LIST_LOADED_EVENT, requestQuote, { signal })
+  doc.addEventListener(SUBMIT_SETTLED_EVENT, requestQuote, { signal, capture: true })
   return { destroy: () => listening.abort() }
 }

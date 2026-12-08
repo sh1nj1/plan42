@@ -135,6 +135,30 @@ describe('FormController - Review Quote Chips', () => {
       expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title'], [12, '']])
     })
 
+    test('returning to a commented slide makes its quote active with its feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlide(controller, 11, 'Slide two')
+
+      const quotes = getQuotes(controller)
+      expect(quotes.map(q => q.creativeId)).toEqual([11])
+      expect(getActiveId(controller)).toBe(quotes[0].id)
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+    })
+
+    test('returning to a slide keeps the commented slide it leaves', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlide(controller, 12, 'Slide three')
+      controller.textareaTarget.value = 'Add a diagram'
+      quoteSlide(controller, 11, 'Slide two')
+
+      const quotes = getQuotes(controller)
+      expect(quotes.map(q => [q.creativeId, q.feedback])).toEqual([[12, 'Add a diagram'], [11, '']])
+      expect(getActiveId(controller)).toBe(quotes[1].id)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
     test('keeps quotes picked from chat messages', () => {
       controller.appendReviewQuote(42, 'A message')
       quoteSlide(controller, 11, 'Slide two')

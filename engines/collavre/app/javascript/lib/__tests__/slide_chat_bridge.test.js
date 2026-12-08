@@ -147,4 +147,13 @@ describe('installSlideChatBridge', () => {
     document.dispatchEvent(new window.CustomEvent('comments--list:loaded'))
     expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
   })
+
+  test('asks for the slide quote again once a message is sent', () => {
+    const win = frameWindow({ form: { creativeId: '3' } })
+    bridge = installSlideChatBridge(win)
+    renderPopup()
+
+    document.getElementById('comments-popup').dispatchEvent(new window.CustomEvent('comments--form:submit-settled'))
+    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
+  })
 })

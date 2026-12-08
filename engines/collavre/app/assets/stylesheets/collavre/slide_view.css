@@ -378,11 +378,26 @@ body.slide-chat-open #slide-controls {
     font-size: 70%;
   }
 
-  body.slide-chat-open #slide-swipe {
-    display: none;
-  }
-
+  /* Paging stays reachable above the sheet: the controls sit on its top edge. */
   body.slide-chat-open #slide-controls {
     left: 50%;
+    bottom: calc(65dvh + var(--space-2));
+  }
+}
+
+/* Touch screens page by swiping; a band of the swipe area moves above the sheet. */
+@media (max-width: 768px) {
+  body.slide-chat-open #slide-view {
+    --slide-view-height: 27dvh;
+  }
+
+  body.slide-chat-open #slide-swipe {
+    bottom: 65dvh;
+    height: 8dvh;
+  }
+
+  body.slide-chat-open #slide-caption,
+  body.slide-chat-open #slide-timer {
+    display: none;
   }
 }
