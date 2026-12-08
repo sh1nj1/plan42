@@ -18,7 +18,9 @@ const owedRefetches = new WeakSet()
 // write, so the refetch stays owed until the latest snapshot settles.
 // `snapshot.progress` is the progress the save assumed; when the server answers
 // with a different completion (editing an approved PDD slide sends it back to
-// review), the row and its ancestors are stale the same way.
+// review), the row and its ancestors are stale the same way. The list refetch
+// redraws the rows below the page's own creative, not that creative's row (a
+// deck's header), so the rows above are refetched as for a new row.
 export function queuedCreativeCompletion(tree, onComplete, refreshMissed, snapshot = {}) {
   const previous = revisions.get(tree) || 0
   const revision = previous + 1
@@ -27,9 +29,11 @@ export function queuedCreativeCompletion(tree, onComplete, refreshMissed, snapsh
   tree.dataset.saveState = 'pending'
   const complete = (data) => {
     if (revisions.get(tree) !== revision) return false
-    if (serverMovedProgress(snapshot.progress, data)) owedRefetches.add(tree)
+    const moved = serverMovedProgress(snapshot.progress, data)
+    if (moved) owedRefetches.add(tree)
     delete tree.dataset.saveState
     const row = treeRowElement(tree)
+    if (moved) refreshProgressAbove(row?.getAttribute('creative-id'))
     const missedSync = row?.dataset.missedSync === 'true'
     if (row) {
       delete row.dataset.pendingSyncData
