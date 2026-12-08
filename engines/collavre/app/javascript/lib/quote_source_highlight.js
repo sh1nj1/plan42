@@ -10,7 +10,7 @@
 // the highlight is applied once its rows render.
 
 import { setExpanded } from '../creatives/drag_drop/dom'
-import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { compactText, domRangesAt, findTextIn, bodyText, rangeOffsetsIn } from './quote_text_ranges'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
@@ -101,6 +101,29 @@ function textSegments(kind, elements, text) {
   return lines.length > 1 ? lines.flatMap(line => segmentsFor(kind, elements, line)) : []
 }
 
+// A rewritten paragraph can retain its introductory label even when its
+// original text no longer matches. Require a unique label in the source.
+function revisedParagraph(quote, elements, text) {
+  if (!quote.review) return []
+  const label = text.trim().match(/^[^:：\n]{8,80}[:：](?=\s)/u)?.[0]
+  if (!label) return []
+
+  const matches = elements.flatMap(element => {
+    const body = bodyOf(quote.kind, element)
+    if (!body) return []
+    return [...body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')].flatMap(paragraph => {
+      const current = bodyText(paragraph).trim()
+      if (!compactText(current).startsWith(compactText(label))) return []
+      if (compactText(current) === compactText(label)) return []
+      const range = body.ownerDocument.createRange()
+      range.selectNodeContents(paragraph)
+      const offsets = rangeOffsetsIn(body, range)
+      return offsets ? [{ element, body, ...offsets, paragraph }] : []
+    })
+  })
+  return matches.length === 1 ? matches : []
+}
+
 // A stored range when its source text is unchanged; otherwise its text is
 // looked up again in the same source, then anywhere in the quote's scope.
 function rangeSegments(quote, range, doc, scope) {
@@ -111,7 +134,8 @@ function rangeSegments(quote, range, doc, scope) {
     return [{ element, body, start: range.start, end: range.end }]
   }
   const own = element ? segmentsFor(quote.kind, [element], text) : []
-  const matches = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const exact = own.length ? own : segmentsFor(quote.kind, scope, text)
+  const matches = exact.length ? exact : revisedParagraph(quote, element ? [element] : scope, text)
   return element || matches.length ? matches : null
 }
 
@@ -124,7 +148,8 @@ export function resolveQuote(quote, doc = document) {
   const anchored = uniqueElements(ranges.map(range => sourceElement(quote.kind, range.id, doc)))
   const matches = ranges.map(range => rangeSegments(quote, range, doc, scope))
   if (matches.includes(null)) return { segments: [], blocks: [] }
-  const segments = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const exact = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
+  const segments = exact.length || ranges.length ? exact : revisedParagraph(quote, scope, quote.text)
   const blocks = segments.length
     ? uniqueElements(segments.map(segment => segment.element))
     : ranges.length ? anchored : scope.slice(0, 1)
@@ -200,13 +225,14 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
   trigger?.classList.add(TRIGGER_CLASS)
   paint()
-  if (scroll) state.blocks[0]?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  const scrollTarget = resolved[0].segments[0]?.paragraph || state.blocks[0]
+  if (scroll) scrollTarget?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   return true
 }
 
 function storePending(quotes, win, commentId = null) {
   try {
-    const plain = quotes.map(({ kind, text, ranges, scopeId }) => ({ kind, text, ranges, scopeId }))
+    const plain = quotes.map(({ kind, text, ranges, scopeId, review }) => ({ kind, text, ranges, scopeId, review }))
     win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now(), commentId }))
   } catch {
     // Storage unavailable (private mode): the page opens without the highlight.

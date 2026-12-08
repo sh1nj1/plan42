@@ -216,6 +216,49 @@ describe('clicking a quote', () => {
     expect(activeQuoteSource().trigger).toBe(quote)
   })
 
+  test.each(['legacy', 'anchored'])('highlights the revised creative paragraph for a %s review', (type) => {
+    const old = '반복 확인 대신 이벤트로 깨우기: 이전 설명입니다.'
+    const revised = '반복 확인 대신 이벤트로 깨우기: 병합 충돌과 CI 체크 실패에도 대응합니다.'
+    const paragraph = document.createElement('p')
+    paragraph.textContent = revised
+    row('2').querySelector('.creative-content').append(paragraph)
+    const anchors = type === 'anchored'
+      ? [{ kind: 'creative', text: old, ranges: [{ id: 2, start: 0, end: old.length, text: old }] }]
+      : []
+    item = message({ creativeId: 2, review: true, anchors }, `<div class="comment-content"><blockquote>${old}</blockquote></div>`)
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted()).toEqual([revised])
+    expect(paragraph.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+  })
+
+  test('highlights the revised paragraph in a reviewed comment', () => {
+    const source = document.querySelector('[data-comment-id="50"] .comment-content')
+    source.innerHTML = '<p>Release status: <strong>deployed</strong> today.</p>'
+    item = message({ commentId: 50, review: true },
+      '<div class="comment-content"><blockquote>Release status: waiting for approval.</blockquote></div>')
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted().join('')).toBe('Release status: deployed today.')
+  })
+
+  test.each([
+    [false, 'Release status: deployed.'],
+    [true, 'Release status: deployed.</p><p>Release status: rolled back.'],
+    [true, 'The quoted paragraph was removed.'],
+  ])('avoids guessing a revised paragraph (review=%s, content=%s)', (review, content) => {
+    row('2').querySelector('.creative-content').innerHTML = `<p>${content}</p>`
+    item = message({ creativeId: 2, review },
+      '<div class="comment-content"><blockquote>Release status: waiting for approval.</blockquote></div>')
+
+    click(item.querySelector('blockquote'))
+
+    expect(painted()).toEqual([])
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+  })
+
   test('clicking the same quote again clears it', () => {
     click(quote)
     click(quote)
