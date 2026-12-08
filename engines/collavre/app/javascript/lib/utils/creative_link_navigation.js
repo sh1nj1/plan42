@@ -56,12 +56,16 @@ export function handleCreativeLinkClick(event) {
   const mountPath = collavreMountPath()
   if (!path || (!creativeIdFromUrl(path, mountPath) && !isCreativeCommentPath(path, mountPath))) return false
 
-  const workspaceFrame = document.getElementById(WORKSPACE_FRAME_ID)
-  if (!workspaceFrame || !window.Turbo?.visit) return false
+  if (!visitWorkspaceCreative(href, { action: anchor.dataset.turboAction })) return false
 
   event.preventDefault()
-  const action = anchor.dataset.turboAction || "advance"
-  window.Turbo.visit(href, { action, frame: WORKSPACE_FRAME_ID })
+  return true
+}
+
+export function visitWorkspaceCreative(href, { action = "advance", doc = document, win = window } = {}) {
+  if (!doc.getElementById(WORKSPACE_FRAME_ID) || !win.Turbo?.visit) return false
+
+  win.Turbo.visit(href, { action: action || "advance", frame: WORKSPACE_FRAME_ID })
   return true
 }
 

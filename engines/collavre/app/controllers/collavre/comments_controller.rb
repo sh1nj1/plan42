@@ -6,7 +6,7 @@ module Collavre
     include Collavre::Comments::BatchOperations
 
     before_action :set_creative
-    before_action :set_comment, only: [ :destroy, :show, :update, :convert, :approve, :deny, :update_action, :download_images, :remove_image ]
+    before_action :set_comment, only: [ :destroy, :show, :update, :convert, :approve, :deny, :update_action, :download_images, :remove_image, :quote_destination ]
     before_action :require_adoptable_images, only: [ :create, :update ]
 
     include Collavre::Comments::ApprovalGateActions
@@ -138,6 +138,23 @@ module Collavre
 
     def show
       redirect_to creative_path(@creative, comment_id: @comment.id)
+    end
+
+    def quote_destination
+      source_id = Integer(params[:source_id], exception: false)
+      return head :not_found unless @comment.quoted_chat_source_ids.include?(source_id)
+
+      source = Comment.visible_to(Current.user).find_by(id: source_id)
+      return head :not_found unless source
+
+      if source.creative_id == @comment.creative_id
+        return head :no_content if source.topic_id == @comment.topic_id
+      else
+        readable = Creatives::PermissionFilter.new(user: Current.user).readable_ids([ source.creative_id ])
+        return head :not_found if readable.empty?
+      end
+
+      render json: { url: creatives_path(id: source.creative_id, comment_id: source.id) }
     end
 
     def participants

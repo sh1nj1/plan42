@@ -33,6 +33,13 @@ module Collavre
           text: quoted_text, anchors: quote_anchors || [] }
       end
 
+      def quoted_chat_source_ids
+        ids = Array(quote_anchors).select { |anchor| anchor["kind"] == "comment" }
+          .flat_map { |anchor| anchor["ranges"].pluck("id") }
+        ids << quoted_comment_id if quoted_comment_id
+        ids
+      end
+
       def self.normalize(value)
         value = parse(value)
         return nil unless value.is_a?(Array)

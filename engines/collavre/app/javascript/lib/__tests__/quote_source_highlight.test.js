@@ -276,7 +276,10 @@ describe('clicking a quote', () => {
     expect(activeQuoteSource()).toBeNull()
 
     click(quote)
-    document.dispatchEvent(new Event('turbo:before-render'))
+    const detail = { render: jest.fn() }
+    document.dispatchEvent(new CustomEvent('turbo:before-render', { detail }))
+    expect(activeQuoteSource()).not.toBeNull()
+    detail.render()
     expect(activeQuoteSource()).toBeNull()
   })
 
@@ -530,6 +533,27 @@ describe('a quote whose source is not on the page', () => {
 
     expect(window.Turbo.visit).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull()
+  })
+
+  test('Escape cancels a pending chat destination lookup', async () => {
+    window.Turbo = { visit: jest.fn() }
+    let respond
+    window.fetch = jest.fn(() => new Promise(resolve => { respond = resolve }))
+    try {
+      const item = message({ commentId: 404, chatDestinationUrl: '/quotes/70' },
+        '<div class="comment-content"><blockquote>Elsewhere</blockquote></div>')
+      click(item.querySelector('blockquote'))
+      const [url, { signal }] = window.fetch.mock.calls[0]
+      expect(url.searchParams.get('source_id')).toBe('404')
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(signal.aborted).toBe(true)
+      respond({ status: 200, json: async () => ({ url: '/creatives?id=9&comment_id=404' }) })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(window.Turbo.visit).not.toHaveBeenCalled()
+      expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull()
+    } finally {
+      delete window.fetch
+    }
   })
 
   test('survives storage that refuses writes', () => {
