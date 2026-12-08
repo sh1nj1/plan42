@@ -17,6 +17,7 @@ export default class ReviewQuotesStore {
     this._activeId = null
     this._backup = null
     this._summary = ''
+    this._suspended = null
   }
 
   // --- Accessors ---
@@ -127,6 +128,34 @@ export default class ReviewQuotesStore {
     this._activeId = null
     this._backup = null
     this._summary = ''
+  }
+
+  // --- Suspend / Resume (editing a message, running a command) ---
+
+  // Set the quotes aside so a message edit or a command goes out on its own.
+  // textareaValue, when given, is the active quote's feedback or the overall
+  // comment, kept for resume.
+  suspend(textareaValue = null) {
+    if (this._suspended || this.isEmpty) return false
+    if (textareaValue !== null) this.saveTextarea(textareaValue)
+    this._suspended = { quotes: this._quotes, activeId: this._activeId, summary: this._summary }
+    this._quotes = []
+    this._activeId = null
+    this._summary = ''
+    return true
+  }
+
+  get isSuspended() {
+    return Boolean(this._suspended)
+  }
+
+  // Bring the quotes back. Returns the text for the textarea (the active
+  // quote's feedback, else the overall comment), or null if none were set aside.
+  resume() {
+    if (!this._suspended) return null
+    ;({ quotes: this._quotes, activeId: this._activeId, summary: this._summary } = this._suspended)
+    this._suspended = null
+    return this.activeQuote ? this.activeQuote.feedback : this._summary
   }
 
   // --- Backup / Restore (for send-failure rollback) ---

@@ -124,6 +124,8 @@ describe('installSlideChatBridge', () => {
       creativeId: '3',
       textareaTarget: { value: '' },
       _reviewStore: { quotes, saveTextarea: jest.fn() },
+      element: document.createElement('div'),
+      submitTarget: document.createElement('button'),
       appendReviewQuote: jest.fn((commentId, text, options) => quotes.push({ id: 1, text, ...options })),
     }
     const win = frameWindow({ form })
@@ -180,12 +182,15 @@ describe('installSlideChatBridge', () => {
     expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE, sent: false }, ORIGIN)
   })
 
-  test('asks for the slide quote again once a message is sent', () => {
+  test.each([
+    'comments--form:submit-settled',
+    'comments--form:review-resumed',
+  ])('asks for the slide quote again after %s (a send, or an edit or command ending)', (eventName) => {
     const win = frameWindow({ form: { creativeId: '3' } })
     bridge = installSlideChatBridge(win)
     renderPopup()
 
-    document.getElementById('comments-popup').dispatchEvent(new window.CustomEvent('comments--form:submit-settled'))
+    document.getElementById('comments-popup').dispatchEvent(new window.CustomEvent(eventName))
     expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE, sent: true }, ORIGIN)
   })
 
@@ -196,6 +201,8 @@ describe('installSlideChatBridge', () => {
       creativeId: '3',
       textareaTarget: { value: '' },
       _reviewStore: { quotes, saveTextarea: jest.fn() },
+      element: document.createElement('div'),
+      submitTarget: document.createElement('button'),
       appendReviewQuote: jest.fn((commentId, text, options) => quotes.push({ id: 1, text, ...options })),
     }
     const win = frameWindow({ form })

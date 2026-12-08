@@ -175,4 +175,41 @@ describe('ReviewQuotesStore', () => {
       expect(store.creativeQuotes).toEqual([c])
     })
   })
+
+  describe('suspend / resume', () => {
+    test('sets the quotes aside and brings them back with the active feedback', () => {
+      const q = store.add(null, 'slide', { creativeId: '11' })
+      expect(store.suspend('Shorten it')).toBe(true)
+      expect(store.isEmpty).toBe(true)
+      expect(store.isSuspended).toBe(true)
+      expect(store.suspend('again')).toBe(false)
+
+      expect(store.resume()).toBe('Shorten it')
+      expect(store.quotes).toEqual([q])
+      expect(store.activeId).toBe(q.id)
+      expect(store.isSuspended).toBe(false)
+      expect(store.resume()).toBeNull()
+    })
+
+    test('brings back the overall comment when no quote was active', () => {
+      store.add(null, 'slide', { creativeId: '11' })
+      store.commitActive('Shorten it')
+      store.suspend('Overall')
+      expect(store.resume()).toBe('Overall')
+      expect(store.summary).toBe('Overall')
+    })
+
+    test('without textarea text keeps the feedback it already had', () => {
+      store.add(null, 'slide', { creativeId: '11' })
+      store.saveActiveFeedback('Shorten it')
+      store.suspend()
+      expect(store.resume()).toBe('Shorten it')
+    })
+
+    test('has nothing to set aside when empty', () => {
+      expect(store.suspend('text')).toBe(false)
+      expect(store.isSuspended).toBe(false)
+    })
+  })
 })
+

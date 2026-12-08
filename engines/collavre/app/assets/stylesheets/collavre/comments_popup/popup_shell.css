@@ -319,3 +319,13 @@ body.chat-fullscreen {
 .slide-chat-embedded #comments-popup .popup-close-btn {
   display: inline-flex !important;
 }
+
+/* The slide chat page (comments/slide_chat) paints nothing but the chat, so
+   the app chrome around the popup never shows while it opens. */
+body:has(.slide-chat-page) {
+  visibility: hidden;
+}
+
+body:has(.slide-chat-page) #comments-popup {
+  visibility: visible;
+}

@@ -5,6 +5,7 @@
 
 import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
 import { quoteSlide, quoteSlideSelection } from '../controllers/comments/slide_quote'
+import { REVIEW_RESUMED_EVENT } from '../controllers/comments/review_quote_suspension'
 
 export const EMBEDDED_CLASS = 'slide-chat-embedded'
 export const CREATIVE_SYNCED_EVENT = 'collavre:creative-synced'
@@ -101,6 +102,7 @@ export function installSlideChatBridge(win = window) {
   }
   doc.addEventListener(LIST_LOADED_EVENT, () => requestQuote(false), { signal })
   doc.addEventListener(SUBMIT_SETTLED_EVENT, () => requestQuote(true), { signal, capture: true })
+  doc.addEventListener(REVIEW_RESUMED_EVENT, () => requestQuote(true), { signal, capture: true })
 
   doc.addEventListener('keydown', (event) => {
     const step = slideStep(event)

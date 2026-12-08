@@ -222,6 +222,16 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).toBe('Why?')
     })
 
+    test.each([
+      [ 'review', 'question' ],
+      [ 'question', 'review' ],
+    ])('picking the same passage with another action turns its %s quote into a %s', (first, second) => {
+      quoteSlideSelection(controller, 11, 'Slide', { kind: first })
+      quoteSlideSelection(controller, 11, 'Slide', { kind: second })
+
+      expect(getQuotes(controller).map(q => [ q.text, q.type ])).toEqual([ [ 'Slide', second ] ])
+    })
+
     test('ignores a pick without slide or text', () => {
       quoteSlideSelection(controller, null, 'Slide')
       quoteSlideSelection(controller, 11, '')
@@ -840,6 +850,87 @@ describe('FormController - Review Quote Chips', () => {
       } finally {
         jest.useRealTimers()
       }
+    })
+  })
+
+  describe('slide quotes while editing a message or running a command', () => {
+    let fetchMock
+    let originalFetch
+    let meta
+
+    beforeEach(() => {
+      fetchMock = jest.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve('') }))
+      originalFetch = global.fetch
+      global.fetch = fetchMock
+      meta = document.createElement('meta')
+      meta.name = 'csrf-token'
+      meta.content = 'token'
+      document.head.appendChild(meta)
+      controller.creativeId = '123'
+      controller.textareaTarget.name = 'comment[content]'
+      // jsdom's file input rejects the test DataTransfer stub.
+      controller.clearImageAttachments = jest.fn()
+    })
+
+    afterEach(() => {
+      global.fetch = originalFetch
+      meta.remove()
+    })
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    test('an edit goes out as typed and the slide quote comes back after it', async () => {
+      const resumed = jest.fn()
+      controller.element.addEventListener('comments--form:review-resumed', resumed)
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+
+      controller.startEditing({ id: 7, content: 'Old message' })
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('Old message')
+
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlideSelection(controller, 12, 'three')
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('Old message')
+
+      controller.textareaTarget.value = 'Edited message'
+      controller.handleSend(new Event('click'))
+      const body = fetchMock.mock.calls[0][1].body
+      expect(body.get('comment[content]')).toBe('Edited message')
+      expect(body.get('comment[review_type]')).toBeNull()
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title']])
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+      expect(resumed).toHaveBeenCalledTimes(1)
+    })
+
+    test('cancelling an edit brings the slide quote back', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.startEditing({ id: 7, content: 'Old message' })
+
+      controller.handleCancel(new Event('click'))
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+      expect(controller.editingId).toBeNull()
+    })
+
+    test('a command goes out on its own and the slide quote waits for it', async () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/tool_name arg'
+
+      const event = new Event('click')
+      event.commandSubmissionId = 'cmd-1'
+      controller.handleSend(event)
+
+      const body = fetchMock.mock.calls[0][1].body
+      expect(body.get('comment[content]')).toBe('/tool_name arg')
+      expect(body.get('comment[review_type]')).toBeNull()
+      expect(getQuotes(controller)).toHaveLength(0)
+      await settle()
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
     })
   })
 

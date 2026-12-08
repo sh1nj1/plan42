@@ -5,6 +5,8 @@
 // quoted makes its quote the active one again, feedback restored. A part of
 // the slide picked with Review / Ask takes the place of the slide's own quote
 // while that has no feedback yet.
+import { installReviewQuoteSuspension } from './review_quote_suspension'
+
 const slideQuoteIds = new WeakMap()
 
 function slideIdsOf(form) {
@@ -20,8 +22,15 @@ function activateQuote(form, quote) {
   form._updateSubmitButton()
 }
 
+// While a message is edited (its quotes set aside), slides are not quoted;
+// the slide on screen is quoted again once the edit ends.
+function paused(form) {
+  installReviewQuoteSuspension(form)
+  return Boolean(form.editingId) || form._reviewStore.isSuspended
+}
+
 export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [] } = {}) {
-  if (!creativeId || !text) return
+  if (!creativeId || !text || paused(form)) return
   const store = form._reviewStore
   store.saveTextarea(form.textareaTarget.value)
 
@@ -39,7 +48,7 @@ export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [
 }
 
 export function quoteSlideSelection(form, creativeId, text, { label = '', ancestorIds = [], kind = 'review', ranges = [] } = {}) {
-  if (!creativeId || !text) return
+  if (!creativeId || !text || paused(form)) return
   const store = form._reviewStore
   store.saveTextarea(form.textareaTarget.value)
 
@@ -52,7 +61,9 @@ export function quoteSlideSelection(form, creativeId, text, { label = '', ancest
       ids.delete(quote.id)
     })
 
+  // Picking the same passage again reuses its quote, as the action just chosen.
   const existing = store.quotes.find(quote => sameSlide(quote) && quote.text === text)
+  if (existing && existing.type !== kind) store.toggleType(existing.id)
   if (existing) return activateQuote(form, existing)
 
   form.appendReviewQuote(null, text, { type: kind, creativeId, label, ancestorIds, ranges })
