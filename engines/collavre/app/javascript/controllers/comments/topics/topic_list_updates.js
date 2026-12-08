@@ -167,3 +167,20 @@ export function clearNewMessageBadge(controller, topicId) {
         controller.listTarget.querySelector('.topic-archived-toggle')?.classList.remove('has-new-messages')
     }
 }
+
+export function toggleArchivedTopics(controller, event) {
+    event.stopPropagation()
+    controller.showingArchived = !controller.showingArchived
+    // Collapsing while the open topic lives in this section is a deliberate
+    // choice to hide it, so record it. Every re-render runs restoreSelection
+    // → selectTopic → revealArchivedTopic, which would otherwise reopen the
+    // section on any unrelated rename, reorder, or topic broadcast.
+    controller.archivedCollapsedTopicId = !controller.showingArchived && controller.isArchivedTopic(controller.currentTopicId)
+		? String(controller.currentTopicId)
+		: null
+    // No restoreSelection() here: toggling cannot invalidate the selection, and
+    // renderTopics already re-applies the active class. Re-selecting would
+    // re-expand the section the user just collapsed (selectTopic reveals an
+    // archived selection) and pointlessly reload the message list.
+    controller.renderTopics(controller.topics, controller.canManageTopics, controller.canCreateTopic, controller.canSetPrimaryAgent)
+}

@@ -29,6 +29,20 @@ export function renderCreationContainer(controller, canCreateTopic) {
     renderAddButton(controller)
 }
 
+export function openTopicInputFromShortcut(controller, event) {
+    if (event.defaultPrevented || event.isComposing || controller.creating || !controller.hasCreationContainerTarget) return
+    if (String(controller._renderedCreativeId) !== String(controller.creativeId)) return
+
+    const container = controller.creationContainerTarget
+    if (container.hidden || !container.checkVisibility({ visibilityProperty: true })) return
+
+    const input = container.querySelector('.topic-input')
+    if (!input) return controller.showInput(event)
+
+    event.preventDefault()
+    input.focus()
+}
+
 export function showInput(controller, event) {
     event.preventDefault()
     if (!controller.hasCreationContainerTarget) return

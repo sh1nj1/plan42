@@ -472,22 +472,7 @@ export default class extends Controller {
 
     handleTopicReorderDrop(drop) { return dragDrop.handleTopicReorderDrop(this, drop) }
 
-    toggleArchivedTopics(event) {
-        event.stopPropagation()
-        this.showingArchived = !this.showingArchived
-        // Collapsing while the open topic lives in this section is a deliberate
-        // choice to hide it, so record it. Every re-render runs restoreSelection
-        // → selectTopic → revealArchivedTopic, which would otherwise reopen the
-        // section on any unrelated rename, reorder, or topic broadcast.
-        this.archivedCollapsedTopicId = !this.showingArchived && this.isArchivedTopic(this.currentTopicId)
-            ? String(this.currentTopicId)
-            : null
-        // No restoreSelection() here: toggling cannot invalidate the selection, and
-        // renderTopics already re-applies the active class. Re-selecting would
-        // re-expand the section the user just collapsed (selectTopic reveals an
-        // archived selection) and pointlessly reload the message list.
-        this.renderTopics(this.topics, this.canManageTopics, this.canCreateTopic, this.canSetPrimaryAgent)
-    }
+    toggleArchivedTopics(event) { listUpdates.toggleArchivedTopics(this, event) }
 
     // --- Topic-list popup (./topics/topic_list_popup)
 
@@ -524,21 +509,7 @@ export default class extends Controller {
 
     // --- Inline creation and rename inputs (./topics/topic_inline_inputs)
 
-	openTopicInputFromShortcut(event) {
-		if (event.defaultPrevented || event.isComposing || this.creating || !this.hasCreationContainerTarget) return
-		if (String(this._renderedCreativeId) !== String(this.creativeId)) return
-
-		const container = this.creationContainerTarget
-		if (container.hidden || !container.checkVisibility({ visibilityProperty: true })) return
-
-		const input = container.querySelector('.topic-input')
-		if (input) {
-			event.preventDefault()
-			input.focus()
-		} else {
-			this.showInput(event)
-		}
-	}
+    openTopicInputFromShortcut(event) { inputs.openTopicInputFromShortcut(this, event) }
 
     showInput(event) { inputs.showInput(this, event) }
 
