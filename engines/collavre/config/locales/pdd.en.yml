@@ -8,6 +8,13 @@ en:
       system_message: Set up the PDD template and workflow rules. You can start the review.
       instruction: |-
         Write this creative as a PDD deck following the [PDD template](%{template_path}). Use its current description as the source: create one child creative per slide in the template's default structure and follow the template's slide rules. Leave every slide at progress 0 (in review).
+      approval:
+        approve: Approve
+        approved: Approved
+        approve_title: Approve this slide (progress 100%)
+        reopen_title: Send this slide back to review (progress 0)
+        rate: "%{approved}/%{total} approved"
+        failed: Could not change the slide's approval.
       template:
         title: PDD template
         intro: >-

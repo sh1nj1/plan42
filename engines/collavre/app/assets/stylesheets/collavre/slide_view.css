@@ -67,6 +67,43 @@
   text-decoration: none;
 }
 
+/* PDD slide approval (modules/slide_approval): the toggle and the deck's rate. */
+#slide-approval {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+#slide-approval[hidden],
+#slide-approve-toggle[hidden] {
+  display: none;
+}
+
+#slide-approve-toggle {
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 0 var(--space-2);
+  background: var(--surface-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#slide-approve-toggle[aria-pressed="true"] {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+#slide-approve-toggle:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+#slide-approval-rate {
+  font-size: 0.875em;
+  opacity: 0.8;
+}
+
 #slide-swipe {
   display: none;
 }

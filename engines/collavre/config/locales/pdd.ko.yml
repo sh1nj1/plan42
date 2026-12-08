@@ -8,6 +8,13 @@ ko:
       system_message: PDD 템플릿과 워크플로 규칙을 설정했습니다. 검토를 시작할 수 있습니다.
       instruction: |-
         [PDD 템플릿](%{template_path})에 따라 이 크리에이티브를 PDD 덱으로 작성해 주세요. 현재 설명을 원본으로 삼아 템플릿의 기본 구조대로 슬라이드마다 하위 크리에이티브를 하나씩 만들고, 템플릿의 슬라이드 규칙을 따르세요. 모든 슬라이드의 진행률은 0(검토 중)으로 두세요.
+      approval:
+        approve: 확정
+        approved: 확정됨
+        approve_title: 이 슬라이드를 확정합니다(진행률 100%)
+        reopen_title: 이 슬라이드를 다시 검토로 돌립니다(진행률 0)
+        rate: "%{approved}/%{total} 확정"
+        failed: 슬라이드 확정 상태를 바꾸지 못했습니다.
       template:
         title: PDD 템플릿
         intro: >-
