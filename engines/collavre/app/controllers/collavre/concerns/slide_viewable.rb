@@ -81,15 +81,23 @@ module Collavre
 
         # 4) DFS in memory using the prebuilt maps to populate @slide_ids in
         #    the same order the recursive version would have produced.
-        stack = [ root ]
+        collect_slides_in_order(root, children_by_parent, permission_cache)
+      end
+
+      # Fills @slide_ids depth-first by sequence and @slide_parent_ids with each
+      # slide's parent within the deck (linked children included).
+      def collect_slides_in_order(root, children_by_parent, permission_cache)
+        @slide_parent_ids = {}
+        stack = [ [ root, nil ] ]
         until stack.empty?
-          node = stack.pop
+          node, parent_id = stack.pop
           next unless permission_cache[node.id]
 
           @slide_ids << node.id
+          @slide_parent_ids[node.id] ||= parent_id
           children = children_by_parent[node.id] || []
           # Push in reverse so DFS visits in ascending sequence order.
-          children.reverse_each { |child| stack.push(child) }
+          children.reverse_each { |child| stack.push([ child, node.id ]) }
         end
       end
 

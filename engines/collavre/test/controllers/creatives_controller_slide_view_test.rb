@@ -41,6 +41,47 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_select "body.creative-description-justified"
   end
 
+  test "slide_view lists each slide's parent within the deck" do
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    view = Nokogiri::HTML.fragment(response.body).at_css("#slide-view")
+    slide_ids = view["data-slide-ids"].split(",")
+    parent_ids = view["data-slide-parent-ids"].split(",", -1)
+    assert_equal [ @root, @a, @a1, @a2, @b, @b1 ].map { |c| c.id.to_s }, slide_ids
+    assert_equal [ "", @root.id, @a.id, @a.id, @root.id, @b.id ].map(&:to_s), parent_ids
+  end
+
+  test "slide_view offers the deck chat to users who can comment" do
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    assert_select "button#slide-chat-toggle[aria-controls=slide-chat][aria-expanded=false]"
+    assert_select "button#slide-chat-toggle svg.comment-icon", count: 1
+    assert_select "aside#slide-chat[hidden]" do |panels|
+      panel = panels.first
+      assert_equal collavre.fullscreen_creative_comments_path(@root, slide_chat: 1), panel["data-src"]
+      assert_equal "Slide %{number}", panel["data-slide-label"]
+      # Review / Ask labels for a selection in the slide (modules/slide_selection).
+      assert_equal I18n.t("collavre.comments.review_button"), panel["data-review-button-text"]
+      assert_equal I18n.t("collavre.comments.ask_button"), panel["data-ask-button-text"]
+      assert_equal I18n.t("collavre.comments.review_button_hint"), panel["data-review-button-hint"]
+      assert_equal I18n.t("collavre.comments.ask_button_hint"), panel["data-ask-button-hint"]
+    end
+  end
+
+  test "slide_view hides the deck chat from read-only viewers" do
+    viewer = User.create!(email: "slide_viewer@example.com", password: TEST_PASSWORD, name: "Slide Viewer")
+    CreativeShare.create!(creative: @root, user: viewer, permission: :read)
+    sign_in_as(viewer, password: TEST_PASSWORD)
+
+    get collavre.slide_view_creative_path(@root)
+
+    assert_response :success
+    assert_select "#slide-chat-toggle", count: 0
+    assert_select "#slide-chat", count: 0
+  end
+
   test "slide_view omits justification class when the preference is disabled" do
     @owner.update!(justify_creative_descriptions: false)
 

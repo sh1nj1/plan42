@@ -16,9 +16,16 @@ export default class ReviewQuotesStore {
     this._quotes = []
     this._activeId = null
     this._backup = null
+    this._summary = ''
+    this._suspended = null
   }
 
   // --- Accessors ---
+
+  // The overall comment, typed while no quote is active.
+  get summary() {
+    return this._summary
+  }
 
   get quotes() {
     return this._quotes
@@ -54,7 +61,9 @@ export default class ReviewQuotesStore {
   // A quote comes from a chat message (commentId) or, in document mode, from a
   // creative (creativeId + label); never both.
   // ranges: where the text sits in its source ({id, start, end} offsets).
-  add(commentId, text, { type = 'review', creativeId = null, label = '', ranges = [] } = {}) {
+  // ancestorIds: the creative and its ancestors, when known without the page's
+  // tree (a slide quote); see creativeQuoteTarget.
+  add(commentId, text, { type = 'review', creativeId = null, label = '', ranges = [], ancestorIds = [] } = {}) {
     const quote = {
       id: _nextId++,
       commentId: creativeId ? null : commentId,
@@ -62,6 +71,7 @@ export default class ReviewQuotesStore {
       label,
       text,
       ranges,
+      ancestorIds,
       type: type === 'question' ? 'question' : 'review', // 'review' | 'question'
       feedback: '',
     }
@@ -77,6 +87,7 @@ export default class ReviewQuotesStore {
     if (this._activeId === quoteId) {
       this._activeId = null
     }
+    if (this._quotes.length === 0) this._summary = ''
     return removed
   }
 
@@ -84,6 +95,13 @@ export default class ReviewQuotesStore {
     if (!this._activeId) return
     const quote = this._quotes.find(q => q.id === this._activeId)
     if (quote) quote.feedback = textareaValue.trim()
+  }
+
+  // Keep whatever the textarea holds before another quote takes it over: the
+  // active quote's feedback, or else the overall comment.
+  saveTextarea(textareaValue) {
+    if (this._activeId) return this.saveActiveFeedback(textareaValue)
+    if (this._quotes.length > 0) this._summary = textareaValue
   }
 
   commitActive(textareaValue) {
@@ -109,6 +127,47 @@ export default class ReviewQuotesStore {
     this._quotes = []
     this._activeId = null
     this._backup = null
+    this._summary = ''
+  }
+
+  // --- Suspend / Resume (editing a message, running a command) ---
+
+  // Set the quotes aside so a message edit or a command goes out on its own.
+  // textareaValue, when given, is the active quote's feedback or the overall
+  // comment, kept for resume.
+  suspend(textareaValue = null) {
+    if (this._suspended || this.isEmpty) return false
+    if (textareaValue !== null) this.saveTextarea(textareaValue)
+    this._suspended = { quotes: this._quotes, activeId: this._activeId, summary: this._summary }
+    this._quotes = []
+    this._activeId = null
+    this._summary = ''
+    return true
+  }
+
+  // Drop a set-aside review for good: the form is being reset for another
+  // reason (lost permission, closed or switched chat, discarded draft).
+  discardSuspended() {
+    this._suspended = null
+  }
+
+  get isSuspended() {
+    return Boolean(this._suspended)
+  }
+
+  // True while a review is in the form, even if it is set aside for an edit or
+  // a command. Such a submission does not replace the ordinary saved draft.
+  get holdsReview() {
+    return !this.isEmpty || this.isSuspended
+  }
+
+  // Bring the quotes back. Returns the text for the textarea (the active
+  // quote's feedback, else the overall comment), or null if none were set aside.
+  resume() {
+    if (!this._suspended) return null
+    ;({ quotes: this._quotes, activeId: this._activeId, summary: this._summary } = this._suspended)
+    this._suspended = null
+    return this.activeQuote ? this.activeQuote.feedback : this._summary
   }
 
   // --- Backup / Restore (for send-failure rollback) ---

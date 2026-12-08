@@ -5,7 +5,9 @@
 import { jest } from '@jest/globals'
 import { Application } from '@hotwired/stimulus'
 import FormController from '../form_controller'
+import { quoteSlide, quoteSlideSelection } from '../slide_quote'
 import CommentController from '../../comment_controller'
+import chatDrafts from '../../../lib/chat_drafts'
 
 // jsdom has no CSS.escape; creative_quote uses it to build row selectors.
 if (!globalThis.CSS?.escape) {
@@ -98,6 +100,172 @@ describe('FormController - Review Quote Chips', () => {
   // Helper accessors for the refactored store-based API
   const getQuotes = (ctrl) => ctrl._reviewStore.quotes
   const getActiveId = (ctrl) => ctrl._reviewStore.activeId
+
+  describe('quoteSlide (slide chat)', () => {
+    test('quotes a slide as a document-mode review', () => {
+      quoteSlide(controller, 11, 'Slide text', { label: 'Slide 2' })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, commentId: null, label: 'Slide 2', text: 'Slide text', type: 'review' }),
+      ])
+    })
+
+    test('ignores a slide without id or text, or one already quoted', () => {
+      quoteSlide(controller, null, 'Slide text')
+      quoteSlide(controller, 11, '')
+      expect(getQuotes(controller)).toHaveLength(0)
+
+      quoteSlide(controller, 11, 'Slide text')
+      quoteSlide(controller, '11', 'Slide text again')
+      expect(getQuotes(controller)).toHaveLength(1)
+    })
+
+    test('the next slide replaces a slide quote without feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlide(controller, 12, 'Slide three')
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+    })
+
+    test('a slide with feedback stays quoted beside the next one', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 12, 'Slide three')
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title'], [12, '']])
+    })
+
+    test('returning to a commented slide makes its quote active with its feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlide(controller, 11, 'Slide two')
+
+      const quotes = getQuotes(controller)
+      expect(quotes.map(q => q.creativeId)).toEqual([11])
+      expect(getActiveId(controller)).toBe(quotes[0].id)
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+    })
+
+    test('returning to a slide keeps the commented slide it leaves', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlide(controller, 12, 'Slide three')
+      controller.textareaTarget.value = 'Add a diagram'
+      quoteSlide(controller, 11, 'Slide two')
+
+      const quotes = getQuotes(controller)
+      expect(quotes.map(q => [q.creativeId, q.feedback])).toEqual([[12, 'Add a diagram'], [11, '']])
+      expect(getActiveId(controller)).toBe(quotes[1].id)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
+    test('keeps the overall comment when a slide quote takes over the textarea', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller._commitActiveQuote()
+      controller.textareaTarget.value = 'Looks good overall'
+
+      quoteSlide(controller, 11, 'Slide two')
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+      controller._commitActiveQuote()
+      expect(controller.textareaTarget.value).toBe('Looks good overall')
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(controller.textareaTarget.value).toBe('')
+      controller._commitActiveQuote()
+      expect(controller.textareaTarget.value).toBe('Looks good overall')
+    })
+
+    test('a live slide update refreshes its untouched quote', () => {
+      quoteSlide(controller, 11, 'Old text', { label: 'Slide 2', ancestorIds: [ '11' ] })
+      quoteSlide(controller, 11, 'New text', { label: 'Slide 2b', ancestorIds: [ '11', '10' ] })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, text: 'New text', label: 'Slide 2b', ancestorIds: [ '11', '10' ] }),
+      ])
+
+      quoteSlide(controller, 11, 'Newer text')
+      expect(getQuotes(controller)[0]).toEqual(expect.objectContaining({ text: 'Newer text', label: 'Slide 2b', ancestorIds: [ '11', '10' ] }))
+    })
+
+    test('a live slide update keeps the text that feedback was written about', () => {
+      quoteSlide(controller, 11, 'Old text')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 11, 'New text')
+
+      expect(getQuotes(controller).map(q => [q.text, q.feedback])).toEqual([[ 'Old text', 'Shorten the title' ]])
+    })
+
+    test('a live slide update leaves a picked passage alone', () => {
+      quoteSlideSelection(controller, 11, 'Old', { kind: 'review' })
+      quoteSlide(controller, 11, 'New text')
+
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Old' ])
+    })
+
+    test('keeps quotes picked from chat messages', () => {
+      controller.appendReviewQuote(42, 'A message')
+      quoteSlide(controller, 11, 'Slide two')
+
+      expect(getQuotes(controller).map(q => q.commentId || q.creativeId)).toEqual([42, 11])
+    })
+  })
+
+  describe('quoteSlideSelection (part of a slide)', () => {
+    const ranges = [ { id: 11, start: 0, end: 5, text: 'Slide' } ]
+
+    test('takes the place of the slide quote still without feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlideSelection(controller, 11, 'Slide', { label: 'Slide 2', ancestorIds: [ '11', '10' ], kind: 'question', ranges })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, text: 'Slide', type: 'question', label: 'Slide 2', ancestorIds: [ '11', '10' ], ranges }),
+      ])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+
+      // Paging away keeps the pick; it is not a slide quote that gives way.
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Slide', 'Slide three' ])
+    })
+
+    test('keeps a commented slide quote and other slides\' quotes', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten it'
+      quoteSlideSelection(controller, 11, 'two')
+
+      expect(getQuotes(controller).map(q => [ q.text, q.feedback, q.type ])).toEqual([
+        [ 'Slide two', 'Shorten it', 'review' ], [ 'two', '', 'review' ],
+      ])
+    })
+
+    test('activates a pick it already shows instead of adding it again', () => {
+      quoteSlideSelection(controller, 11, 'Slide')
+      controller.textareaTarget.value = 'Why?'
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlideSelection(controller, 11, 'Slide')
+
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Slide', 'Slide three' ])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+      expect(controller.textareaTarget.value).toBe('Why?')
+    })
+
+    test.each([
+      [ 'review', 'question' ],
+      [ 'question', 'review' ],
+    ])('picking the same passage with another action turns its %s quote into a %s', (first, second) => {
+      quoteSlideSelection(controller, 11, 'Slide', { kind: first })
+      quoteSlideSelection(controller, 11, 'Slide', { kind: second })
+
+      expect(getQuotes(controller).map(q => [ q.text, q.type ])).toEqual([ [ 'Slide', second ] ])
+    })
+
+    test('ignores a pick without slide or text', () => {
+      quoteSlideSelection(controller, null, 'Slide')
+      quoteSlideSelection(controller, 11, '')
+      expect(getQuotes(controller)).toHaveLength(0)
+    })
+  })
 
   describe('auto focus on open', () => {
     test('passes the original opening control to deferred autofocus', async () => {
@@ -640,8 +808,9 @@ describe('FormController - Review Quote Chips', () => {
       // Every quote's source, in the order the quotes appear in the message.
       expect(JSON.parse(body.get('comment[quote_anchors]'))).toEqual([
         { kind: 'comment', text: 'message text', ranges: [] },
-        { kind: 'creative', text: 'Child A', ranges: [] },
-        { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }] },
+        // Each creative quote keeps its own creative, not the common ancestor (10).
+        { kind: 'creative', text: 'Child A', ranges: [], id: '11' },
+        { kind: 'creative', text: 'Child B', ranges: [{ id: 12, start: 0, end: 7 }], id: '12' },
       ])
     })
 
@@ -665,7 +834,7 @@ describe('FormController - Review Quote Chips', () => {
 
       const body = fetchMock.mock.calls[0][1].body
       expect(JSON.parse(body.get('comment[quote_anchors]')))
-        .toEqual([{ kind: 'creative', text: 'Child A', ranges: [{ id: 11, start: 0, end: 7 }] }])
+        .toEqual([{ kind: 'creative', text: 'Child A', ranges: [{ id: 11, start: 0, end: 7 }], id: '11' }])
       expect(body.get('comment[review_type]')).toBe('question')
       expect(body.get('comment[quoted_creative_id]')).toBe('11')
       expect(body.get('comment[quoted_text]')).toBe('Child A')
@@ -710,6 +879,436 @@ describe('FormController - Review Quote Chips', () => {
       } finally {
         jest.useRealTimers()
       }
+    })
+  })
+
+  describe('slide quotes while editing a message or running a command', () => {
+    let fetchMock
+    let originalFetch
+    let meta
+
+    beforeEach(() => {
+      fetchMock = jest.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve('') }))
+      originalFetch = global.fetch
+      global.fetch = fetchMock
+      meta = document.createElement('meta')
+      meta.name = 'csrf-token'
+      meta.content = 'token'
+      document.head.appendChild(meta)
+      controller.creativeId = '123'
+      controller.textareaTarget.name = 'comment[content]'
+      // jsdom's file input rejects the test DataTransfer stub.
+      controller.clearImageAttachments = jest.fn()
+    })
+
+    afterEach(() => {
+      global.fetch = originalFetch
+      meta.remove()
+    })
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    test('an edit goes out as typed and the slide quote comes back after it', async () => {
+      const resumed = jest.fn()
+      controller.element.addEventListener('comments--form:review-resumed', resumed)
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+
+      controller.startEditing({ id: 7, content: 'Old message' })
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('Old message')
+
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlideSelection(controller, 12, 'three')
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('Old message')
+
+      controller.textareaTarget.value = 'Edited message'
+      controller.handleSend(new Event('click'))
+      const body = fetchMock.mock.calls[0][1].body
+      expect(body.get('comment[content]')).toBe('Edited message')
+      expect(body.get('comment[review_type]')).toBeNull()
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Shorten the title']])
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+      expect(resumed).toHaveBeenCalledTimes(1)
+    })
+
+    test('starting an edit leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+
+      controller.startEditing({ id: 7, content: 'Old message' })
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      controller.handleCancel(new Event('click'))
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.feedback)).toEqual(['Shorten the title'])
+    })
+
+    test('paging past an unused slide quote leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlide(controller, 12, 'Slide three')
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(container.querySelectorAll('.review-quote-chip')).toHaveLength(1)
+    })
+
+    test('picking a passage in place of the unused slide quote leaves the ordinary saved draft alone', () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft'
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlideSelection(controller, 11, 'two', { kind: 'question' })
+      controller._flushDraftSave()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => [q.text, q.type])).toEqual([['two', 'question']])
+    })
+
+    test('picking the whole unused slide text replaces its quote with a passage quote', () => {
+      quoteSlide(controller, 11, 'Slide two')
+
+      quoteSlideSelection(controller, 11, 'Slide two', { kind: 'question' })
+
+      expect(getQuotes(controller).map(q => [q.text, q.type])).toEqual([['Slide two', 'question']])
+    })
+
+    test('cancelling an edit brings the slide quote back', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.startEditing({ id: 7, content: 'Old message' })
+
+      controller.handleCancel(new Event('click'))
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+      expect(controller.editingId).toBeNull()
+    })
+
+    test('a command goes out on its own and the slide quote waits for it', async () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/tool_name arg'
+
+      const event = new Event('click')
+      event.commandSubmissionId = 'cmd-1'
+      controller.handleSend(event)
+
+      const body = fetchMock.mock.calls[0][1].body
+      expect(body.get('comment[content]')).toBe('/tool_name arg')
+      expect(body.get('comment[review_type]')).toBeNull()
+      expect(getQuotes(controller)).toHaveLength(0)
+      await settle()
+
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+    })
+
+    test('a typed command leaves the ordinary saved draft alone', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('/compress')
+      await settle()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+    })
+
+    const sendFromCommandMenu = (feedback, command) => {
+      // command_menu.js: the argument form stashes what the box held, then
+      // swaps the command in and clicks send.
+      controller.textareaTarget.dispatchEvent(new CustomEvent('comments--form:stash-draft', {
+        bubbles: true,
+        detail: { draft: feedback },
+      }))
+      controller.textareaTarget.value = command
+      const event = new Event('click')
+      event.commandSubmissionId = 'cmd-1'
+      controller.handleSend(event)
+    }
+
+    test('slide feedback stashed by the command menu comes back after the command', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+
+      sendFromCommandMenu('Too long', '/tool_name arg')
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('/tool_name arg')
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      expect(controller.textareaTarget.value).toBe('Too long')
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+    })
+
+    test('slide feedback stashed by the command menu survives a failed command', async () => {
+      fetchMock.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+
+      sendFromCommandMenu('Too long', '/tool_name arg')
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+      expect(controller.textareaTarget.value).toBe('/tool_name arg')
+
+      typeWhileCommandIsInFlight('')
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
+    const typeWhileCommandIsInFlight = (text) => {
+      controller.textareaTarget.value = text
+      controller.textareaTarget.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+
+    test('text typed while a command is in flight becomes the slide feedback', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft'
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      typeWhileCommandIsInFlight('Make the title shorter')
+      await settle()
+
+      expect(controller.textareaTarget.value).toBe('Make the title shorter')
+      expect(controller._reviewStore.activeQuote.feedback).toBe('Make the title shorter')
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+    })
+
+    test('text typed while a command is in flight survives its failure', async () => {
+      fetchMock.mockImplementation(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      typeWhileCommandIsInFlight('Also fix the chart')
+      await settle()
+      expect(controller._reviewStore.isSuspended).toBe(true) // until the error is dismissed
+      document.querySelector('dialog button').click()
+      await settle()
+
+      expect(controller.textareaTarget.value).toBe('Too long\nAlso fix the chart')
+      expect(controller._reviewStore.activeQuote.feedback).toBe('Too long\nAlso fix the chart')
+    })
+
+    const failCommand = async () => {
+      fetchMock.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress now'
+      controller.handleSend(new Event('click'))
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+    }
+
+    test('losing comment permission while editing drops the set-aside slide quote', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller.startEditing({ id: 7, content: 'Old message' })
+
+      controller.setCommentPermission(false)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      controller.setCommentPermission(true)
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[12, '']])
+    })
+
+    test('a send after the permission reset does not bring the dropped feedback back', async () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller.startEditing({ id: 7, content: 'Old message' })
+      controller.setCommentPermission(false)
+      controller.setCommentPermission(true)
+
+      controller.textareaTarget.value = 'Plain message'
+      controller.handleSend(new Event('click'))
+      await settle()
+
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('Plain message')
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
+    const sendCommandWithFeedback = () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress'
+      controller.handleSend(new Event('click'))
+      return () => respond({ ok: true, text: () => Promise.resolve('') })
+    }
+
+    test('discarding the draft while a command is in flight drops the set-aside slide quote', async () => {
+      const respond = sendCommandWithFeedback()
+
+      controller.discardDraft()
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond()
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
+    test('switching chats while a command is in flight does not bring the slide quote into the new chat', async () => {
+      const respond = sendCommandWithFeedback()
+
+      controller.onChatWillOpen({ creativeId: '456' })
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond()
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).not.toContain('Too long')
+    })
+
+    test('a command pressed while a review is still sending leaves the sent feedback gone', async () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click')) // commits the feedback
+      controller.handleSend(new Event('click')) // sends the review
+      expect(fetchMock.mock.calls[0][1].body.get('comment[review_type]')).not.toBeNull()
+
+      controller.textareaTarget.value = '/compress'
+      controller.handleSend(new Event('click'))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond({ ok: true, text: () => Promise.resolve('') })
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).not.toContain('Too long')
+    })
+
+    test('paging while a review is sending quotes the next slide only after it settles', async () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click')) // commits the feedback
+      controller.handleSend(new Event('click')) // sends the review
+
+      quoteSlide(controller, 12, 'Slide three') // paged while the review is in flight
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+      respond({ ok: true, text: () => Promise.resolve('') })
+      await settle()
+
+      quoteSlide(controller, 12, 'Slide three') // the bridge re-quotes once settled
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+      expect(getQuotes(controller)[0].text).toBe('Slide three')
+    })
+
+    test('paging while a review is sending keeps the sent review intact if it fails', async () => {
+      let fail
+      fetchMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+      controller.handleSend(new Event('click'))
+      controller.handleSend(new Event('click'))
+
+      quoteSlide(controller, 12, 'Slide three')
+      fail(new Error('offline'))
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11, 12])
+    })
+
+    test('closing the chat drops a failed command kept for a retry', async () => {
+      await failCommand()
+
+      controller.onPopupClosed()
+      expect(controller._reviewStore.isSuspended).toBe(false)
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([12])
+    })
+
+    test('a failed typed command stays in the textarea for a retry', async () => {
+      await failCommand()
+
+      expect(controller.textareaTarget.value).toBe('/compress now')
+      expect(controller._reviewStore.isSuspended).toBe(true)
+      quoteSlide(controller, 12, 'Slide three') // paging waits for the command
+      expect(getQuotes(controller)).toHaveLength(0)
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[1][1].body.get('comment[content]')).toBe('/compress now')
+      await settle()
+
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
+    test('clearing a failed command gives the textarea back to the slide quote', async () => {
+      await failCommand()
+
+      typeWhileCommandIsInFlight('/compress')
+      expect(controller._reviewStore.isSuspended).toBe(true)
+      typeWhileCommandIsInFlight('  ')
+
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
+    test('feedback written over a failed command goes to the slide quote', async () => {
+      await failCommand()
+
+      controller.textareaTarget.value = 'Also fix the chart'
+      controller.handleSend(new Event('click'))
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(getQuotes(controller)[0].feedback).toBe('Too long\nAlso fix the chart')
+    })
+
+    test('a sent Ask question settles so the slide on screen is quoted again', async () => {
+      const settled = jest.fn()
+      controller.element.addEventListener('comments--form:submit-settled', settled)
+      quoteSlideSelection(controller, 11, 'Tiny', { kind: 'question' })
+      controller.textareaTarget.value = 'Why tiny?'
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[0][1].body.get('comment[review_type]')).toBe('question')
+      expect(settled).not.toHaveBeenCalled()
+      await settle()
+
+      expect(settled).toHaveBeenCalledTimes(1)
+      expect(settled.mock.calls[0][0].detail).toEqual({ submissionId: null })
     })
   })
 

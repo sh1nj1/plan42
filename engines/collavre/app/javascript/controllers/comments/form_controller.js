@@ -431,7 +431,9 @@ export default class extends Controller {
     this._drafts._pendingDraftSubmissions ||= new Set()
     this._drafts._pendingDraftSubmissions.add(submittedDraft)
     const submittedEditingId = this.editingId
-    const submittedHadReview = hasQuotes
+    // Also true for a command sent while slide quotes are set aside
+    // (review_quote_suspension), so it leaves the ordinary saved draft alone.
+    const submittedHadReview = store.holdsReview
     submittedDraft.editing = Boolean(submittedEditingId)
     submittedDraft.hadReview = submittedHadReview
     if (submittedHadStash) {
@@ -520,7 +522,7 @@ export default class extends Controller {
         if (switchedChats) this._flushDraftSave()
         clearTimeout(this._drafts._draftSaveTimer)
         this._drafts._draftSaveTimer = null
-        this.resetForm()
+        this.resetForm({ afterSubmission: true })
         if (submittedEditingId) {
           if (ownsSubmittedDraftNamespace) this._restoreDraft()
           // If editing, just replace the item in place
@@ -593,7 +595,8 @@ export default class extends Controller {
           this._updateSubmitButton()
         }
         this._persistFailedSubmissionDraft(submittedDraft)
-        settlementUi = alertDialog(error?.message || 'Failed to submit comment')
+        // Settles as true once dismissed: listeners learn the submission failed.
+        settlementUi = Promise.allSettled([ alertDialog(error?.message || 'Failed to submit comment') ]).then(() => true)
       })
       .finally(() => {
         this._drafts._pendingDraftSubmissions.delete(submittedDraft)
@@ -608,9 +611,9 @@ export default class extends Controller {
         } else {
           this._drafts._stashedDraft = null
         }
-        const announceSettlement = () => {
+        const announceSettlement = (failed) => {
           this.element.dispatchEvent(new CustomEvent('comments--form:submit-settled', {
-            detail: { submissionId: commandSubmissionId },
+            detail: { submissionId: commandSubmissionId, failed: failed === true },
           }))
         }
         settlementUi.then(announceSettlement, announceSettlement)
@@ -901,7 +904,7 @@ export default class extends Controller {
 
     const store = this._reviewStore
     if (store.isEmpty) this._flushDraftSave()
-    store.saveActiveFeedback(this.textareaTarget.value)
+    store.saveTextarea(this.textareaTarget.value)
 
     if (commentId && !options.creativeId) this.quotedCommentIdTarget.value = commentId
 
@@ -917,7 +920,7 @@ export default class extends Controller {
   _commitActiveQuote() {
     const store = this._reviewStore
     store.commitActive(this.textareaTarget.value)
-    this.textareaTarget.value = ''
+    this.textareaTarget.value = store.summary
     this.textareaTarget.placeholder = this._getI18nText('reviewSummaryPlaceholder', 'Overall comment (optional)...')
     this._renderReviewQuoteChips()
     this._updateSubmitButton()
@@ -934,7 +937,7 @@ export default class extends Controller {
     const content = store.buildQuestionContent(quote)
 
     store.remove(quote.id)
-    this.textareaTarget.value = ''
+    this.textareaTarget.value = store.hasActive ? '' : store.summary
 
     if (store.isEmpty) {
       this._restoreOrdinaryDraft()
@@ -959,7 +962,9 @@ export default class extends Controller {
     const url = `/creatives/${this.creativeId}/comments`
     const doFetch = () => fetchCommentRequest(url, { method: 'POST', body: formData })
 
-    doFetch()
+    this.focusTextarea({ explicit: true })
+    // Returned so the slide chat (review_quote_suspension) can tell when it settles.
+    return doFetch()
       .then((response) => parseCommentRequestResponse(response, doFetch, this))
       .then((html) => {
         this.renderCommentHtml(html)
@@ -980,8 +985,6 @@ export default class extends Controller {
         this._hasRetried = false
         this.sending = false
       })
-
-    this.focusTextarea({ explicit: true })
   }
 
   _renderReviewQuoteChips() {
@@ -1037,7 +1040,7 @@ export default class extends Controller {
           scrollToQuoteSource(quote, () => this.listController?.notifyProgrammaticScroll())
           return
         }
-        store.saveActiveFeedback(this.textareaTarget.value)
+        store.saveTextarea(this.textareaTarget.value)
         store.activate(quote.id)
         this.textareaTarget.value = quote.feedback || ''
         this.textareaTarget.placeholder = this._getI18nText('reviewFeedbackPlaceholder', 'Write feedback for this quote...')
@@ -1066,7 +1069,7 @@ export default class extends Controller {
         e.stopPropagation()
         const wasActive = quote.id === store.activeId
         store.remove(quote.id)
-        if (wasActive) this.textareaTarget.value = ''
+        if (wasActive) this.textareaTarget.value = store.summary
         if (store.isEmpty) {
           this._restoreOrdinaryDraft()
         } else if (!store.hasActive) {

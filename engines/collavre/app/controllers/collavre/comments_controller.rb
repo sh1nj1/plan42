@@ -17,6 +17,10 @@ module Collavre
       # This way the creative list loads behind the popup, so exiting fullscreen
       # doesn't require a page reload.
       @parent_creative = @creative
+      # The slide view's chat panel shows only the chat: skip the creative list
+      # (its fetch and first paint flash behind the popup as it opens).
+      return render("collavre/comments/slide_chat") if params[:slide_chat] == "1"
+
       @creatives = []
       @shared_list = @creative.all_shared_users
       @auto_fullscreen = true

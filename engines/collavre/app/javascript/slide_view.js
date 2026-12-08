@@ -1,5 +1,6 @@
 // Entry point for slide view
 import './modules/slide_view'
+import './modules/slide_chat'
 import './lib/ppt_formatting'
 
 import './modules/ppt_viewer'

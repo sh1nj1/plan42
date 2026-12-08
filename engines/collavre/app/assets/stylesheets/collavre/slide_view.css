@@ -294,3 +294,134 @@
   color: var(--text-color);
   text-align: center;
 }
+
+/* ─── Slide chat (modules/slide_chat) ───────────────────────────────
+   Wide screens split: the slide shrinks to the left of the chat so both stay
+   readable. Narrow screens overlay the chat as a bottom sheet over the slide. */
+#slide-chat-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0 var(--space-1);
+  color: inherit;
+  cursor: pointer;
+}
+
+#slide-chat-toggle .comment-icon {
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+}
+
+#slide-chat {
+  --slide-chat-width: min(420px, 40vw);
+
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--slide-chat-width);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+  background: var(--surface-bg);
+}
+
+#slide-chat[hidden] {
+  display: none;
+}
+
+.slide-chat-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
+
+/* Review / Ask under a selection in the slide (modules/slide_selection); the
+   chat's own popup styles live in the chat page, not in this layout. */
+.quote-selection-popup {
+  position: fixed;
+  z-index: 30;
+  padding: 0.3em;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-section);
+  box-shadow: var(--shadow-3);
+}
+
+.quote-selection-popup ul {
+  display: flex;
+  gap: 0.2em;
+}
+
+.quote-selection-popup .common-popup-item {
+  padding: 0.3em 0.8em;
+  border-radius: var(--radius-2);
+  font-size: 0.85em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.quote-selection-popup .common-popup-item:hover,
+.quote-selection-popup .common-popup-item.active {
+  background: var(--surface-hover);
+}
+
+body.slide-chat-open #slide-view {
+  margin-right: var(--slide-chat-width, min(420px, 40vw));
+}
+
+body.slide-chat-open #slide-controls {
+  left: calc((100% - min(420px, 40vw)) / 2);
+}
+
+@media (max-width: 900px) {
+  #slide-chat {
+    top: auto;
+    left: 0;
+    width: auto;
+    height: 65dvh;
+    border-left: 0;
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 15%);
+  }
+
+  /* The slide fits the space above the sheet instead of hiding behind it. */
+  body.slide-chat-open #slide-view {
+    --slide-view-height: 35dvh;
+    --slide-controls-space: 0px;
+
+    margin-right: 0;
+    font-size: 70%;
+  }
+
+  /* Paging stays reachable above the sheet: the controls sit on its top edge. */
+  body.slide-chat-open #slide-controls {
+    left: 50%;
+    bottom: calc(65dvh + var(--space-2));
+  }
+}
+
+/* Touch screens page by swiping; a band of the swipe area moves above the sheet. */
+@media (max-width: 768px) {
+  body.slide-chat-open #slide-view {
+    --slide-view-height: 27dvh;
+  }
+
+  body.slide-chat-open #slide-swipe {
+    bottom: 65dvh;
+    height: 8dvh;
+  }
+
+  body.slide-chat-open #slide-caption,
+  body.slide-chat-open #slide-timer {
+    display: none;
+  }
+}
+
+/* A quote selected in the slide chat, highlighted on its slide (modules/slide_reveal). */
+::highlight(quote-source) {
+  background-color: var(--color-highlight);
+}

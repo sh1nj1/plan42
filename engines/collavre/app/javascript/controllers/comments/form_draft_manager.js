@@ -137,6 +137,7 @@ export default class FormDraftManager extends FormDraftMigration {
 	this._draftSaveSuspendedForPermission ||
 	this._shouldSuppressDraftSaveForStash() ||
 	!this._reviewStore.isEmpty ||
+	this._reviewStore.isSuspended ||
 	!this._activeDraftKey
       ) return
       // An IME commit fires `input` after the keydown that started a send, so

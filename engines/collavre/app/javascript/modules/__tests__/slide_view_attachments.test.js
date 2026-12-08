@@ -69,3 +69,80 @@ test('decorates all document formats on a nonzero initial slide and after naviga
     document.body.innerHTML = ''
   }
 })
+
+
+test('announces each slide for the slide chat and reloads it on request', async () => {
+  document.body.innerHTML = '<div id="slide-view" data-slide-ids="1,2"><div id="slide-content">First</div></div>'
+  globalThis.history = window.history
+  const animationFrame = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = callback => callback()
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue({json: async () => ({description: 'Second', depth: 4})})
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+  const announced = []
+  const record = event => announced.push(event.detail)
+  document.addEventListener('slide-view:changed', record)
+  try {
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    expect(announced).toEqual([{id: 1, index: 0, total: 2}])
+
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight'}))
+    await settle()
+    expect(announced[1]).toEqual({id: 2, index: 1, total: 2})
+    expect(document.querySelector('#slide-content > .creative-content').tagName).toBe('DIV')
+
+    fetchMock.mockClear()
+    document.dispatchEvent(new window.CustomEvent('slide-view:reload'))
+    await settle()
+    expect(fetchMock).toHaveBeenCalledWith('/creatives/2.json')
+    expect(announced[2]).toEqual({id: 2, index: 1, total: 2})
+
+    document.dispatchEvent(new window.CustomEvent('slide-view:navigate', {detail: {step: -1}}))
+    await settle()
+    expect(announced.at(-1)).toEqual({id: 1, index: 0, total: 2})
+    expect(fetchMock).toHaveBeenLastCalledWith('/creatives/1.json')
+
+    document.dispatchEvent(new window.CustomEvent('slide-view:goto', {detail: {index: 1}}))
+    await settle()
+    expect(announced.at(-1)).toEqual({id: 2, index: 1, total: 2})
+    expect(fetchMock).toHaveBeenLastCalledWith('/creatives/2.json')
+  } finally {
+    document.removeEventListener('slide-view:changed', record)
+    globalThis.requestAnimationFrame = animationFrame
+    fetchMock.mockRestore()
+    document.body.innerHTML = ''
+  }
+})
+
+
+test('ignores a slide that arrives after the viewer paged past it', async () => {
+  document.body.innerHTML = '<div id="slide-view" data-slide-ids="7,8,9"><div id="slide-content">Seven</div></div>'
+  globalThis.history = window.history
+  const animationFrame = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = callback => callback()
+  const pending = {}
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(url => new Promise(resolve => {
+    pending[url] = description => resolve({json: async () => ({description})})
+  }))
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+  const announced = []
+  const record = event => { if (event.detail.id >= 7) announced.push(event.detail.id) }
+  document.addEventListener('slide-view:changed', record)
+  try {
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight'}))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight'}))
+
+    pending['/creatives/9.json']('Nine')
+    await settle()
+    pending['/creatives/8.json']('Eight')
+    await settle()
+
+    expect(document.querySelector('#slide-content').textContent).toBe('Nine')
+    expect(announced).toEqual([7, 9])
+  } finally {
+    document.removeEventListener('slide-view:changed', record)
+    globalThis.requestAnimationFrame = animationFrame
+    fetchMock.mockRestore()
+    document.body.innerHTML = ''
+  }
+})

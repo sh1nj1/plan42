@@ -18,6 +18,7 @@ import { storePending, takePending } from './pending_quote_source'
 import { scrollToSource } from './quote_source_scroll'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
+import { creativeNavigator } from './creative_navigation'
 
 export { PENDING_KEY } from './pending_quote_source'
 
@@ -187,6 +188,7 @@ function sourceChanged(blocks, records) {
 export function clearQuoteSource() {
   stopPendingActivation?.()
   if (!state) return
+  state.navigator?.clear()
   state.observer?.disconnect()
   state.blocks.forEach(block => block.classList.remove(SOURCE_CLASS))
   state.trigger?.classList.remove(TRIGGER_CLASS)
@@ -212,6 +214,17 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   const range = paint()
   const active = state
   if (scroll) scrollToSource(active, range, () => state === active)
+  return true
+}
+
+function revealWithNavigator(quotes, payload, { trigger, doc, win }) {
+  const navigator = creativeNavigator()
+  if (!navigator) return false
+  // Before revealing: clearing the previous quote must not undo this one.
+  clearQuoteSource()
+  if (!navigator.reveal(quotes, { payload, trigger })) return false
+  state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false, navigator }
+  trigger.classList.add(TRIGGER_CLASS)
   return true
 }
 
@@ -276,6 +289,19 @@ function activateMissingChatQuote(quotes, payload, { trigger, doc, win }) {
     })
 }
 
+// The source is elsewhere: open the quoted creative, then highlight there.
+function openQuoteSource(quotes, payload, isLink, { trigger, doc, win }) {
+  clearQuoteSource()
+  // The destination has its own chat, so only carry document sources across.
+  const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
+  if (!creativeQuotes.length || !payload.url) {
+    activateMissingChatQuote(quotes, payload, { trigger, doc, win })
+    return
+  }
+  storePending(creativeQuotes, win)
+  if (!isLink) visit(payload.url, win)
+}
+
 function handleTrigger(event, trigger, doc, win) {
   if (selectingWithin(trigger, win)) return
   const isLink = trigger.matches('a[href]')
@@ -289,21 +315,14 @@ function handleTrigger(event, trigger, doc, win) {
 
   const { quotes, payload } = quotesForTrigger(trigger)
   if (quotes.length === 0) return
-  if (activateQuoteSource(quotes, { trigger, doc, win })) {
+  // The page hosting the chat shows the sources (see creative_navigation),
+  // or they are on this page.
+  if (revealWithNavigator(quotes, payload, { trigger, doc, win }) || activateQuoteSource(quotes, { trigger, doc, win })) {
     if (isLink) event.preventDefault()
     return
   }
 
-  // The source is elsewhere: open the quoted creative, then highlight there.
-  clearQuoteSource()
-  // The destination has its own chat, so only carry document sources across.
-  const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
-  if (!creativeQuotes.length || !payload.url) {
-    activateMissingChatQuote(quotes, payload, { trigger, doc, win })
-    return
-  }
-  storePending(creativeQuotes, win)
-  if (!isLink) visit(payload.url, win)
+  openQuoteSource(quotes, payload, isLink, { trigger, doc, win })
 }
 
 function handleClick(event, doc, win) {

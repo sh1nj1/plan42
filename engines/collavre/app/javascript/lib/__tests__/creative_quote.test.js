@@ -131,6 +131,18 @@ describe('creativeQuoteTarget', () => {
   test('defaults to the document root', () => {
     expect(creativeQuoteTarget([{ creativeId: '2', text: 't' }])).toEqual({ creativeId: '2', text: 't' })
   })
+
+  test('uses the ancestry a quote brings for rows the page has not loaded', () => {
+    expect(creativeQuoteTarget([
+      { creativeId: 81, text: 'slide a', ancestorIds: ['81', '80', '70'] },
+      { creativeId: 82, text: 'slide b', ancestorIds: ['82', '80', '70'] },
+    ], root)).toEqual({ creativeId: '80', text: 'slide a' })
+
+    expect(creativeQuoteTarget([
+      { creativeId: 81, text: 'slide a', ancestorIds: [] },
+      { creativeId: 82, text: 'slide b' },
+    ], root)).toEqual({ creativeId: '81', text: 'slide a' })
+  })
 })
 
 describe('creativeLabel', () => {
@@ -368,7 +380,7 @@ describe('scrollToQuoteSource', () => {
 describe('quote anchors', () => {
   test('quoteAnchor names the source kind and keeps the ranges', () => {
     expect(quoteAnchor({ creativeId: '11', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] }))
-      .toEqual({ kind: 'creative', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] })
+      .toEqual({ kind: 'creative', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }], id: '11' })
     expect(quoteAnchor({ commentId: '4', text: 'Msg' })).toEqual({ kind: 'comment', text: 'Msg', ranges: [] })
   })
 
@@ -380,7 +392,7 @@ describe('quote anchors', () => {
 
     applyQuoteAnchors(formData, [{ creativeId: '1', text: 'a' }, { commentId: '2', text: 'b' }])
     expect(JSON.parse(formData.get('comment[quote_anchors]'))).toEqual([
-      { kind: 'creative', text: 'a', ranges: [] },
+      { kind: 'creative', text: 'a', ranges: [], id: '1' },
       { kind: 'comment', text: 'b', ranges: [] },
     ])
   })

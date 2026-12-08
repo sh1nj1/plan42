@@ -24,4 +24,22 @@ class CommentsControllerFullscreenTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "[data-auto-fullscreen='true']"
   end
+
+  test "slide chat renders only the chat popup, without the creative list" do
+    get fullscreen_creative_comments_path(@creative, slide_chat: 1)
+
+    assert_response :success
+    assert_select "#comments-popup[data-auto-fullscreen='true'][data-creative-id='#{@creative.id}']"
+    assert_select ".slide-chat-page"
+    assert_select "#creatives", count: 0
+    assert_select ".creative-actions-row", count: 0
+  end
+
+  test "slide chat subscribes to creative tree updates without rendering the tree" do
+    get fullscreen_creative_comments_path(@creative, slide_chat: 1)
+
+    assert_response :success
+    assert_select "turbo-cable-stream-source", minimum: 1
+    assert_select "#creatives", count: 0
+  end
 end

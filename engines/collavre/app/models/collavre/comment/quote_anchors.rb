@@ -4,13 +4,15 @@ module Collavre
     # exact passage highlighted in its source. One anchor per quote, in the
     # order the quotes appear in the message:
     #
-    #   { "kind" => "creative" | "comment", "text" => "...",
+    #   { "kind" => "creative" | "comment", "text" => "...", "id" => 7,
     #     "ranges" => [{ "id" => 12, "start" => 3, "end" => 9, "text" => "..." }] }
     #
     # start/end are offsets into the rendered text of the source body and text
     # is what they covered; a selection that spans several creatives has one
     # range per creative. The client re-finds the text when the source changed
-    # since the quote.
+    # since the quote. id (optional, creative quotes) is the quoted creative
+    # itself, which differs from quoted_creative_id when a message quotes
+    # several creatives (e.g. two slides under their common parent).
     module QuoteAnchors
       extend ActiveSupport::Concern
 
@@ -65,7 +67,10 @@ module Collavre
         return unless KINDS.include?(kind) && text.present?
 
         ranges = Array(anchor["ranges"]).first(MAX_RANGES).filter_map { |range| normalize_range(range) }
-        { "kind" => kind, "text" => text.first(MAX_TEXT_LENGTH), "ranges" => ranges }
+        normalized = { "kind" => kind, "text" => text.first(MAX_TEXT_LENGTH), "ranges" => ranges }
+        source_id = Integer(anchor["id"], exception: false) if kind == "creative"
+        normalized["id"] = source_id if source_id&.positive?
+        normalized
       end
 
       def self.normalize_range(range)

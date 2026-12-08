@@ -21,7 +21,8 @@ export default class FormDraftPersistence {
 			!this._draftSaveSuspendedForPermission &&
 			!this.editingId &&
 			!this._shouldSuppressDraftSaveForStash() &&
-			this._reviewStore.isEmpty,
+			this._reviewStore.isEmpty &&
+			!this._reviewStore.isSuspended,
 		)
 	}
 

@@ -39,7 +39,7 @@ export function quotesForTrigger(trigger) {
   const anchors = (payload.anchors || []).map(anchor => ({
     ...anchor,
     ...(payload.review && { review: true }),
-    scopeId: anchor.kind === kind ? scopeId : null,
+    scopeId: anchor.kind === kind ? (anchor.id ?? scopeId) : null,
   }))
   const legacy = text => ({ kind, text, ranges: [], scopeId, ...(payload.review && { review: true }) })
 

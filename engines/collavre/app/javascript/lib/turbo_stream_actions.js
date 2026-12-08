@@ -57,6 +57,7 @@ registerStreamAction("refresh_creative_tree", function () {
     // Update ancestor progress for all actions
     updateAncestorProgress(creative.ancestors)
     document.dispatchEvent(new CustomEvent('workspace-tree:invalidate'))
+    document.dispatchEvent(new CustomEvent('collavre:creative-synced', { detail: { action, creative } }))
 })
 
 registerStreamAction("invalidate_creative_tree", function () {
