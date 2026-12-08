@@ -68,6 +68,11 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
       assert_equal I18n.t("collavre.comments.review_button_hint"), panel["data-review-button-hint"]
       assert_equal I18n.t("collavre.comments.ask_button_hint"), panel["data-ask-button-hint"]
     end
+    # The divider that resizes the chat beside the slide (modules/slide_chat_resize).
+    assert_select "#slide-chat .slide-chat-divider[role=separator][tabindex='0'][aria-orientation=vertical]" do |dividers|
+      assert_equal I18n.t("collavre.creatives.slide_view.resize_chat"), dividers.first["aria-label"]
+      assert_equal I18n.t("collavre.creatives.slide_view.resize_chat_hint"), dividers.first["title"]
+    end
   end
 
   test "slide_view hides the deck chat from read-only viewers" do

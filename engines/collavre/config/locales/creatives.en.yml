@@ -185,5 +185,7 @@ en:
         go_to_creative: Go to Creative
         chat: "Chat about this slide"
         slide_label: "Slide %{number}"
+        resize_chat: "Resize chat"
+        resize_chat_hint: "Drag, or use the arrow keys, to resize the chat"
     inbox:
       default_name: Inbox

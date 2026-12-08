@@ -1,9 +1,9 @@
 // The chat side of the slide chat (modules/slide_chat): this page runs inside
 // the slide view's chat panel when opened with ?slide_chat=1. It quotes the
-// slide the parent shows and tells the parent when a creative changed, so an
-// agent's edit to the slide appears without leaving the chat. Selecting a
-// quote in a message shows its slide (a creative navigator, see
-// lib/creative_navigation).
+// part of the slide picked in the parent (Review / Ask) and tells the parent
+// when a creative changed, so an agent's edit to the slide appears without
+// leaving the chat. Selecting a quote in a message shows its slide (a creative
+// navigator, see lib/creative_navigation).
 
 import {
   CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, REVEAL_CLEAR_MESSAGE, REVEAL_MESSAGE, UPDATED_MESSAGE,
@@ -130,8 +130,8 @@ export function installSlideChatBridge(win = window) {
   doc.addEventListener(HISTORY_APPLIED_EVENT, () => post({ type: UPDATED_MESSAGE, all: true }), { signal })
 
   // Opening the chat, switching its topic or sending a message resets the form,
-  // quotes included, so each asks the slide view to quote its slide again. The
-  // form's submit event does not bubble; capture still sees it.
+  // quotes included, so each asks the slide view to quote a pending pick
+  // again. The form's submit event does not bubble; capture still sees it.
   const requestQuote = (sent) => {
     if (!slideChatForm(win)) return
     routePopupClose(win, post)

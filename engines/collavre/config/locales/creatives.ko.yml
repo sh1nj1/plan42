@@ -173,5 +173,7 @@ ko:
         go_to_creative: 현재 크리에이티브로 이동
         chat: "이 슬라이드에 대해 대화"
         slide_label: "슬라이드 %{number}"
+        resize_chat: "대화창 크기 조절"
+        resize_chat_hint: "드래그하거나 방향키로 대화창 크기를 조절하세요"
     inbox:
       default_name: 인박스

@@ -146,3 +146,22 @@ test('ignores a slide that arrives after the viewer paged past it', async () => 
     document.body.innerHTML = ''
   }
 })
+
+
+test('leaves the slide alone when a focused control already handled the arrow key', async () => {
+  document.body.innerHTML = '<div id="slide-view" data-slide-ids="1,2"><div id="slide-content">First</div></div>'
+  globalThis.history = window.history
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue({json: async () => ({description: 'Second'})})
+  const handled = event => event.preventDefault()
+  window.addEventListener('keydown', handled, {capture: true})
+  try {
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight', cancelable: true}))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(fetchMock).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('keydown', handled, {capture: true})
+    fetchMock.mockRestore()
+    document.body.innerHTML = ''
+  }
+})
