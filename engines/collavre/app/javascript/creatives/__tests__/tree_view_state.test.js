@@ -52,6 +52,33 @@ describe('creative tree view state', () => {
     expect(document.activeElement.id).toBe('toggle-2')
   })
 
+  test.each([true, false])('restores selection only while selection mode is active (%s)', async (active) => {
+    const checkboxRow = (id, selected = false) => `
+      <creative-tree-row creative-id="${id}">
+    <div class="creative-row ${selected ? 'selected' : ''}">
+      <input type="checkbox" class="select-creative-checkbox" value="${id}" ${selected ? 'checked' : ''}>
+    </div>
+      </creative-tree-row>
+    `
+    document.body.innerHTML = `
+      <main data-select-mode-active>
+    <input type="checkbox" data-creatives--select-mode-target="selectAll" checked>
+    <div id="creatives">${checkboxRow(1, true)}${checkboxRow(2, true)}</div>
+      </main>
+    `
+    const tree = document.getElementById('creatives')
+    const state = captureCreativeTreeViewState(tree)
+    tree.closest('main').toggleAttribute('data-select-mode-active', active)
+    tree.innerHTML = checkboxRow(3) + checkboxRow(1)
+
+    await restoreCreativeTreeViewState(tree, state)
+
+    expect([...tree.querySelectorAll('input:checked')].map((checkbox) => checkbox.value))
+      .toEqual(active ? ['1'] : [])
+    expect(tree.querySelectorAll('.creative-row.selected')).toHaveLength(active ? 1 : 0)
+    if (active) expect(document.querySelector('[data-creatives--select-mode-target]').checked).toBe(false)
+  })
+
   // A hover expansion is never persisted, so the reloaded payload renders that
   // branch unloaded. Revealing the empty container would leave it looking open
   // but blank until the user collapsed and reopened it.

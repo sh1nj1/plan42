@@ -15,6 +15,10 @@ class CreativeRealtimeOrderTest < ApplicationSystemTestCase
     visit collavre.creative_path(parent)
     assert_selector "#creatives > creative-tree-row[creative-id='#{anchor.id}']"
 
+    page.execute_script("document.getElementById('select-creative-btn').click()")
+    check "select-all-creatives"
+    assert_selector "#creative-#{anchor.id} .creative-row.selected"
+
     first = create_after(anchor, user, "First create")
     first_payload = creation_payload(first, anchor)
     second = create_after(anchor, user, "Second create")
@@ -33,6 +37,10 @@ class CreativeRealtimeOrderTest < ApplicationSystemTestCase
 
     assert_selector "#creatives > creative-tree-row[creative-id='#{second.id}']:nth-of-type(2)"
     assert_selector "#creatives > creative-tree-row[creative-id='#{first.id}']:nth-of-type(3)"
+    assert_selector "#creative-#{anchor.id} .creative-row.selected .select-creative-checkbox:checked"
+    assert_no_selector "#creative-#{second.id} .select-creative-checkbox:checked"
+    assert_no_selector "#creative-#{first.id} .select-creative-checkbox:checked"
+    assert_unchecked_field "select-all-creatives"
     assert page.evaluate_script("window.realtimeOrderProbe")
   end
 

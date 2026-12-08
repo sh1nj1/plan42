@@ -1,6 +1,8 @@
 import { getChildrenContainer, setExpanded } from './drag_drop/dom'
 import { expandBranchWithChildren } from './branch_expansion'
 
+const SELECTION_CHECKBOX = '.select-creative-checkbox'
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -42,6 +44,8 @@ export function captureCreativeTreeViewState(element) {
     scrolling,
     scrollTop: scrolling.scrollTop,
     focus: focusState(element),
+    selectedIds: new Set([...element.querySelectorAll(`${SELECTION_CHECKBOX}:checked`)]
+      .map((checkbox) => checkbox.value)),
     expansion: [...element.querySelectorAll('creative-tree-row[creative-id]')].map((row) => ({
       creativeId: rowId(row),
       expanded: row.hasAttribute('expanded'),
@@ -78,10 +82,28 @@ function restoreFocus(element, focus) {
   control?.focus({ preventScroll: true })
 }
 
+function restoreSelection(element, selectedIds) {
+  const selectionScope = element.closest('[data-select-mode-active]')
+  if (!selectionScope || !selectedIds) return
+
+  for (const checkbox of element.querySelectorAll(SELECTION_CHECKBOX)) {
+    if (!selectedIds.has(checkbox.value)) continue
+    checkbox.checked = true
+    checkbox.closest('.creative-row')?.classList.add('selected')
+  }
+
+  const selectAll = selectionScope.querySelector('[data-creatives--select-mode-target="selectAll"]')
+  if (selectAll) {
+    const checkboxes = [...selectionScope.querySelectorAll(SELECTION_CHECKBOX)]
+    selectAll.checked = checkboxes.length > 0 && checkboxes.every((checkbox) => checkbox.checked)
+  }
+}
+
 export async function restoreCreativeTreeViewState(element, state, { isCurrent = () => true } = {}) {
   if (!state) return
   const restored = await restoreExpansion(element, state.expansion || [], isCurrent)
   if (!restored || !isCurrent()) return
+  restoreSelection(element, state.selectedIds)
   state.scrolling.scrollTop = state.scrollTop
   restoreFocus(element, state.focus)
 }
