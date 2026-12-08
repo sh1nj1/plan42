@@ -149,6 +149,12 @@ export default class ReviewQuotesStore {
     return Boolean(this._suspended)
   }
 
+  // True while a review is in the form, even if it is set aside for an edit or
+  // a command. Such a submission does not replace the ordinary saved draft.
+  get holdsReview() {
+    return !this.isEmpty || this.isSuspended
+  }
+
   // Bring the quotes back. Returns the text for the textarea (the active
   // quote's feedback, else the overall comment), or null if none were set aside.
   resume() {

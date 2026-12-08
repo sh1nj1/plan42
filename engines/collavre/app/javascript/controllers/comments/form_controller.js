@@ -431,7 +431,9 @@ export default class extends Controller {
     this._drafts._pendingDraftSubmissions ||= new Set()
     this._drafts._pendingDraftSubmissions.add(submittedDraft)
     const submittedEditingId = this.editingId
-    const submittedHadReview = hasQuotes
+    // Also true for a command sent while slide quotes are set aside
+    // (review_quote_suspension), so it leaves the ordinary saved draft alone.
+    const submittedHadReview = store.holdsReview
     submittedDraft.editing = Boolean(submittedEditingId)
     submittedDraft.hadReview = submittedHadReview
     if (submittedHadStash) {

@@ -210,6 +210,18 @@ describe('ReviewQuotesStore', () => {
       expect(store.suspend('text')).toBe(false)
       expect(store.isSuspended).toBe(false)
     })
+
+    test('holds a review while quotes are present or set aside', () => {
+      expect(store.holdsReview).toBe(false)
+      store.add(null, 'slide', { creativeId: '11' })
+      expect(store.holdsReview).toBe(true)
+      store.suspend()
+      expect(store.isEmpty).toBe(true)
+      expect(store.holdsReview).toBe(true)
+      store.resume()
+      store.clear()
+      expect(store.holdsReview).toBe(false)
+    })
   })
 })
 

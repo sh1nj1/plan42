@@ -1015,6 +1015,22 @@ describe('FormController - Review Quote Chips', () => {
 
       expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
     })
+
+    test('a typed command leaves the ordinary saved draft alone', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('/compress')
+      await settle()
+
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+      expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
+    })
   })
 
   describe('sending a question quote', () => {
