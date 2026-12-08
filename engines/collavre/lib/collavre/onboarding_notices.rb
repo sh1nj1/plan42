@@ -73,14 +73,15 @@ module Collavre
         allow_early_completion: true, **config)
     end
 
+    # A revoked or disabled gateway cannot serve an agent, so it sends the user
+    # back through the setup prompt instead.
     def gateway_connected?(user)
-      user.owned_agent_gateways.reverse_tunnel.where.not(tunnel_registered_at: nil).exists?
+      user.owned_agent_gateways.active.tunnel_credentialed.exists?
     end
 
     # Opens the agent form on the gateway the user connected most recently.
     def agent_registration_path(routes, user)
-      gateway = user.owned_agent_gateways.active.reverse_tunnel.where.not(tunnel_registered_at: nil)
-                    .order(tunnel_registered_at: :desc).first
+      gateway = user.owned_agent_gateways.active.tunnel_credentialed.order(tunnel_registered_at: :desc).first
       routes.new_ai_users_path(agent_gateway_id: gateway&.id)
     end
 

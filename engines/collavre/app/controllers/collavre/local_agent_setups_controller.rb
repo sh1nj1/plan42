@@ -35,7 +35,7 @@ module Collavre
     # Connected gateways the user can point a reinstalled proxy back at, so its
     # agents keep their gateway.
     def reconnectable_gateways
-      Current.user.owned_agent_gateways.active.reverse_tunnel.where.not(tunnel_credential_digest: nil).order(:name)
+      Current.user.owned_agent_gateways.active.tunnel_credentialed.order(:name)
     end
 
     # Reuses an active reverse gateway no proxy has registered with yet, so

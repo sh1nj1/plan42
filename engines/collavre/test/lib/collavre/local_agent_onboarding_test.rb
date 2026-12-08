@@ -22,6 +22,23 @@ module Collavre
       end
     end
 
+    test "a revoked or disabled gateway does not count as connected" do
+      user = users(:two)
+      Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+        gateway = create_reverse_gateway(owner: user)
+        assert OnboardingNotices.gateway_connected?(user)
+
+        gateway.revoke_tunnel_credential!
+        refute OnboardingNotices.gateway_connected?(user)
+        assert_equal @routes.new_ai_users_path, OnboardingNotices.agent_registration_path(@routes, user)
+
+        connect_gateway(gateway)
+        gateway.update!(active: false)
+        refute OnboardingNotices.gateway_connected?(user)
+        assert_equal @routes.new_ai_users_path, OnboardingNotices.agent_registration_path(@routes, user)
+      end
+    end
+
     test "FCM counts as configured with a project and a service account key" do
       with_fcm_settings(firebase_project_id: "demo") do |values|
         refute OnboardingNotices.fcm_configured?
