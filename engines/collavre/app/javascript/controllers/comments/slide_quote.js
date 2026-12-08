@@ -38,6 +38,16 @@ function paused(form) {
   return Boolean(form.editingId) || form._reviewStore.isSuspended
 }
 
+// The slide changed while its own quote waits for feedback (live refresh):
+// quote what the slide says now. A quote with feedback keeps the text that
+// feedback was written about, and a picked passage is never rewritten.
+function refreshUntouched(quote, ids, { text, label, ancestorIds }) {
+  if (!ids.has(quote.id) || quote.feedback) return
+  quote.text = text
+  if (label) quote.label = label
+  if (ancestorIds.length > 0) quote.ancestorIds = ancestorIds
+}
+
 export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [] } = {}) {
   if (!creativeId || !text || paused(form)) return
   const store = form._reviewStore
@@ -49,6 +59,7 @@ export function quoteSlide(form, creativeId, text, { label = '', ancestorIds = [
 
   const existing = store.quotes.find(sameSlide)
   if (existing) {
+    refreshUntouched(existing, ids, { text, label, ancestorIds })
     dropQuotes(form, unused)
     return activateQuote(form, existing)
   }

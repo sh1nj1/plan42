@@ -177,6 +177,33 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).toBe('Looks good overall')
     })
 
+    test('a live slide update refreshes its untouched quote', () => {
+      quoteSlide(controller, 11, 'Old text', { label: 'Slide 2', ancestorIds: [ '11' ] })
+      quoteSlide(controller, 11, 'New text', { label: 'Slide 2b', ancestorIds: [ '11', '10' ] })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, text: 'New text', label: 'Slide 2b', ancestorIds: [ '11', '10' ] }),
+      ])
+
+      quoteSlide(controller, 11, 'Newer text')
+      expect(getQuotes(controller)[0]).toEqual(expect.objectContaining({ text: 'Newer text', label: 'Slide 2b', ancestorIds: [ '11', '10' ] }))
+    })
+
+    test('a live slide update keeps the text that feedback was written about', () => {
+      quoteSlide(controller, 11, 'Old text')
+      controller.textareaTarget.value = 'Shorten the title'
+      quoteSlide(controller, 11, 'New text')
+
+      expect(getQuotes(controller).map(q => [q.text, q.feedback])).toEqual([[ 'Old text', 'Shorten the title' ]])
+    })
+
+    test('a live slide update leaves a picked passage alone', () => {
+      quoteSlideSelection(controller, 11, 'Old', { kind: 'review' })
+      quoteSlide(controller, 11, 'New text')
+
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Old' ])
+    })
+
     test('keeps quotes picked from chat messages', () => {
       controller.appendReviewQuote(42, 'A message')
       quoteSlide(controller, 11, 'Slide two')
