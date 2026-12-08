@@ -10,23 +10,24 @@
 // the highlight is applied once its rows render.
 
 import { setExpanded } from '../creatives/drag_drop/dom'
-import { compactText, domRangesAt, findTextIn, bodyText, rangeOffsetsIn } from './quote_text_ranges'
+import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { revisedParagraph } from './revised_quote_paragraph'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
+import { storePending, takePending } from './pending_quote_source'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
+
+export { PENDING_KEY } from './pending_quote_source'
 
 export const HIGHLIGHT_NAME = 'quote-source'
 export const SOURCE_CLASS = 'quote-source-selected'
 export const TRIGGER_CLASS = 'quote-trigger-active'
-export const PENDING_KEY = 'collavre:pending-quote-source'
-const PENDING_TTL_MS = 30000
 const PENDING_WAIT_MS = 8000
 
 const ROW_SELECTOR = 'creative-tree-row'
 const CREATIVE_BODY_SELECTOR = '.creative-content, .creative-title-content'
 const COMMENT_BODY_SELECTOR = '.comment-content'
-const INLINE_COMMENT_TAGS = 'a, abbr, b, bdi, bdo, cite, code, del, em, i, img, ins, kbd, mark, q, s, samp, small, span, strong, sub, sup, time, u, var, wbr'
 
 let state = null
 let stopPendingActivation = null
@@ -102,34 +103,8 @@ function textSegments(kind, elements, text) {
   return lines.length > 1 ? lines.flatMap(line => segmentsFor(kind, elements, line)) : []
 }
 
-// A rewritten paragraph can retain its introductory label even when its
-// original text no longer matches. Require a unique label in the source.
-function revisedParagraph(quote, elements, text) {
-  if (!quote.review) return []
-  const label = text.trim().match(/^[^:：\n]{8,80}[:：](?=\s)/u)?.[0]
-  if (!label) return []
-
-  const matches = elements.flatMap(element => {
-    const body = bodyOf(quote.kind, element)
-    if (!body) return []
-    const paragraphs = [...body.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6')]
-    // Single-line comments are rendered without a paragraph wrapper.
-    if (quote.kind === 'comment' && !body.querySelector(`:not(${INLINE_COMMENT_TAGS})`)) paragraphs.push(body)
-    const matchesByStart = new Map()
-    for (const paragraph of paragraphs) {
-      const current = bodyText(paragraph).trim()
-      if (!compactText(current).startsWith(compactText(label))) continue
-      if (compactText(current) === compactText(label)) continue
-      const range = body.ownerDocument.createRange()
-      range.selectNodeContents(paragraph)
-      const offsets = rangeOffsetsIn(body, range)
-      // A nested paragraph follows its list item in DOM order. Prefer the
-      // narrower match when both start at the same source text.
-      if (offsets) matchesByStart.set(offsets.start, { element, body, ...offsets, paragraph })
-    }
-    return [...matchesByStart.values()]
-  })
-  return matches.length === 1 ? matches : []
+function revisedSegments(quote, elements, text) {
+  return revisedParagraph(quote, elements.map(element => ({ element, body: bodyOf(quote.kind, element) })), text)
 }
 
 // A stored range when its source text is unchanged; otherwise its text is
@@ -143,7 +118,7 @@ function rangeSegments(quote, range, doc, scope) {
   }
   const own = element ? segmentsFor(quote.kind, [element], text) : []
   const exact = own.length ? own : segmentsFor(quote.kind, scope, text)
-  const matches = exact.length ? exact : revisedParagraph(quote, element ? [element] : scope, text)
+  const matches = exact.length ? exact : revisedSegments(quote, element ? [element] : scope, text)
   return element || matches.length ? matches : null
 }
 
@@ -157,7 +132,7 @@ export function resolveQuote(quote, doc = document) {
   const matches = ranges.map(range => rangeSegments(quote, range, doc, scope))
   if (matches.includes(null)) return { segments: [], blocks: [] }
   const exact = ranges.length ? matches.flat() : textSegments(quote.kind, scope, quote.text)
-  const segments = exact.length || ranges.length ? exact : revisedParagraph(quote, scope, quote.text)
+  const segments = exact.length || ranges.length ? exact : revisedSegments(quote, scope, quote.text)
   const blocks = segments.length
     ? uniqueElements(segments.map(segment => segment.element))
     : ranges.length ? anchored : scope.slice(0, 1)
@@ -221,6 +196,11 @@ export function activeQuoteSource() {
   return state
 }
 
+function scrollToQuoteSource(segment, block) {
+  const target = segment?.paragraph || block
+  target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
 // Select the sources of `quotes` once every requested source is on the page.
 export function activateQuoteSource(quotes, { trigger = null, doc = document, win = window, scroll = true } = {}) {
   const resolved = quotes.map(quote => resolveQuote(quote, doc))
@@ -233,32 +213,8 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
   trigger?.classList.add(TRIGGER_CLASS)
   paint()
-  const scrollTarget = resolved[0].segments[0]?.paragraph || state.blocks[0]
-  if (scroll) scrollTarget?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  if (scroll) scrollToQuoteSource(resolved[0].segments[0], state.blocks[0])
   return true
-}
-
-function storePending(quotes, win, commentId = null) {
-  try {
-    const plain = quotes.map(({ kind, text, ranges, scopeId, review }) => ({ kind, text, ranges, scopeId, review }))
-    win.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ quotes: plain, at: Date.now(), commentId }))
-  } catch {
-    // Storage unavailable (private mode): the page opens without the highlight.
-  }
-}
-
-function takePending(win, commentId) {
-  try {
-    const raw = win.sessionStorage.getItem(PENDING_KEY)
-    if (!raw) return null
-    const pending = JSON.parse(raw)
-    const fresh = Date.now() - pending.at <= PENDING_TTL_MS
-    if (fresh && String(pending.commentId ?? '') !== String(commentId ?? '')) return null
-    win.sessionStorage.removeItem(PENDING_KEY)
-    return fresh ? pending.quotes : null
-  } catch {
-    return null
-  }
 }
 
 function visit(url, win) {
