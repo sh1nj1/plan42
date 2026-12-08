@@ -45,6 +45,42 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_select "#slide-approval[data-rate-label=?]", "%{approved}/%{total} approved"
   end
 
+  test "the PDD button sits in the slide view controls, right after the chat button" do
+    get collavre.slide_view_creative_path(@root)
+    controls = Nokogiri::HTML.fragment(response.body).css("#slide-controls > button").map { |button| button["id"] }
+    assert_equal %w[slide-chat-toggle slide-pdd-start], controls
+    assert_select "#slide-pdd-start[data-creatives--pdd-start-url-value=?]", collavre.pdd_start_creative_path(@root)
+
+    # The creative list itself carries no PDD button.
+    get collavre.creatives_path(id: @root.id)
+    assert_select "#slide-pdd-start, .pdd-start-btn", count: 0
+
+    @root.update_column(:data, { "kind" => "deck" })
+    get collavre.slide_view_creative_path(@root)
+    assert_select "#slide-pdd-start", count: 0
+  end
+
+  test "readers get no PDD button in the slide view" do
+    reader = User.create!(email: "slide_reader@example.com", password: TEST_PASSWORD, name: "Slide Reader")
+    Collavre::CreativeShare.create!(creative: @root, user: reader, permission: :feedback, shared_by: @owner)
+    sign_in_as(reader, password: TEST_PASSWORD)
+
+    get collavre.slide_view_creative_path(@root)
+    assert_response :success
+    assert_select "#slide-chat-toggle"
+    assert_select "#slide-pdd-start", count: 0
+  end
+
+  test "a topic_id opens the slide chat on that topic" do
+    get collavre.slide_view_creative_path(@root, topic_id: 42)
+    assert_select "#slide-chat[data-open-on-load=true][data-src=?]",
+                  collavre.fullscreen_creative_comments_path(@root, slide_chat: 1, topic_id: 42)
+
+    get collavre.slide_view_creative_path(@root)
+    assert_select "#slide-chat[data-open-on-load]", count: 0
+    assert_select "#slide-chat[data-src=?]", collavre.fullscreen_creative_comments_path(@root, slide_chat: 1)
+  end
+
   test "slide_view renders successfully" do
     get collavre.slide_view_creative_path(@root)
     assert_response :success

@@ -17,7 +17,7 @@ class PddStartHelperTest < ActionView::TestCase
     html = I18n.with_locale(:ko) { render_pdd_start_action(@creative, true) }
 
     fragment = Nokogiri::HTML.fragment(html)
-    button = fragment.at("button.pdd-start-btn")
+    button = fragment.at("button#slide-pdd-start")
     assert_equal "PDD", button.text
     assert_equal "button", button["type"]
     assert_equal "creatives--pdd-start", button["data-controller"]
@@ -36,7 +36,7 @@ class PddStartHelperTest < ActionView::TestCase
     end
   end
 
-  test "the row places the button right after the chat button" do
+  test "the creative list row carries no PDD button" do
     extend Collavre::CreativesHelper
     define_singleton_method(:svg_tag) { |*| "".html_safe }
     define_singleton_method(:turbo_stream_from) { |*| "".html_safe }
@@ -44,6 +44,6 @@ class PddStartHelperTest < ActionView::TestCase
     html = render_creative_progress(@creative, has_children: false, can_write: true, can_feedback: true, unread_count: 0)
 
     buttons = Nokogiri::HTML.fragment(html).css(".creative-row-end > button").map { |button| button["class"] }
-    assert_equal [ "comments-btn creative-action-btn no-comments", "pdd-start-btn creative-action-btn" ], buttons
+    assert_equal [ "comments-btn creative-action-btn no-comments" ], buttons
   end
 end

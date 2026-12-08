@@ -175,6 +175,16 @@ class SlideChat {
   }
 }
 
+// After PDD start the slide view reloads with ?topic_id= (the kickoff topic,
+// already in the chat's src): open the chat on it, then drop the parameter so
+// a later reload does not reopen the chat.
+function openKickoffTopic(chat, win) {
+  chat.setOpen(true)
+  const url = new win.URL(win.location.href)
+  url.searchParams.delete('topic_id')
+  win.history.replaceState(win.history.state, '', url)
+}
+
 export function installSlideChat(doc = document, win = window) {
   const panel = doc.getElementById('slide-chat')
   const toggle = doc.getElementById('slide-chat-toggle')
@@ -182,6 +192,7 @@ export function installSlideChat(doc = document, win = window) {
   const chat = new SlideChat(doc, win, panel, toggle).listen()
   chat.selection = installSlideSelection(doc, win, panel.dataset, pick => chat.quoteSelection(pick))
   chat.resize = installSlideChatResize(doc, win, panel)
+  if (panel.dataset.openOnLoad === 'true') openKickoffTopic(chat, win)
   const destroy = chat.destroy.bind(chat)
   chat.destroy = () => {
     chat.selection?.destroy()
