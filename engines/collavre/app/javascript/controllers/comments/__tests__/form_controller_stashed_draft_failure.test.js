@@ -146,7 +146,7 @@ describe('CommentsFormController stashed draft across a send failure', () => {
     expect(textarea.value).toBe('roadmap notes')
     expect(started.mock.calls[0][0].detail).toEqual({ submissionId: 'command-1' })
     expect(settled).toHaveBeenCalledTimes(1)
-    expect(settled.mock.calls[0][0].detail).toEqual({ submissionId: 'command-1' })
+    expect(settled.mock.calls[0][0].detail).toEqual({ submissionId: 'command-1', failed: false })
   })
 
   test('a failure with nothing stashed leaves the submitted text for a retry', async () => {
@@ -179,5 +179,6 @@ describe('CommentsFormController stashed draft across a send failure', () => {
     await flush()
 
     expect(settled).toHaveBeenCalledTimes(1)
+    expect(settled.mock.calls[0][0].detail.failed).toBe(true)
   })
 })

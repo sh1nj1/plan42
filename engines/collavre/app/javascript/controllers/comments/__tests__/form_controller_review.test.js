@@ -1070,6 +1070,70 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).toBe('Too long\nAlso fix the chart')
       expect(controller._reviewStore.activeQuote.feedback).toBe('Too long\nAlso fix the chart')
     })
+
+    const failCommand = async () => {
+      fetchMock.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress now'
+      controller.handleSend(new Event('click'))
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+    }
+
+    test('a failed typed command stays in the textarea for a retry', async () => {
+      await failCommand()
+
+      expect(controller.textareaTarget.value).toBe('/compress now')
+      expect(controller._reviewStore.isSuspended).toBe(true)
+      quoteSlide(controller, 12, 'Slide three') // paging waits for the command
+      expect(getQuotes(controller)).toHaveLength(0)
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[1][1].body.get('comment[content]')).toBe('/compress now')
+      await settle()
+
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
+    test('clearing a failed command gives the textarea back to the slide quote', async () => {
+      await failCommand()
+
+      typeWhileCommandIsInFlight('/compress')
+      expect(controller._reviewStore.isSuspended).toBe(true)
+      typeWhileCommandIsInFlight('  ')
+
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
+    test('feedback written over a failed command goes to the slide quote', async () => {
+      await failCommand()
+
+      controller.textareaTarget.value = 'Also fix the chart'
+      controller.handleSend(new Event('click'))
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      expect(getQuotes(controller)[0].feedback).toBe('Too long\nAlso fix the chart')
+    })
+
+    test('a sent Ask question settles so the slide on screen is quoted again', async () => {
+      const settled = jest.fn()
+      controller.element.addEventListener('comments--form:submit-settled', settled)
+      quoteSlideSelection(controller, 11, 'Tiny', { kind: 'question' })
+      controller.textareaTarget.value = 'Why tiny?'
+
+      controller.handleSend(new Event('click'))
+      expect(fetchMock.mock.calls[0][1].body.get('comment[review_type]')).toBe('question')
+      expect(settled).not.toHaveBeenCalled()
+      await settle()
+
+      expect(settled).toHaveBeenCalledTimes(1)
+      expect(settled.mock.calls[0][0].detail).toEqual({ submissionId: null })
+    })
   })
 
   describe('sending a question quote', () => {

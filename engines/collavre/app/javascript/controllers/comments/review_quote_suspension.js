@@ -35,11 +35,18 @@ export function suspendReviewQuotes(form, textareaValue = null) {
 // here and handed to the review when the quotes come back.
 const typedDuringCommand = new WeakMap()
 
+// A typed command that failed stays in the textarea for a retry, the quotes
+// still set aside: neither the draft (not saved while they are) nor the
+// review's feedback would keep it. Clearing it, or sending something that is
+// not a command, brings the review back.
+const awaitingRetry = new WeakSet()
+
 function joinFeedback(feedback, typed) {
   return feedback ? `${feedback}\n${typed}` : typed
 }
 
 export function resumeReviewQuotes(form, typed = null) {
+  awaitingRetry.delete(form)
   const saved = form._reviewStore.resume()
   if (saved === null) return
   // The textarea belongs to the review again: put back its saved feedback even
@@ -51,6 +58,18 @@ export function resumeReviewQuotes(form, typed = null) {
   if (typed !== null) form._reviewStore.saveTextarea(text)
   render(form)
   form.element.dispatchEvent(new CustomEvent(REVIEW_RESUMED_EVENT))
+}
+
+function keepFailedCommand(form, pending, event) {
+  const failed = pending && event.detail?.failed && form._reviewStore.isSuspended
+  if (!failed || !TYPED_COMMAND.test(form.textareaTarget.value)) return false
+  awaitingRetry.add(form)
+  return true
+}
+
+function resumeWithTextarea(form) {
+  const text = form.textareaTarget.value
+  resumeReviewQuotes(form, text.trim() ? text : null)
 }
 
 // Wrap one of the form's handlers. connect() binds handleSend / handleCancel
@@ -78,22 +97,37 @@ export function installReviewQuoteSuspension(form) {
       if (this._reviewStore.isSuspended) {
         typedDuringCommand.set(this, { sent: this.textareaTarget.value, typed: null })
       }
+    } else if (awaitingRetry.has(this)) {
+      // The failed command was replaced with feedback: it goes to the review.
+      resumeWithTextarea(this)
     }
     return original.call(this, event)
   }, form.submitTarget)
   form.textareaTarget.addEventListener('input', () => {
     const pending = typedDuringCommand.get(form)
     if (pending) pending.typed = form.textareaTarget.value
+    // The failed command was cleared: the review takes the textarea back.
+    else if (awaitingRetry.has(form) && !form.textareaTarget.value.trim()) resumeWithTextarea(form)
+  })
+  // An Ask question goes out through its own request, not handleSend's, so
+  // announce it the same way: the slide on screen is then quoted again.
+  wrap(form, '_sendQuestionQuote', original => function (...args) {
+    const sent = original.apply(this, args)
+    sent?.finally(() => {
+      this.element.dispatchEvent(new CustomEvent(SUBMIT_SETTLED_EVENT, { detail: { submissionId: null } }))
+    })
+    return sent
   })
   wrap(form, 'handleCancel', original => function (event) {
     original.call(this, event)
     resumeReviewQuotes(this)
   }, form.hasCancelTarget ? form.cancelTarget : null)
   // An edit or a command has gone out (or failed); a new edit keeps them aside.
-  form.element.addEventListener(SUBMIT_SETTLED_EVENT, () => {
+  form.element.addEventListener(SUBMIT_SETTLED_EVENT, (event) => {
     if (form.editingId) return
     const pending = typedDuringCommand.get(form)
     typedDuringCommand.delete(form)
+    if (keepFailedCommand(form, pending, event)) return
     const typed = pending?.typed?.trim() && pending.typed !== pending.sent ? pending.typed : null
     resumeReviewQuotes(form, typed)
   })
