@@ -127,7 +127,7 @@ test.each([
   [1, {}, 'release'],
   [undefined, { progress: 0 }, 'release']
 ])('a text save sent with progress %s answered %o dispatches %s', (sent, data, event) => {
-  document.body.innerHTML = '<creative-tree-row><div class="creative-tree"></div></creative-tree-row>'
+  document.body.innerHTML = '<creative-tree-row creative-id="37"><div class="creative-tree"></div></creative-tree-row>'
   const tree = document.querySelector('.creative-tree')
   const refetch = jest.fn()
   const release = jest.fn()
@@ -140,6 +140,9 @@ test.each([
 
   expect(refetch).toHaveBeenCalledTimes(event === 'refetch' ? 1 : 0)
   expect(release).toHaveBeenCalledTimes(event === 'release' ? 1 : 0)
+  // The list refetch leaves the page's own creative (a deck header) as it was.
+  if (event === 'refetch') expect(refreshProgressAbove).toHaveBeenCalledWith('37')
+  expect(refreshProgressAbove).toHaveBeenCalledTimes(event === 'refetch' ? 1 : 0)
 })
 
 test.each([
