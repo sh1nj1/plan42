@@ -33,6 +33,18 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a deck's slide view offers the approval controls" do
+    get collavre.slide_view_creative_path(@root)
+    assert_select "#slide-approval", count: 0
+
+    @root.update_column(:data, { "kind" => "deck" })
+    get collavre.slide_view_creative_path(@root)
+    assert_select "#slide-approval[data-url=?][data-deck-id=?]", collavre.pdd_approval_creative_path(@root), @root.id.to_s do
+      assert_select "#slide-approve-toggle[hidden]"
+    end
+    assert_select "#slide-approval[data-rate-label=?]", "%{approved}/%{total} approved"
+  end
+
   test "slide_view renders successfully" do
     get collavre.slide_view_creative_path(@root)
     assert_response :success

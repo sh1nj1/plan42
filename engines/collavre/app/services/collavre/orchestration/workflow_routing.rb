@@ -10,11 +10,13 @@ module Collavre
     # chain), but its responders come from ordinary routing — the topic
     # primary agent, then routing expressions. When ordinary routing yields
     # nobody, the decision stays empty and admission seals the execution as
-    # no_eligible_agent, except for a child_added rule, which then falls back
-    # to Drop Trigger's responder: a write agent of the new child's parent.
+    # no_eligible_agent, except for a rule on a rule-only event, which then
+    # falls back to a write agent of the event's creative: the new child's
+    # parent for child_added (Drop Trigger's responder), otherwise the event
+    # creative itself (creative_completed, github_pr_*).
     #
-    # Rule-only events (child_added) never fall back to ordinary routing when
-    # no rule matches.
+    # Rule-only events (child_added, creative_completed, github_pr_*) never
+    # fall back to ordinary routing when no rule matches.
     module WorkflowRouting
       attr_reader :workflow_rule, :workflow_snapshot
 
@@ -60,10 +62,10 @@ module Collavre
 
       def auto_agents
         agents = match_without_workflow
-        parent_id = @context.dig("parent", "id")
-        return agents unless agents.empty? && parent_id && rule_only_event?
+        fallback_id = @context.dig("parent", "id") || @context.dig("creative", "id")
+        return agents unless agents.empty? && fallback_id && rule_only_event?
 
-        agent = @records.find(Creative, parent_id)&.find_ai_agent(:write, capability: :chat)
+        agent = @records.find(Creative, fallback_id)&.find_ai_agent(:write, capability: :chat)
         agent && has_creative_permission?(agent) ? [ agent ] : []
       end
 

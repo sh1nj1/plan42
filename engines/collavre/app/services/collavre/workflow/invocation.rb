@@ -77,6 +77,7 @@ module Collavre
         [
           "#{agents.map { |agent| "@#{agent.name}:" }.join(" ")} #{@execution.rule_snapshot.fetch("instruction")}",
           (added_child_line if @execution.context.key?("parent")),
+          (completed_line if @execution.context["event_name"] == "creative_completed"),
           (I18n.t("collavre.trigger_loop.instructions") if until_done?)
         ].compact.join("\n\n")
       end
@@ -85,6 +86,10 @@ module Collavre
         line = I18n.t("collavre.workflow.runtime.child_added", link: markdown_link(creative.effective_origin.description, creative.id))
         placement_stage = placement_stage_line
         placement_stage ? "#{line}\n#{placement_stage}" : line
+      end
+
+      def completed_line
+        I18n.t("collavre.workflow.runtime.creative_completed", link: markdown_link(creative.description, creative.id))
       end
 
       # A linked child runs on its origin, whose parent is not the stage it was

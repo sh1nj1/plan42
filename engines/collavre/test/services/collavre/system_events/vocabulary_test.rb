@@ -23,6 +23,15 @@ module Collavre
         assert_not Vocabulary.rule_only?("deploy_requested")
       end
 
+      test "creative_completed is a rule-only event about a completed creative" do
+        definition = Vocabulary.fetch(:creative_completed)
+
+        assert_equal %w[creative], definition.required_keys
+        assert_equal %w[creative_completed], definition.sources
+        assert Vocabulary.rule_only?("creative_completed")
+        assert_not Vocabulary.hook?("creative_completed")
+      end
+
       test "post_response is a hook event about an agent reply" do
         definition = Vocabulary.fetch(:post_response)
 

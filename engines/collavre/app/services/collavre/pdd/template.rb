@@ -7,11 +7,21 @@ module Collavre
     # it as a system context (Creative::Deckable), so agents writing or
     # reviewing a deck read it through the ordinary context path.
     #
-    # The guide lives in the root description and in one child per section,
-    # leaving room for later workflow-rule children; rules stay configuration
-    # and never reach prompts (docs/workflow_rule_editor.md).
+    # The guide lives in the root description and in one child per section.
+    # Two workflow-rule children automate the deck's life cycle: approval
+    # (creative_completed on the deck itself) and sync (github_pr_merged).
+    # Rules stay configuration and never reach prompts
+    # (docs/workflow_rule_editor.md).
     class Template
       KIND = "pdd_template"
+      # Marks the rules this class added, so each is added once per template
+      # (existing templates get them on next use) and user edits are kept.
+      RULE_MARKER = "pdd_rule"
+      AUTO_AGENT = { "type" => "agent", "agent_ids" => [] }.freeze
+      RULES = {
+        "approval" => { "on" => "creative_completed", "when" => { "scope" => "direct" }, "handler" => AUTO_AGENT },
+        "sync" => { "on" => "github_pr_merged", "handler" => AUTO_AGENT }
+      }.freeze
 
       def self.for(user)
         new(user).find_or_create
@@ -28,13 +38,15 @@ module Collavre
       # The user row lock serializes concurrent first uses, so a user never
       # ends up with two templates.
       def find_or_create
-        self.class.find(@user) || @user.with_lock { self.class.find(@user) || create }
+        template = self.class.find(@user) || @user.with_lock { self.class.find(@user) || create }
+        ensure_rules(template)
+        template
       end
 
       private
 
       def create
-        I18n.with_locale(@user.locale.presence || I18n.default_locale) do
+        in_locale do
           root = build_creative("#{I18n.t('collavre.pdd.template.title')}\n\n#{I18n.t('collavre.pdd.template.intro')}",
                                 data: { "kind" => KIND })
           I18n.t("collavre.pdd.template.sections").each do |section|
@@ -42,6 +54,29 @@ module Collavre
           end
           root
         end
+      end
+
+      # Archived rules count as present: the user turned them off.
+      def ensure_rules(template)
+        return if missing_rules(template).empty?
+
+        template.with_lock do
+          missing = missing_rules(template)
+          in_locale { missing.each { |key| build_rule(template, key) } }
+        end
+      end
+
+      def missing_rules(template)
+        RULES.keys - template.children.pluck(:data).filter_map { |data| data[RULE_MARKER] if data.is_a?(Hash) }
+      end
+
+      def build_rule(template, key)
+        build_creative(I18n.t("collavre.pdd.rules.#{key}"), parent: template,
+                       data: { "kind" => "workflow_rule", "workflow_rule" => RULES.fetch(key).deep_dup, RULE_MARKER => key })
+      end
+
+      def in_locale(&)
+        I18n.with_locale(@user.locale.presence || I18n.default_locale, &)
       end
 
       def build_creative(markdown, parent: nil, data: {})

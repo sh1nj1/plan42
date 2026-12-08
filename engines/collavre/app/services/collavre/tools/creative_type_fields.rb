@@ -16,7 +16,8 @@ module Collavre
 
       RULE_PARAM_DESCRIPTION = "Workflow rule settings. Only for a Creative that is (or is being made) a " \
         "workflow_rule; replaces the whole rule. Keys: " \
-        "on (required): event name - 'comment_created', 'child_added', 'workflow_step_completed', " \
+        "on (required): event name - 'comment_created', 'child_added', " \
+        "'creative_completed' (a Creative with children reached 100% progress), 'workflow_step_completed', " \
         "'github_pr_opened', 'github_pr_closed' (without merge), 'github_pr_merged', " \
         "'post_response' (after an agent reply; every matching rule runs, nothing is routed) or " \
         "'pre_dispatch' (before a turn is handed to an agent; every matching rule runs, the strictest wins). " \

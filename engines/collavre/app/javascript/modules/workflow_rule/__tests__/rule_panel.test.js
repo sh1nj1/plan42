@@ -16,7 +16,8 @@ const LABELS = {
   },
   source_labels: { cron: 'Schedule' },
   scopes: { direct: 'Only directly under the linked item', subtree: 'Anywhere in the linked subtree' },
-  pre_dispatch_scopes: { direct: 'Only turns on the linked item itself', subtree: 'Anywhere in the linked subtree' }
+  pre_dispatch_scopes: { direct: 'Only turns on the linked item itself', subtree: 'Anywhere in the linked subtree' },
+  completed_scopes: { direct: 'Only the linked item itself', subtree: 'The linked item or anything in its subtree' }
 }
 
 function panelHtml(labels = LABELS) {
@@ -602,6 +603,13 @@ test('scope options describe the linked item itself for pre_dispatch and its chi
   change(field('on'), 'child_added')
   await flush()
   expect(scopeLabels()).toEqual(['Only directly under the linked item', 'Anywhere in the linked subtree'])
+})
+
+test('creative_completed describes the linked item itself and hides comment conditions', async () => {
+  await openRule(record({ rule: { on: 'creative_completed', handler: { type: 'agent', agent_ids: [] }, when: { scope: 'direct' } } }))
+  expect(scopeLabels()).toEqual(['Only the linked item itself', 'The linked item or anything in its subtree'])
+  expect(document.querySelector('[data-role="scope-row"]').hidden).toBe(false)
+  document.querySelectorAll('[data-role="comment-condition"]').forEach(row => expect(row.hidden).toBe(true))
 })
 
 test('scope options keep their text when labels are missing', () => {

@@ -84,6 +84,12 @@ test('changing to child_added drops the comment conditions it can never match', 
   expect(rule).toEqual({ on: 'child_added', handler: { type: 'agent', agent_ids: [] }, when: { liquid: 'x' } })
 })
 
+test('creative_completed keeps the scope and drops the comment conditions', () => {
+  const rule = { on: 'comment_created', when: { scope: 'direct', body_contains: ['x'], liquid: 'y' } }
+  setEvent(rule, 'creative_completed')
+  expect(rule).toEqual({ on: 'creative_completed', when: { scope: 'direct', liquid: 'y' } })
+})
+
 test('applyField reads each control into the payload', () => {
   const rule = {}
   expect(applyField(rule, 'on', 'child_added')).toBe(true)
