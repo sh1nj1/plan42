@@ -7,8 +7,9 @@
 .comment-item.selected-for-move {
     background-color: var(--color-section-bg);
     border-color: var(--color-border);
-    -webkit-user-select: none;
-    user-select: none;
+    /* Keep the browser selection visible when the row becomes draggable. */
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 .comment-user-menu {
@@ -120,6 +121,7 @@
 
 .comment-content {
     margin-top: 0.2em;
+    cursor: pointer;
 }
 
 .comment-content img,
