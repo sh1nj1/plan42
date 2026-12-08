@@ -13,6 +13,7 @@ import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
 import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
+import { scrollToSource } from './quote_source_scroll'
 import { WORKSPACE_FRAME_ID } from './utils/filter_navigation'
 import { isPlainLinkClick, visitWorkspaceCreative } from './utils/creative_link_navigation'
 
@@ -149,25 +150,6 @@ function paint() {
   return ranges[0]
 }
 
-function scrollToSource(block, range, doc) {
-  // Center the first highlighted line even if its row or message is taller
-  // than the viewport.
-  const line = range?.getClientRects?.()[0]
-  if (!line) {
-    block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-    return
-  }
-
-  const container = block.closest('#comments-list, .creative-workspace-shell > main')
-  const pane = container?.scrollHeight > container?.clientHeight ? container : null
-  const scroller = pane || doc.scrollingElement
-  const top = pane ? pane.getBoundingClientRect().top + pane.clientTop : 0
-  scroller.scrollBy({
-    top: line.top + line.height / 2 - top - scroller.clientHeight / 2,
-    behavior: 'smooth',
-  })
-}
-
 // Re-rendered source text (live edits, Lit updates, streamed messages)
 // replaces the text nodes the highlight points at, so paint again.
 function observe() {
@@ -220,13 +202,8 @@ export function activateQuoteSource(quotes, { trigger = null, doc = document, wi
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
   trigger?.classList.add(TRIGGER_CLASS)
   const range = paint()
-  if (scroll) {
-    // Prepending chat history may queue a scroll to the bottom for this frame.
-    const active = state
-    win.requestAnimationFrame(() => {
-      if (state === active) scrollToSource(active.blocks[0], range, doc)
-    })
-  }
+  const active = state
+  if (scroll) scrollToSource(active, range, () => state === active)
   return true
 }
 
