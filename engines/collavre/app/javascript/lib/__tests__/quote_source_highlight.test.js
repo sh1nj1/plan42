@@ -176,6 +176,8 @@ describe('resolveQuote', () => {
     expect(texts(result)).toEqual(['hello'])
     expect(result.blocks).toEqual([document.querySelector('[data-comment-id="50"]')])
     expect(resolveQuote({ kind: 'comment', text: 'hello', ranges: [], scopeId: 404 }).blocks).toEqual([])
+    // A message quote inside a document review has no message target to fall back to.
+    expect(resolveQuote({ kind: 'comment', text: 'hello', ranges: [], scopeId: null }).blocks).toEqual([])
   })
 
   test('nothing on the page means no blocks', () => {
