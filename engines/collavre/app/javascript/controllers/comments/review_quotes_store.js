@@ -53,13 +53,15 @@ export default class ReviewQuotesStore {
 
   // A quote comes from a chat message (commentId) or, in document mode, from a
   // creative (creativeId + label); never both.
-  add(commentId, text, { type = 'review', creativeId = null, label = '' } = {}) {
+  // ranges: where the text sits in its source ({id, start, end} offsets).
+  add(commentId, text, { type = 'review', creativeId = null, label = '', ranges = [] } = {}) {
     const quote = {
       id: _nextId++,
       commentId: creativeId ? null : commentId,
       creativeId,
       label,
       text,
+      ranges,
       type: type === 'question' ? 'question' : 'review', // 'review' | 'question'
       feedback: '',
     }

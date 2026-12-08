@@ -3,7 +3,10 @@
  */
 import { jest } from '@jest/globals'
 import {
+  applyQuoteAnchors,
   applyQuoteTarget,
+  commentQuoteRanges,
+  quoteAnchor,
   commonAncestorCreativeId,
   creativeQuoteSource,
   scrollToQuoteSource,
@@ -182,12 +185,14 @@ describe('quoteFromSelection', () => {
   test('quotes text inside a single row body (text node container)', () => {
     const text = row('3').querySelector('.creative-content').firstChild
     const selection = select(text, 0, text, 3)
-    expect(quoteFromSelection(selection, root)).toEqual({ creativeId: '3', text: 'Thi', label: 'Third' })
+    expect(quoteFromSelection(selection, root)).toEqual({ creativeId: '3', text: 'Thi', label: 'Third', ranges: [{ id: 3, start: 0, end: 3, text: 'Thi' }] })
   })
 
   test('quotes with an element container', () => {
     const selection = selectContents(row('2').querySelector('.creative-content'))
-    expect(quoteFromSelection(selection, root)).toEqual({ creativeId: '2', text: 'Second bold', label: 'Second bold' })
+    expect(quoteFromSelection(selection, root)).toEqual({
+      creativeId: '2', text: 'Second bold', label: 'Second bold', ranges: [{ id: 2, start: 0, end: 11, text: 'Second bold' }],
+    })
   })
 
   test('a selection across rows targets their common ancestor', () => {
@@ -197,6 +202,8 @@ describe('quoteFromSelection', () => {
     // Rows 4 (under 2) and 3 are intersected; they meet at 1.
     expect(quote).toMatchObject({ creativeId: '1', label: 'Title of the doc' })
     expect(quote.text.startsWith('Fourth')).toBe(true)
+    // One range per row, skipping the button and progress UI inside row 4.
+    expect(quote.ranges).toEqual([{ id: 4, start: 0, end: 6, text: 'Fourth' }, { id: 3, start: 0, end: 5, text: 'Third' }])
   })
 
   test('rejects selections outside the root', () => {
@@ -226,13 +233,29 @@ describe('quoteFromSelection', () => {
     expect(quoteFromSelection(selectContents(bare.querySelector('.creative-content')), root)).toBeNull()
   })
 
+  test('ranges skip rows without an id or without selected text', () => {
+    const extra = document.createElement('div')
+    extra.innerHTML = `
+      <creative-tree-row creative-id="20"><div class="creative-content">Start</div></creative-tree-row>
+      <creative-tree-row><div class="creative-content">Bare</div></creative-tree-row>
+      <creative-tree-row creative-id="21"><div class="creative-content">   </div></creative-tree-row>
+      <creative-tree-row creative-id="22"><div class="creative-content">End</div></creative-tree-row>`
+    root.appendChild(extra)
+    const start = extra.querySelector('[creative-id="20"] .creative-content').firstChild
+    const end = extra.querySelector('[creative-id="22"] .creative-content').firstChild
+    expect(quoteFromSelection(select(start, 0, end, 3), root).ranges).toEqual([
+      { id: 20, start: 0, end: 5, text: 'Start' },
+      { id: 22, start: 0, end: 3, text: 'End' },
+    ])
+  })
+
   test('uses the creativeId property and falls back to the intersected row for the label', () => {
     const propRow = document.createElement('creative-tree-row')
     propRow.creativeId = 77
     propRow.innerHTML = '<div class="creative-content">Prop row</div>'
     root.appendChild(propRow)
     expect(quoteFromSelection(selectContents(propRow.querySelector('.creative-content')), root))
-      .toEqual({ creativeId: '77', text: 'Prop row', label: 'Prop row' })
+      .toEqual({ creativeId: '77', text: 'Prop row', label: 'Prop row', ranges: [{ id: 77, start: 0, end: 8, text: 'Prop row' }] })
   })
 })
 
@@ -339,5 +362,51 @@ describe('scrollToQuoteSource', () => {
     message.scrollIntoView = jest.fn()
     root.appendChild(message)
     expect(scrollToQuoteSource({ commentId: '8' }, undefined, root)).toBe(true)
+  })
+})
+
+describe('quote anchors', () => {
+  test('quoteAnchor names the source kind and keeps the ranges', () => {
+    expect(quoteAnchor({ creativeId: '11', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] }))
+      .toEqual({ kind: 'creative', text: 'Doc', ranges: [{ id: 11, start: 0, end: 3 }] })
+    expect(quoteAnchor({ commentId: '4', text: 'Msg' })).toEqual({ kind: 'comment', text: 'Msg', ranges: [] })
+  })
+
+  test('applyQuoteAnchors serializes every quote and skips an empty list', () => {
+    const formData = new FormData()
+    applyQuoteAnchors(formData, null)
+    applyQuoteAnchors(formData, [])
+    expect(formData.has('comment[quote_anchors]')).toBe(false)
+
+    applyQuoteAnchors(formData, [{ creativeId: '1', text: 'a' }, { commentId: '2', text: 'b' }])
+    expect(JSON.parse(formData.get('comment[quote_anchors]'))).toEqual([
+      { kind: 'creative', text: 'a', ranges: [] },
+      { kind: 'comment', text: 'b', ranges: [] },
+    ])
+  })
+
+  test('commentQuoteRanges locates a selection in a message', () => {
+    const comment = document.createElement('div')
+    comment.dataset.commentId = '7'
+    comment.innerHTML = '<div class="comment-content"><p>Hello <b>wide</b> world</p></div>'
+    document.body.appendChild(comment)
+    const range = document.createRange()
+    range.setStart(comment.querySelector('b').firstChild, 0)
+    range.setEnd(comment.querySelector('p').lastChild, 3)
+
+    expect(commentQuoteRanges(comment, range)).toEqual([{ id: 7, start: 6, end: 13, text: 'wide wo' }])
+    expect(commentQuoteRanges(comment, null)).toEqual([])
+    expect(commentQuoteRanges(null, range)).toEqual([])
+    delete comment.dataset.commentId
+    expect(commentQuoteRanges(comment, range)).toEqual([])
+    comment.firstElementChild.className = 'other'
+    expect(commentQuoteRanges(comment, range)).toEqual([])
+  })
+
+  test('applyQuoteTarget also stores the quote anchors', () => {
+    const formData = new FormData()
+    applyQuoteTarget(formData, { quotes: [{ commentId: '2', text: 'b' }] })
+    expect(formData.has('comment[quoted_comment_id]')).toBe(false)
+    expect(JSON.parse(formData.get('comment[quote_anchors]'))).toEqual([{ kind: 'comment', text: 'b', ranges: [] }])
   })
 })

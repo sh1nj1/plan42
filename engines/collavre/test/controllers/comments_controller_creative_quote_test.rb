@@ -28,6 +28,52 @@ class CommentsControllerCreativeQuoteTest < ActionDispatch::IntegrationTest
     assert_select ".comment-quoted-block", count: 0
   end
 
+  test "a quote keeps where it came from so the chat can highlight its source" do
+    anchors = [ { kind: "creative", text: "Section text",
+                  ranges: [ { id: @section.id, start: 0, end: 12, text: "Section text" } ] } ]
+    post creative_comments_path(@document), params: { comment: {
+      content: "> Section text\n\nShorter", topic_id: @topic.id, review_type: "review",
+      quoted_creative_id: @section.id, quoted_text: "Section text", quote_anchors: anchors.to_json
+    } }
+
+    assert_response :created
+    comment = Collavre::Comment.order(:id).last
+    assert_equal anchors.map(&:deep_stringify_keys), comment.quote_anchors
+    assert_select ".comment-item.comment-has-quote-source[data-quote-source]" do |items|
+      payload = JSON.parse(items.first["data-quote-source"])
+      assert_equal @section.id, payload["creativeId"]
+      assert_equal creative_path(@section), payload["url"]
+      assert_equal "Section text", payload["anchors"].first["text"]
+    end
+
+    patch creative_comment_path(@document, comment), params: { comment: { content: "Edited", quote_anchors: "[]" } }
+    assert_response :success
+    assert_equal anchors.map(&:deep_stringify_keys), comment.reload.quote_anchors
+  end
+
+  test "a plain message has no quote source" do
+    post creative_comments_path(@document), params: { comment: { content: "Hello", topic_id: @topic.id } }
+
+    assert_response :created
+    assert_select ".comment-item[data-quote-source]", count: 0
+    assert_select ".comment-item.comment-has-quote-source", count: 0
+  end
+
+  test "a message quote has a source without a document link" do
+    quoted = Collavre::Comment.create!(creative: @document, topic: @topic, user: @agent, content: "Agent text",
+                                       skip_dispatch: true)
+    post creative_comments_path(@document), params: { comment: {
+      content: "> Agent text\n\nWhy?", topic_id: @topic.id, quoted_comment_id: quoted.id, review_type: "review"
+    } }
+
+    assert_response :created
+    assert_select ".comment-item[data-quote-source]" do |items|
+      payload = JSON.parse(items.first["data-quote-source"])
+      assert_equal quoted.id, payload["commentId"]
+      assert_nil payload["url"]
+    end
+  end
+
   test "a creative the sender cannot read cannot be quoted" do
     hidden = Collavre::Creative.create!(description: "<p>Secret</p>", user: users(:two))
 

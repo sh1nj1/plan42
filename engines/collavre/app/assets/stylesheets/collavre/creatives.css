@@ -626,15 +626,8 @@ creative-tree-row:not([expanded]) .creative-toggle-btn {
     background-color: var(--border-drag-over);
 }
 
-creative-tree-row.chat-active .creative-row {
+creative-tree-row.chat-active:where(:not(.quote-source-selected)) .creative-row {
     background-color: color-mix(in srgb, var(--color-active) 6%, transparent);
-    box-shadow: inset 3px 0 0 var(--color-active);
-}
-
-@media (hover: hover) {
-    .creative-row:hover {
-        box-shadow: inset 3px 0 0 var(--color-active);
-    }
 }
 
 creative-tree-row[is-title]:not(.chat-active) .creative-row {

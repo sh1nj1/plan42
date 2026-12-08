@@ -2,10 +2,10 @@
 // chat as a "review" (revise it) or "question" (ask about it) quote. Rows are
 // flat <creative-tree-row> elements that know their parent through parent-id.
 
+import { NON_TEXT_SELECTOR, rangeOffsetsIn } from './quote_text_ranges'
+
 const ROW_SELECTOR = 'creative-tree-row'
 const BODY_SELECTOR = '.creative-content, .creative-title-content'
-// UI inside a row body that is not document text.
-const NON_TEXT_SELECTOR = 'button, input, select, textarea, img, video, audio, .creative-progress-area'
 const LABEL_LENGTH = 40
 
 function rowFor(creativeId, root) {
@@ -54,7 +54,8 @@ export function creativeQuoteTarget(quotes, root = document) {
 
 // Quote target fields on a comment form. A creative quote and a message quote
 // are exclusive, so a creative quote drops any message quote already present.
-export function applyQuoteTarget(formData, { creativeId, commentId, text } = {}) {
+// `quotes` are every quote of the message, stored as its quote anchors.
+export function applyQuoteTarget(formData, { creativeId, commentId, text, quotes } = {}) {
   if (creativeId) {
     formData.delete('comment[quoted_comment_id]')
     formData.set('comment[quoted_creative_id]', creativeId)
@@ -62,6 +63,30 @@ export function applyQuoteTarget(formData, { creativeId, commentId, text } = {})
   } else if (commentId) {
     formData.set('comment[quoted_comment_id]', commentId)
   }
+  applyQuoteAnchors(formData, quotes)
+}
+
+// Where a quote came from, stored so a click on the sent quote can highlight
+// the exact passage in its source (Comment::QuoteAnchors).
+export function quoteAnchor(quote) {
+  return {
+    kind: quote.creativeId ? 'creative' : 'comment',
+    text: quote.text,
+    ranges: quote.ranges || [],
+  }
+}
+
+export function applyQuoteAnchors(formData, quotes) {
+  if (!quotes || quotes.length === 0) return
+  formData.set('comment[quote_anchors]', JSON.stringify(quotes.map(quoteAnchor)))
+}
+
+// Offsets of the selected text in a chat message, for its quote anchor.
+export function commentQuoteRanges(commentEl, range) {
+  const contentEl = commentEl?.querySelector('.comment-content')
+  const offsets = contentEl && range ? rangeOffsetsIn(contentEl, range) : null
+  const commentId = Number(commentEl?.dataset.commentId)
+  return offsets && commentId ? [{ id: commentId, ...offsets }] : []
 }
 
 // Chip prefix telling a document-mode quote apart from a message quote.
@@ -108,7 +133,15 @@ export function quoteFromSelection(selection, root) {
   const creativeId = commonAncestorCreativeId(ids, root)
   if (!creativeId) return null
 
-  return { creativeId, text, label: creativeLabel(rowFor(creativeId, root) || rows[0]) }
+  // Per row, where the selection sits in its text, so the exact passage can
+  // be highlighted later.
+  const ranges = rows.flatMap((row) => {
+    const id = Number(row.getAttribute('creative-id') || row.creativeId)
+    const offsets = rangeOffsetsIn(row.querySelector(BODY_SELECTOR), range)
+    return offsets && id ? [{ id, ...offsets }] : []
+  })
+
+  return { creativeId, text, label: creativeLabel(rowFor(creativeId, root) || rows[0]), ranges }
 }
 
 export function scrollToCreativeRow(creativeId, root = document) {

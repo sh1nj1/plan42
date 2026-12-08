@@ -125,7 +125,8 @@ module Collavre
 
     test "preserves images mentions and quoted text" do
       quote = create_message(users(:two), "Quoted", created_at: @comment.created_at - 1.second)
-      @comment.update!(content: "@AI Bot: look", quoted_comment: quote, quoted_text: "Quoted")
+      anchors = [ { "kind" => "comment", "text" => "Quoted", "ranges" => [ { "id" => quote.id, "start" => 0, "end" => 6 } ] } ]
+      @comment.update!(content: "@AI Bot: look", quoted_comment: quote, quoted_text: "Quoted", quote_anchors: anchors)
       @comment.images.attach(io: StringIO.new("image"), filename: "image.png", content_type: "image/png")
       blob_id = @comment.images.first.blob_id
       replacement = resend
@@ -133,6 +134,7 @@ module Collavre
       assert_not replacement.private?
       assert_equal quote.id, replacement.quoted_comment_id
       assert_equal "Quoted", replacement.quoted_text
+      assert_equal anchors, replacement.quote_anchors
       assert_equal [ blob_id ], replacement.images.pluck(:blob_id)
     end
 

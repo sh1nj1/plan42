@@ -1,6 +1,8 @@
+import { TRIGGER_SELECTOR } from '../../lib/quote_trigger'
+
 export function toggleSelectionFromMessage(event, target) {
   const content = target.closest('.comment-content')
-  if (!content || event.defaultPrevented) return
+  if (!content || event.defaultPrevented || target.closest(TRIGGER_SELECTOR)) return
   if (target.closest('a, button, input, label, select, textarea, summary, img, audio, video, [contenteditable], [role="button"], [role="link"]')) return
 
   const selection = window.getSelection()

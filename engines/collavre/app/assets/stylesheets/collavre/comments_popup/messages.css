@@ -373,3 +373,24 @@
     background: color-mix(in srgb, var(--color-active) 15%, transparent);
     transition: background 0.3s ease;
 }
+
+/* Share the inbox comment-link highlight color. */
+::highlight(quote-source) {
+    background-color: var(--color-highlight);
+}
+
+.comment-has-quote-source .comment-content blockquote,
+.comment-has-quote-source .comment-quoted-block {
+    cursor: pointer;
+}
+
+.comment-content blockquote.quote-trigger-active,
+.comment-quoted-block.quote-trigger-active > .comment-quoted-text {
+    background-color: var(--color-highlight);
+    border-left-color: transparent;
+    color: var(--color-text);
+}
+
+.comment-creative-quote-source.quote-trigger-active {
+    color: var(--color-active);
+}

@@ -70,6 +70,17 @@ test.each(['a', 'button', 'img', '[contenteditable]'])('clicking %s leaves selec
   expect(controller.selection.size).toBe(0)
 })
 
+test('clicking a source quote leaves message selection alone', () => {
+  const message = document.querySelector('#comment_7')
+  message.classList.add('comment-has-quote-source')
+  message.querySelector('.comment-content').insertAdjacentHTML('beforeend', '<blockquote>Quoted text</blockquote>')
+
+  message.querySelector('blockquote').click()
+
+  expect(message.querySelector('input').checked).toBe(false)
+  expect(controller.selection.size).toBe(0)
+})
+
 test('dragging to select text leaves message selection alone', () => {
   const text = document.querySelector('strong')
   window.getSelection().selectAllChildren(text)

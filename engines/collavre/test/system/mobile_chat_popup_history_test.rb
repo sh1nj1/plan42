@@ -61,6 +61,28 @@ class MobileChatPopupHistoryTest < ApplicationSystemTestCase
     assert_selector highlight
   end
 
+  test "clicking a quote loads and highlights a source outside the latest messages" do
+    source = Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Some old words here")
+    25.times do |index|
+      Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user, content: "Newer message #{index}")
+    end
+    reply = Collavre::Comment.create!(creative: @creative, topic: @topic, user: @user,
+      content: "> old words\n\nA reply", quoted_comment_id: source.id, quoted_text: "old words")
+
+    open_chat
+    quote = "#comment_#{reply.id} .comment-content blockquote"
+    assert_selector quote
+    assert_no_selector "#comment_#{source.id}", visible: :all
+
+    find(quote).click
+
+    assert_selector "#comment_#{source.id}.quote-source-selected"
+    assert_selector "#{quote}.quote-trigger-active"
+    assert_equal [ "old words" ], page.evaluate_script(<<~JS)
+      Array.from(CSS.highlights.get('quote-source'), range => range.toString())
+    JS
+  end
+
   test "closing with X cleans up each popup entry" do
     initial_state = page.evaluate_script("history.state")
     page.execute_script(<<~JS)

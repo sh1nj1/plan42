@@ -114,7 +114,7 @@ describe('ReviewQuotesStore', () => {
   describe('creative (document-mode) quotes', () => {
     test('add defaults to a review quote with no creative', () => {
       const q = store.add(1, 'text')
-      expect(q).toMatchObject({ commentId: 1, creativeId: null, label: '', type: 'review' })
+      expect(q).toMatchObject({ commentId: 1, creativeId: null, label: '', type: 'review', ranges: [] })
       expect(store.creativeQuotes).toEqual([])
     })
 
@@ -129,6 +129,11 @@ describe('ReviewQuotesStore', () => {
     test('a creative quote drops the comment id and keeps creative + label', () => {
       const q = store.add(5, 'passage', { creativeId: '11', label: 'Intro' })
       expect(q).toMatchObject({ commentId: null, creativeId: '11', label: 'Intro', type: 'review' })
+    })
+
+    test('add keeps where the quote sits in its source', () => {
+      const ranges = [{ id: 11, start: 2, end: 9 }]
+      expect(store.add(null, 'passage', { creativeId: '11', ranges }).ranges).toBe(ranges)
     })
 
     test('creativeQuotes only sees creative quotes', () => {

@@ -14,9 +14,13 @@ function isCreativeCommentPath(path, mountPath) {
   return /^\/\d+\/comments\/\d+\/?$/.test(parsed.pathname.slice(creativeBasePath.length))
 }
 
+export function isPlainLinkClick(event) {
+  return !event.defaultPrevented && event.button === 0 &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+}
+
 export function shouldUseDefaultNavigation(event, anchor) {
-  if (event.defaultPrevented || event.button !== 0) return true
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return true
+  if (!isPlainLinkClick(event)) return true
   if (anchor.hasAttribute("download")) return true
   if (anchor.target && anchor.target !== "_self") return true
   if (anchor.closest('[data-turbo="false"]')) return true
