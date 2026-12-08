@@ -22,7 +22,7 @@ module Collavre
 
         if system_message.present?
           Current.set(session: nil) do
-            @creative.comments.create!(content: system_message, user: nil)
+            @creative.comments.create!(content: system_message, user: nil, topic_id: @comment.topic_id)
           end
         end
 
