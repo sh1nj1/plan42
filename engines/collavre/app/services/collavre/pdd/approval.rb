@@ -28,18 +28,19 @@ module Collavre
 
       # Walks the deck the way the slide view does: a linked placement stands
       # for its origin, so it is keyed by its own id (the slide view's id) but
-      # takes its type, progress and sub-slides from the origin.
+      # takes its type, progress and sub-slides from the origin. Like the slide
+      # view, it stops at unreadable placements before expanding them.
       def leaf_slides
         leaves = []
         expanded = Set[@deck.id]
-        level = active_children([ @deck.id ])
+        level = readable(active_children([ @deck.id ]))
         until level.empty?
           origins = level.to_h { |node| [ node.id, node.effective_origin(Set.new) ] }
           parents = Creative.active.where(parent_id: origins.values.map(&:id)).distinct.pluck(:parent_id).to_set
           leaves.concat(level.select { |node| origins[node.id].slide? && !parents.include?(origins[node.id].id) })
-          level = active_children(parents.select { |id| expanded.add?(id) })
+          level = readable(active_children(parents.select { |id| expanded.add?(id) }))
         end
-        readable(leaves)
+        leaves
       end
 
       def active_children(parent_ids)
@@ -49,6 +50,8 @@ module Collavre
       end
 
       def readable(slides)
+        return slides if slides.empty?
+
         ids = Creatives::PermissionFilter.new(user: @user).readable_ids(slides.map(&:id), min_permission: :read).to_set
         slides.select { |slide| ids.include?(slide.id) }
       end

@@ -79,6 +79,27 @@ class PddApprovalsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 0.0, @problem.reload.progress
   end
 
+  test "a linked container the reader cannot read hides its sub-slides, as in the slide view" do
+    reader = users(:two)
+    nested = nil
+    Collavre::Current.set(user: @owner) do
+      other = Collavre::Creative.create!(description: "Private deck", user: @owner, data: { "kind" => "deck" })
+      grouped = Collavre::Creative.create!(description: "Grouped", user: @owner, parent: other)
+      nested = Collavre::Creative.create!(description: "Nested", user: @owner, parent: grouped)
+      Collavre::Creative.create!(user: @owner, parent: @deck, origin: grouped)
+    end
+    Collavre::CreativeShare.create!(creative: @deck, user: reader, permission: :read, shared_by: @owner)
+    Collavre::CreativeShare.create!(creative: nested, user: reader, permission: :read, shared_by: @owner)
+    sign_out
+    sign_in_as(reader, password: "password")
+
+    get pdd_approval_creative_path(@deck), as: :json
+
+    json = JSON.parse(response.body)
+    assert_equal 2, json["total"]
+    assert_not_includes json["slides"].keys, nested.id.to_s
+  end
+
   test "refuses unreadable creatives, creatives that are not decks and unknown ids" do
     get pdd_approval_creative_path(@problem), as: :json
     assert_response :not_found
