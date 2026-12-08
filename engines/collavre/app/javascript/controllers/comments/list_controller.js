@@ -1,4 +1,5 @@
 import { safeHtml } from '../../lib/html_escape.js'
+import { toggleSelectionFromMessage } from './message_selection'
 import { followTopicReference } from './topic_reference_navigation'
 import * as previousMessageNavigation from './previous_message_navigation'
 import { installSelectionActions } from './resend_action'
@@ -530,14 +531,13 @@ export default class extends Controller {
     }
     if (target.classList.contains('deny-comment-btn')) {
       event.preventDefault()
-      this.decideComment(target, 'deny')
-      return
+      return this.decideComment(target, 'deny')
     }
     if (target.classList.contains('edit-comment-btn')) {
       event.preventDefault()
-      this.editComment(target)
-      return
+      return this.editComment(target)
     }
+    toggleSelectionFromMessage(event, target)
   }
 
   handleSubmit(event) {
