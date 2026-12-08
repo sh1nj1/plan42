@@ -235,6 +235,26 @@ describe('clicking a quote', () => {
     expect(highlights.has(HIGHLIGHT_NAME)).toBe(false)
   })
 
+  test('closing the chat leaves the document passage highlighted until another block is selected', () => {
+    const popup = document.createElement('div')
+    popup.id = 'comments-popup'
+    popup.innerHTML = '<button id="close-comments-btn"><span>Close</span></button>'
+    popup.append(item)
+    document.body.append(popup)
+    popup.querySelector('button').addEventListener('click', () => { popup.hidden = true })
+
+    click(quote)
+    click(popup.querySelector('span'))
+
+    expect(popup.hidden).toBe(true)
+    expect(row('2').classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(painted()).toEqual(['beta'])
+
+    click(row('3'))
+    expect(activeQuoteSource()).toBeNull()
+    expect(painted()).toBeUndefined()
+  })
+
   test('another quote takes over', () => {
     const other = message({ creativeId: 3, anchors: [{ kind: 'creative', text: 'Delta', ranges: [] }] },
       '<div class="comment-content"><blockquote>Delta</blockquote></div>')

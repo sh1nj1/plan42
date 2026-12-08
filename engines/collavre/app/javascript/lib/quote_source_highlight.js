@@ -338,6 +338,7 @@ function handleClick(event, doc, win) {
     return
   }
   if (!state) return
+  if (target.closest('#close-comments-btn')) return
   if (state.blocks.some(block => block.contains(target))) return
   clearQuoteSource()
 }
