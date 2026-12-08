@@ -69,3 +69,6 @@ db/videos-dark/
 
 # Test coverage reports
 /coverage
+
+# Railway IaC SDK (installed locally)
+/.railway/node_modules/

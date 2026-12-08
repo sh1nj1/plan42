@@ -59,3 +59,5 @@
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*
+
+/.railway/node_modules/
