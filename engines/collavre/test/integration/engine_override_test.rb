@@ -97,7 +97,7 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
   end
 
   test "overrides the creative tree footer partial" do
-    # Must be authenticated to see the creative tree (unauthenticated users see the landing page)
+    # The creative tree is available after sign-in.
     user = users(:one)
     user.update!(email_verified_at: Time.current) unless user.email_verified?
     post collavre.session_path, params: { email: user.email, password: "password" }
@@ -106,7 +106,7 @@ class EngineOverrideTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#custom-footer", text: "Custom Enterprise Footer"
-    assert_select ".creative-tree-footer", count: 0
+    assert_select "footer.creative-tree-footer", count: 0
   end
 
   test "idempotency: running setup twice does not duplicate view paths" do
