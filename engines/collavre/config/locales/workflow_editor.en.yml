@@ -83,7 +83,11 @@ en:
             workflow_step_completed: "Another rule finished"
             post_response: "After an agent replies"
             pre_dispatch: "Before an agent receives a message"
+            github_pr_opened: "GitHub pull request opened"
+            github_pr_closed: "GitHub pull request closed without merge"
+            github_pr_merged: "GitHub pull request merged"
           source_labels:
+            github_webhook: "GitHub webhook"
             comment_callback: "Comment"
             cron: "Schedule"
             a2a: "Agent to agent"
