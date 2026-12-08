@@ -128,12 +128,23 @@ These are the primary tokens for theming. Every token has light and dark mode va
 | `--color-danger` | `#dc3545` | — | Errors, destructive |
 | `--color-success` | `oklch(60% 0.4 145)` | — | Success state |
 | `--color-warning` | `#f59e0b` | — | Warnings |
-| `--color-highlight` | `#ffff99` | `#665500` | Text highlight |
+| `--color-highlight` | `#ffff99` | `#665500` | Quoted passages and comment-link highlights |
 | `--color-badge-bg` | `red` | `red` | Notification badge |
 | `--color-accent-border` | `#7bc4e4` | `#4a8aaa` | Active element border |
 | `--color-accent-text` | `#03425f` | `#8ecfef` | Active element text |
 | `--color-code-bg` | `#f6f8fa` | `#2d2d2d` | Code block background |
 | `--color-code-text` | `#1f2328` | `#e0e0e0` | Code block text |
+
+### Content Highlighting
+
+- Use `--color-highlight` for quoted passages and for the flash when a comment
+  link opens its destination, including links from the inbox.
+- When a user activates a quote, highlight only the matching text range.
+  Avoid adding a background or outline to the enclosing creative row,
+  comment, or quote trigger.
+- Do not use one-sided accent borders or inset shadows to indicate hover,
+  selection, or an active chat on creative rows. Rounded corners turn those
+  accents into hooked edges.
 
 ### Borders & Effects
 
