@@ -280,6 +280,50 @@ describe('clicking a quote', () => {
     expect(activeQuoteSource()).not.toBeNull()
   })
 
+  test('opens every collapsed ancestor before scrolling to a loaded source', () => {
+    const outer = document.createElement('div')
+    outer.innerHTML = `
+      <div id="creative-children-1" class="creative-children" data-expanded="false" style="display:none">
+      <creative-tree-row creative-id="10" parent-id="1"></creative-tree-row>
+      <div id="creative-children-10" class="creative-children" data-expanded="false" style="display:none"></div>
+      </div>`
+    row('1').after(outer.firstElementChild)
+    const source = row('2')
+    const inner = document.getElementById('creative-children-10')
+    inner.append(source)
+    source.scrollIntoView = jest.fn(() => {
+      expect(inner.style.display).toBe('')
+      expect(document.getElementById('creative-children-1').style.display).toBe('')
+    })
+
+    click(quote)
+
+    expect(source.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(row('1').expanded).toBe(true)
+    expect(row('10').expanded).toBe(true)
+    expect(source.classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(painted()).toEqual(['beta'])
+  })
+
+  test('repaints on the attached comment after a Turbo-style replacement', async () => {
+    const item = message({ commentId: 50 }, '<div class="comment-content"><blockquote>hello</blockquote></div>')
+    const trigger = item.querySelector('blockquote')
+    const original = document.querySelector('[data-comment-id="50"]')
+    const replacement = original.cloneNode(true)
+    replacement.querySelector('.comment-content').textContent = 'New hello there'
+
+    click(trigger)
+    original.replaceWith(replacement)
+    await Promise.resolve()
+
+    expect(original.classList.contains(SOURCE_CLASS)).toBe(false)
+    expect(replacement.classList.contains(SOURCE_CLASS)).toBe(true)
+    expect(trigger.classList.contains(TRIGGER_CLASS)).toBe(true)
+    const [range] = highlights.get(HIGHLIGHT_NAME).ranges
+    expect(replacement.contains(range.startContainer)).toBe(true)
+    expect(range.toString()).toBe('hello')
+  })
+
   test('repaints when the source re-renders', () => {
     click(quote)
     row('2').querySelector('.creative-content').innerHTML = 'New beta text'

@@ -9,6 +9,7 @@
 // page (another document, a collapsed branch) opens the quoted creative and
 // the highlight is applied once its rows render.
 
+import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
 
 export const HIGHLIGHT_NAME = 'quote-source'
@@ -38,6 +39,17 @@ function sourceElement(kind, id, doc) {
     ? `${ROW_SELECTOR}[creative-id="${CSS.escape(String(id))}"]`
     : `.comment-item[data-comment-id="${CSS.escape(String(id))}"]`
   return doc.querySelector(selector)
+}
+
+// Collapsing a loaded branch leaves its rows inside the hidden container.
+function revealCreativeRow(row, doc) {
+  const selector = '.creative-children[data-expanded="false"]'
+  let container = row.closest(selector)
+  while (container) {
+    const parent = sourceElement('creative', container.id.slice('creative-children-'.length), doc)
+    setExpanded(parent, true, container)
+    container = container.parentElement.closest(selector)
+  }
 }
 
 function bodyOf(kind, element) {
@@ -189,19 +201,27 @@ function paint() {
 // Re-rendered source text (live edits, Lit updates, streamed messages)
 // replaces the text nodes the highlight points at, so paint again.
 function observe() {
-  state.observer?.disconnect()
-  const Observer = state.win.MutationObserver
-  if (!Observer || state.blocks.length === 0) return
-  state.observer = new Observer(() => {
-    if (state.repaintQueued) return
-    state.repaintQueued = true
-    state.win.requestAnimationFrame(() => {
-      if (!state) return
-      state.repaintQueued = false
+  const { win, doc } = state
+  const Observer = win.MutationObserver
+  if (!Observer || state.observer) return
+
+  const active = state
+  active.observer = new Observer((records) => {
+    if (active.repaintQueued || !sourceChanged(active.blocks, records)) return
+    active.repaintQueued = true
+    win.requestAnimationFrame(() => {
+      if (state !== active) return
+      active.repaintQueued = false
       paint()
     })
   })
-  state.blocks.forEach(block => state.observer.observe(block, { childList: true, subtree: true, characterData: true }))
+  active.observer.observe(doc.body, { childList: true, subtree: true, characterData: true })
+}
+
+function sourceChanged(blocks, records) {
+  return blocks.length === 0 || blocks.some(block =>
+    !block.isConnected || records.some(({ target }) => block.contains(target))
+  )
 }
 
 export function clearQuoteSource() {
@@ -221,6 +241,9 @@ export function activeQuoteSource() {
 export function activateQuoteSource(quotes, { trigger = null, doc = document, win = window, scroll = true } = {}) {
   const resolved = quotes.map(quote => resolveQuote(quote, doc))
   if (!resolved.some(result => result.blocks.length)) return false
+
+  const blocks = uniqueElements(resolved.flatMap(result => result.blocks))
+  blocks.filter(block => block.matches(ROW_SELECTOR)).forEach(block => revealCreativeRow(block, doc))
 
   clearQuoteSource()
   state = { quotes, trigger, doc, win, blocks: [], observer: null, repaintQueued: false }
