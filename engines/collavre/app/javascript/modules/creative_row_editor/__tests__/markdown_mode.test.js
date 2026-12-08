@@ -253,6 +253,38 @@ describe('onMarkdownTextareaInput', () => {
   })
 })
 
+describe('slide lock', () => {
+  test('Lexical changes are ignored while a slide is locked', () => {
+    const session = buildSession({ slideLocked: true })
+    onLexicalChange(session, { html: '<p>x</p>', markdown: 'x' })
+    expect(session.descriptionInput.value).toBe('')
+    expect(session.scheduleSave).not.toHaveBeenCalled()
+  })
+
+  test('the toggle does nothing while a slide is locked', async () => {
+    const session = buildSession({ slideLocked: true })
+    bindMarkdownControls(session)
+    session.toggleMarkdownBtn.click()
+    await flush()
+    expect(session.markdownMode).toBe(false)
+    expect(session.scheduleSave).not.toHaveBeenCalled()
+  })
+
+  test('activating either surface releases the slide lock', () => {
+    const slideNotice = document.createElement('div')
+    const session = buildSession({ slideLocked: true, slideNotice })
+    deactivateMarkdownMode(session)
+    expect(session.slideLocked).toBe(false)
+    expect(slideNotice.style.display).toBe('none')
+
+    session.slideLocked = true
+    activateMarkdownMode(session, '# md')
+    expect(session.slideLocked).toBe(false)
+    expect(session.markdownWrapper.style.display).toBe('')
+    expect(session.editorContainer.style.display).toBe('none')
+  })
+})
+
 describe('bindMarkdownControls', () => {
   test('toggle switches rich → markdown, seeding from the source field (confirmed)', async () => {
     const session = buildSession()

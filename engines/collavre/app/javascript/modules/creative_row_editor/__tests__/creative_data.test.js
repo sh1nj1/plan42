@@ -162,6 +162,36 @@ describe('applyCreativeData', () => {
     expect(session.lexicalEditor.focus).not.toHaveBeenCalled()
   })
 
+  test('a slide layout never loads into Lexical or the textarea', () => {
+    const session = buildSession()
+    session.slideNotice = el('div')
+    session.slideNotice.tabIndex = -1
+    document.body.appendChild(session.slideNotice)
+    const slide = '<div class="ppt-slide" data-ppt-format="{}"><div class="ppt-slide-layout"><p>t</p></div></div>'
+    applyCreativeData(session, { id: 7, description_raw_html: slide, progress: 0.5 }, null)
+    expect(session.slideLocked).toBe(true)
+    expect(session.lexicalEditor.load).not.toHaveBeenCalled()
+    expect(session.lexicalEditor.focus).not.toHaveBeenCalled()
+    expect(session.markdownMode).toBe(false)
+    expect(session.descriptionInput.value).toBe(slide)
+    expect(session.contentTypeInput.value).toBe('html')
+    expect(session.originalContent).toBe(slide)
+    expect(session.editorContainer.style.display).toBe('none')
+    expect(document.activeElement).toBe(session.slideNotice)
+    expect(session.originalProgress).toBe(0.5)
+  })
+
+  test('opening a regular creative after a slide releases the lock', () => {
+    const session = buildSession()
+    session.slideNotice = el('div')
+    applyCreativeData(session, { id: 7, description: '<div class="ppt-slide"></div>' }, null)
+    applyCreativeData(session, { id: 8, description: '<p>text</p>' }, null)
+    expect(session.slideLocked).toBe(false)
+    expect(session.slideNotice.style.display).toBe('none')
+    expect(session.editorContainer.style.display).toBe('')
+    expect(session.lexicalEditor.load).toHaveBeenCalledWith('<p>text</p>', expect.any(String))
+  })
+
   test('Markdown without a source opens an empty textarea', () => {
     const session = buildSession()
     applyCreativeData(session, { id: 7, content_type: 'markdown' }, null)

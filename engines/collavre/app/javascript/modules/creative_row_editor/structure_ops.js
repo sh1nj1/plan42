@@ -7,6 +7,7 @@ import {
 } from '../creative_tree_dom';
 import { updateParentChildrenState } from './tree_refresh';
 import { syncInlineEditorPadding } from './row_navigation';
+import { focusDescription } from './slide_lock';
 
 // Re-parenting the open row (level down / level up) and the level a new row
 // is rendered at.
@@ -62,7 +63,7 @@ function finishStructureMove(session, newLevel, newParentId) {
   const row = treeRowElement(session.currentTree);
   const ordering = siblingOrderingForRow(row);
   persistStructureChange(session, newParentId, ordering);
-  session.lexicalEditor.focus();
+  focusDescription(session);
   session.updateActionButtonStates();
 }
 

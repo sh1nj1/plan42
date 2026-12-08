@@ -12,6 +12,7 @@ import { setSaveStatus } from './editing_presence';
 import { activateMarkdownMode, deactivateMarkdownMode, markRichMarkdown } from './markdown_mode';
 import { setProgressState, updateProgressInputAvailability } from './progress_input';
 import { reloadOpenMetadata } from './metadata_popup';
+import { lockSlideDescription } from './slide_lock';
 
 // Loading a creative into the shared editor form: from the row's cached
 // payload, from the server, or from a failed background create's draft.
@@ -80,7 +81,9 @@ export function applyCreativeData(session, data, tree) {
   session.typeEditor.load(data);
   const content = data.description_raw_html || data.description || '';
   session.descriptionInput.value = content;
-  const useTextarea = loadEditorSurface(session, data, content);
+  // A slide never reaches Lexical or the textarea: either would drop its layout.
+  const slideLocked = lockSlideDescription(session, data, content);
+  const useTextarea = !slideLocked && loadEditorSurface(session, data, content);
 
   session.pendingSave = needsCreativeSaveRetry(apiQueue, creativeId, tree);
   // Dirty detection is HTML-based for the rich surface (compares the editor's
@@ -98,7 +101,9 @@ export function applyCreativeData(session, data, tree) {
   // the textarea surface, but rich-authored Markdown now reopens in Lexical
   // (markdown_editor === 'rich'), so use `!useTextarea` to also focus it.
   // The textarea surface focuses itself in activateMarkdownMode().
-  if (!useTextarea) {
+  if (slideLocked) {
+    session.slideNotice?.focus();
+  } else if (!useTextarea) {
     session.lexicalEditor.focus();
   }
   session.updateActionButtonStates();
