@@ -26,6 +26,18 @@ function render(form) {
   form._updateSubmitButton()
 }
 
+// The command menu's argument form stashes what the textarea held (the active
+// quote's feedback, or the overall comment) before putting the command there.
+// It belongs to the review being set aside, not to the ordinary draft, so take
+// it over: otherwise restoring the stash after the send would be overwritten
+// by the review's older feedback on resume.
+function takeStashedFeedback(form) {
+  if (form._reviewStore.isEmpty || !form._stashedDraftBelongsToCurrentCreative()) return null
+  const { draft } = form._drafts._stashedDraft
+  form._drafts._stashedDraft = null
+  return draft
+}
+
 export function suspendReviewQuotes(form, textareaValue = null) {
   if (form._reviewStore.suspend(textareaValue)) render(form)
 }
@@ -131,7 +143,7 @@ export function installReviewQuoteSuspension(form) {
     // A send already in flight turns this one away: leave the review as it is.
     if (this.sending) return original.call(this, event)
     if (isCommandSubmission(this, event)) {
-      suspendReviewQuotes(this)
+      suspendReviewQuotes(this, takeStashedFeedback(this))
       if (this._reviewStore.isSuspended) {
         typedDuringCommand.set(this, { sent: this.textareaTarget.value, typed: null })
       }

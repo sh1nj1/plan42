@@ -1032,6 +1032,52 @@ describe('FormController - Review Quote Chips', () => {
       expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
     })
 
+    const sendFromCommandMenu = (feedback, command) => {
+      // command_menu.js: the argument form stashes what the box held, then
+      // swaps the command in and clicks send.
+      controller.textareaTarget.dispatchEvent(new CustomEvent('comments--form:stash-draft', {
+        bubbles: true,
+        detail: { draft: feedback },
+      }))
+      controller.textareaTarget.value = command
+      const event = new Event('click')
+      event.commandSubmissionId = 'cmd-1'
+      controller.handleSend(event)
+    }
+
+    test('slide feedback stashed by the command menu comes back after the command', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft' // restored when the chat opened
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+
+      sendFromCommandMenu('Too long', '/tool_name arg')
+      expect(fetchMock.mock.calls[0][1].body.get('comment[content]')).toBe('/tool_name arg')
+      await settle()
+
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      expect(controller.textareaTarget.value).toBe('Too long')
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+    })
+
+    test('slide feedback stashed by the command menu survives a failed command', async () => {
+      fetchMock.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Too long'
+
+      sendFromCommandMenu('Too long', '/tool_name arg')
+      await settle()
+      document.querySelector('dialog button').click()
+      await settle()
+      expect(controller.textareaTarget.value).toBe('/tool_name arg')
+
+      typeWhileCommandIsInFlight('')
+      expect(getQuotes(controller).map(q => [q.creativeId, q.feedback])).toEqual([[11, 'Too long']])
+      expect(controller.textareaTarget.value).toBe('Too long')
+    })
+
     const typeWhileCommandIsInFlight = (text) => {
       controller.textareaTarget.value = text
       controller.textareaTarget.dispatchEvent(new Event('input', { bubbles: true }))

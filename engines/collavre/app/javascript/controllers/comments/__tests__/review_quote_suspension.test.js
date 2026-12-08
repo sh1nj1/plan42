@@ -25,6 +25,8 @@ function buildForm({ cancel = true } = {}) {
     _reviewStore: new ReviewQuotesStore(),
     _renderReviewQuoteChips: jest.fn(),
     _updateSubmitButton: jest.fn(),
+    _drafts: { _stashedDraft: null },
+    _stashedDraftBelongsToCurrentCreative() { return Boolean(this._drafts._stashedDraft) },
     calls: [],
   }
   form.startEditing = function ({ id, content }) {
