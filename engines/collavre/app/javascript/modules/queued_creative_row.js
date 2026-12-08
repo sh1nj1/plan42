@@ -1,5 +1,6 @@
 import { treeRowElement } from './creative_row_editor_helpers'
 import { creativeSaveSnapshotIsEmpty } from './creative_save_state'
+import { isProgressComplete } from './creative_progress'
 import { branchShownElsewhere, refreshProgressAbove, shownElsewhere } from '../creatives/row_progress'
 
 const revisions = new WeakMap()
@@ -10,19 +11,23 @@ const owedRefetches = new WeakSet()
 // Only the latest queued snapshot may acknowledge or rewrite a row.
 // `refreshMissed` refetches the row when an update broadcast was dropped while
 // the save was pending: applying it then would have painted over the draft.
-// `progressChanged` says the save wrote progress. The server rolls that up
+// `snapshot.persistProgress` says the save wrote progress. The server rolls that up
 // through ancestors, linked placements and, on completion, descendants; the
 // saving user gets no broadcast for any of it, so the list is refetched. A
 // later snapshot of text alone supersedes that save without undoing its
 // write, so the refetch stays owed until the latest snapshot settles.
-export function queuedCreativeCompletion(tree, onComplete, refreshMissed, progressChanged = false) {
+// `snapshot.progress` is the progress the save assumed; when the server answers
+// with a different completion (editing an approved PDD slide sends it back to
+// review), the row and its ancestors are stale the same way.
+export function queuedCreativeCompletion(tree, onComplete, refreshMissed, snapshot = {}) {
   const previous = revisions.get(tree) || 0
   const revision = previous + 1
   revisions.set(tree, revision)
-  if (progressChanged) owedRefetches.add(tree)
+  if (snapshot.persistProgress) owedRefetches.add(tree)
   tree.dataset.saveState = 'pending'
   const complete = (data) => {
     if (revisions.get(tree) !== revision) return false
+    if (serverMovedProgress(snapshot.progress, data)) owedRefetches.add(tree)
     delete tree.dataset.saveState
     const row = treeRowElement(tree)
     const missedSync = row?.dataset.missedSync === 'true'
@@ -41,6 +46,11 @@ export function queuedCreativeCompletion(tree, onComplete, refreshMissed, progre
   }
   complete.rollback = () => revisions.set(tree, previous)
   return complete
+}
+
+function serverMovedProgress(sent, data) {
+  if (sent === undefined || data?.progress == null) return false
+  return isProgressComplete(sent) !== isProgressComplete(data.progress)
 }
 
 function applyRenderedDescription(row, html) {
