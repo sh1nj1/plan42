@@ -29,6 +29,15 @@ module Collavre
           !children.active.exists?
       end
 
+      # A bulk progress write (update_all) skips the callbacks above, so it
+      # announces itself to every deck showing a creative of this subtree.
+      def announce_subtree_approval
+        decks = Pdd::Approval.decks_for_subtree(self)
+        ActiveRecord.after_all_transactions_commit do
+          decks.each { |deck| PddApprovalChannel.broadcast_to(deck, { approval_changed: true }) }
+        end
+      end
+
       private
 
       # A slide approved at 100% goes back to review (0) when its description

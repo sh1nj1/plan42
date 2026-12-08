@@ -21,6 +21,16 @@ module Collavre
         decks.values
       end
 
+      # Every deck showing some creative of the subtree under root: decks above
+      # it, decks inside it, and decks linking a creative inside it.
+      def self.decks_for_subtree(root)
+        ids = root.self_and_descendants.pluck(:id)
+        linked = Creative.active.where(origin_id: ids).select(:origin_id)
+        starts = Creative.where(id: ids).where("data->>'kind' = ?", Creative::Deckable::DECK_KIND)
+                         .or(Creative.where(id: linked)).to_a
+        [ root, *starts ].flat_map { |node| decks_for(node) }.uniq(&:id)
+      end
+
       def self.add_deck(decks, origin)
         decks[origin.id] ||= origin if origin.deck?
       end
