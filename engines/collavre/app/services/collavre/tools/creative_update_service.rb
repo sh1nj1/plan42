@@ -39,7 +39,8 @@ module Tools
       base = creative.effective_origin
       destination = Creative.find_by(id: parent_id) if parent_id.present? && parent_id != 0
 
-      targets = review_targets(creative, base, destination, progress.present? || rule_conversion?(creative_type), parent_id)
+      affects_progress = progress.present? || rule_conversion?(creative_type) || reopens_slide?(base, description)
+      targets = review_targets(creative, base, destination, affects_progress, parent_id)
       return type_review_error(id) if type_change_under_review?(creative_type, rule, targets)
 
       Creatives::AiWritePolicy.capture(
@@ -73,6 +74,12 @@ module Tools
     def rule_conversion?(creative_type)
       creative_type.is_a?(String) && creative_type.valid_encoding? &&
         Creatives::TypeTransition.normalize(creative_type) == RULE_TYPE
+    end
+
+    # Editing an approved slide's body resets its progress (SlideApproval),
+    # which rolls up just like an explicit progress update.
+    def reopens_slide?(base, description)
+      description.present? && base.slide_review_reopenable?
     end
 
     def review_targets(creative, base, destination, affects_progress, parent_id)
