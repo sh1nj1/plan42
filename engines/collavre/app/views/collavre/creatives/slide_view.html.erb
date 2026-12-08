@@ -28,7 +28,12 @@
          data-review-button-text="<%= t('collavre.comments.review_button') %>"
          data-ask-button-text="<%= t('collavre.comments.ask_button') %>"
          data-review-button-hint="<%= t('collavre.comments.review_button_hint') %>"
-         data-ask-button-hint="<%= t('collavre.comments.ask_button_hint') %>"></aside>
+         data-ask-button-hint="<%= t('collavre.comments.ask_button_hint') %>">
+    <%# Drag or arrow keys resize the chat on wide screens (modules/slide_chat_resize). %>
+    <div class="slide-chat-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="slide-chat"
+         aria-label="<%= t('collavre.creatives.slide_view.resize_chat') %>"
+         title="<%= t('collavre.creatives.slide_view.resize_chat_hint') %>"></div>
+  </aside>
 <% end %>
 <div id="slide-swipe">
   <div id="slide-caption"><%= initial_prompt %></div>
