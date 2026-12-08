@@ -76,3 +76,52 @@ test('a handled click or content outside a message leaves selection alone', () =
   text.parentElement.click()
   expect(controller.selection.size).toBe(0)
 })
+
+
+function clickText(id, detail) {
+  document.querySelector(`#comment_${id} strong`).dispatchEvent(
+    new MouseEvent('click', { bubbles: true, detail })
+  )
+}
+
+describe('pointer clicks on message text', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  test('rapid clicks on different messages select both after the double-click window', () => {
+    clickText('7', 1)
+    clickText('9', 1)
+    expect(controller.selection.size).toBe(0)
+    jest.runAllTimers()
+    expect([...controller.selection]).toEqual(['7', '9'])
+  })
+
+  test('a second click on the same message cancels its pending toggle', () => {
+    clickText('7', 1)
+    window.getSelection().selectAllChildren(document.querySelector('#comment_7 strong'))
+    clickText('7', 2)
+    jest.runAllTimers()
+    expect(controller.selection.size).toBe(0)
+  })
+
+  test('a subsequent checkbox click takes precedence over the pending toggle', () => {
+    clickText('7', 1)
+    document.querySelector('#comment_7 input').click()
+    jest.runAllTimers()
+    expect([...controller.selection]).toEqual(['7'])
+  })
+
+  test('removing a message before the timer runs discards the pending toggle', () => {
+    clickText('7', 1)
+    document.querySelector('#comment_7').remove()
+    jest.runAllTimers()
+    expect(controller.selection.size).toBe(0)
+  })
+
+  test('text selected before the timer runs prevents the toggle', () => {
+    clickText('7', 1)
+    window.getSelection().selectAllChildren(document.querySelector('#comment_7 strong'))
+    jest.runAllTimers()
+    expect(controller.selection.size).toBe(0)
+  })
+})
