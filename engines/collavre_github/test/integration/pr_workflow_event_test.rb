@@ -33,11 +33,22 @@ module CollavreGithub
         end
 
         execution = executions.sole
+        assert_equal users(:one).id, execution.context.fetch("workspace_user_id")
         assert_equal event, execution.context["event_name"]
         assert_equal @creative.id, execution.chain.creative_id
         assert_equal "owner/repo", execution.context.dig("pull_request", "repository")
         assert_equal merged, execution.context.dig("pull_request", "merged")
       end
+    end
+
+    test "a repository account without current admin permission supplies no workspace principal" do
+      @link.update!(github_account: create_github_account(users(:two)))
+      rule = create_workflow_rule(parent: @workflow, event: "github_pr_opened", handler: { "type" => "none" })
+
+      deliver("opened")
+
+      execution = Collavre::Workflow::Execution.find_by!(rule_id: rule.id)
+      assert_nil execution.context.fetch("workspace_user_id")
     end
 
     test "unrelated PR actions and unmatched rules do not run a workflow" do

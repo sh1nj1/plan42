@@ -211,7 +211,7 @@ module CollavreGithub
       all_links.each do |link|
         unless channel_only_event?(event)
           comment = create_system_comment_for(link, event, payload)
-          PrWorkflowEvent.dispatch(event, payload, comment: comment, delivery_guid: delivery_guid)
+          PrWorkflowEvent.dispatch(event, payload, comment: comment, link: link, delivery_guid: delivery_guid)
         end
         trigger_markdown_sync_for(link, event, payload) if link.markdown_sync_enabled?
       end
