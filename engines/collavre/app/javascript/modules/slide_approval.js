@@ -66,7 +66,7 @@ export class SlideApproval {
   async toggle() {
     if (this.button.disabled || !this.slideId) return
     this.button.disabled = true
-    const body = new URLSearchParams({ 'creative[progress]': this.approved() ? '0' : '1' })
+    const body = new URLSearchParams({ 'creative[progress]': this.approved() ? '0' : '1', slide_approval: '1' })
     try {
       const response = await csrfFetch(`/creatives/${this.slideId}.json`, {
         method: 'PATCH', body, headers: { Accept: 'application/json' }
@@ -74,6 +74,8 @@ export class SlideApproval {
       if (!response.ok) throw new Error(String(response.status))
       await this.refresh()
     } catch {
+      // The slide may have changed (e.g. gained sub-slides): reload, then say so.
+      await this.refresh()
       this.rate.textContent = this.root.dataset.failedLabel
     } finally {
       this.button.disabled = false

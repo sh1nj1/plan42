@@ -15,6 +15,7 @@ en:
         reopen_title: Send this slide back to review (progress 0)
         rate: "%{approved}/%{total} approved"
         failed: Could not change the slide's approval.
+        has_sub_slides: This slide has sub-slides now; approve them one by one.
       template:
         title: PDD template
         intro: >-

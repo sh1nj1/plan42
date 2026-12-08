@@ -17,10 +17,12 @@ module Collavre
 
       def complete_self_and_descendants!
         targets = self_and_descendants.where(origin_id: nil)
+        completing = containers_completing(targets)
         Creatives::History.record_bulk(targets, operation: "update") do
           targets.update_all(progress: 1.0, updated_at: Time.current)
         end
         announce_subtree_approval
+        enqueue_bulk_completed(completing)
       end
 
       def archived?

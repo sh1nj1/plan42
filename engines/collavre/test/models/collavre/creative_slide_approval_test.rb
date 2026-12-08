@@ -103,6 +103,38 @@ module Collavre
       assert_equal 1.0, linked_section.reload.progress
     end
 
+    test "changes to which slides are leaves are announced too" do
+      slide = Creative.create!(description: "Slide", user: @user, parent: @deck)
+      other = Creative.create!(description: "Other", user: @user, data: { "kind" => "deck" })
+      stream = PddApprovalChannel.broadcasting_for(@deck)
+      other_stream = PddApprovalChannel.broadcasting_for(other)
+
+      sub = nil
+      assert_broadcast_on(stream, { approval_changed: true }) do
+        sub = Creative.create!(description: "Sub", user: @user, parent: slide)
+      end
+      assert_broadcast_on(stream, { approval_changed: true }) { sub.update!(archived_at: Time.current) }
+      assert_broadcast_on(stream, { approval_changed: true }) do
+        assert_broadcast_on(other_stream, { approval_changed: true }) { sub.update!(parent: other, archived_at: nil) }
+      end
+      assert_broadcast_on(other_stream, { approval_changed: true }) { sub.destroy! }
+    end
+
+    test "completing a folder in bulk raises the completion event of a deck inside it" do
+      folder = Creative.create!(description: "Folder", user: @user)
+      @deck.update!(parent: folder)
+      Creative.create!(description: "Slide", user: @user, parent: @deck)
+      done = Creative.create!(description: "Done", user: @user, parent: folder, data: { "kind" => "deck" })
+      Creative.create!(description: "Approved", user: @user, parent: done, progress: 1.0)
+
+      enqueued = []
+      CreativeCompletedJob.stub(:perform_later, ->(id) { enqueued << id }) do
+        folder.complete_self_and_descendants!
+        folder.complete_self_and_descendants!
+      end
+      assert_equal [ @deck.id ], enqueued
+    end
+
     test "a slide outside any deck announces nothing" do
       loose = Creative.create!(description: "Loose", user: @user, data: { "kind" => "slide" })
 

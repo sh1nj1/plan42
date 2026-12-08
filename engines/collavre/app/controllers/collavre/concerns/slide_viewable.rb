@@ -3,6 +3,10 @@ module Collavre
     module SlideViewable
       extend ActiveSupport::Concern
 
+      included do
+        before_action :reject_parent_slide_approval, only: :update
+      end
+
       def slide_view
         unless @creative.has_permission?(Current.user, :read)
           if Current.user
@@ -20,6 +24,19 @@ module Collavre
       end
 
       private
+
+      # The slide view's Approve toggle approves one leaf slide. A slide that
+      # gained sub-slides since the viewer loaded must not be approved there,
+      # since completing it would approve its sub-slides unreviewed. Runs
+      # before set_creative, so it looks the slide up itself.
+      def reject_parent_slide_approval
+        return if params[:slide_approval].blank?
+
+        slide = Creative.find_by(id: params[:id])
+        return unless slide&.has_permission?(Current.user, :write) && slide.effective_origin(Set.new).children.active.exists?
+
+        render json: { error: t("collavre.pdd.approval.has_sub_slides") }, status: :conflict
+      end
 
       # Builds @slide_ids by performing an in-order DFS traversal of the
       # creative tree rooted at +root+, including any "linked children"

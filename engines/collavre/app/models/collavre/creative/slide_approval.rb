@@ -13,6 +13,7 @@ module Collavre
         before_save :reopen_slide_review, if: :approved_slide_edited?
         after_save :mark_slide_approval_changed
         after_commit :broadcast_slide_approval, if: :slide_approval_changed?
+        after_destroy_commit :broadcast_slide_removal, if: :slide?
       end
 
       # Remembers an explicit progress write, even of the current value, so
@@ -51,9 +52,17 @@ module Collavre
         self.progress = 0.0
       end
 
+      # Progress changes, and changes to which slides are leaves: a slide
+      # added, moved or (un)archived.
       def mark_slide_approval_changed
-        @slide_approval_changed = true if slide? && saved_change_to_progress?
+        @slide_approval_changed = true if slide? && slide_approval_saved?
+        @slide_old_parent_id = parent_id_before_last_save if slide? && saved_change_to_parent_id?
         @progress_assigned = false
+      end
+
+      def slide_approval_saved?
+        previously_new_record? || saved_change_to_progress? || saved_change_to_parent_id? ||
+          saved_change_to_archived_at?
       end
 
       def slide_approval_changed?
@@ -62,9 +71,17 @@ module Collavre
 
       def broadcast_slide_approval
         @slide_approval_changed = false
-        Pdd::Approval.decks_for(self).each do |deck|
-          PddApprovalChannel.broadcast_to(deck, { approval_changed: true })
-        end
+        old_parent_id, @slide_old_parent_id = @slide_old_parent_id, nil
+        announce_to_decks(self, old_parent_id && Creative.find_by(id: old_parent_id))
+      end
+
+      def broadcast_slide_removal
+        announce_to_decks(Creative.find_by(id: parent_id))
+      end
+
+      def announce_to_decks(*nodes)
+        decks = nodes.compact.flat_map { |node| Pdd::Approval.decks_for(node) }.uniq(&:id)
+        decks.each { |deck| PddApprovalChannel.broadcast_to(deck, { approval_changed: true }) }
       end
     end
   end

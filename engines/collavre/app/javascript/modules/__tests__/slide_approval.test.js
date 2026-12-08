@@ -79,6 +79,7 @@ test('toggling sets the slide progress and reloads the rate', async () => {
   expect(url).toBe('/creatives/12.json')
   expect(options.method).toBe('PATCH')
   expect(options.body.get('creative[progress]')).toBe('1')
+  expect(options.body.get('slide_approval')).toBe('1')
   expect($('#slide-approval-rate').textContent).toBe('2/2 approved')
   expect($('#slide-approve-toggle').getAttribute('aria-pressed')).toBe('true')
   expect($('#slide-approve-toggle').disabled).toBe(false)
@@ -94,8 +95,11 @@ test('a failed toggle reports it and keeps the button usable', async () => {
   await approval.start()
   csrfFetch.mockReturnValue(respond({}, false))
 
+  globalThis.fetch = jest.fn(() => respond({ ...STATE, slides: { 11: true } }))
   await approval.toggle()
 
+  expect(globalThis.fetch).toHaveBeenCalled()
+  expect($('#slide-approve-toggle').hidden).toBe(true)
   expect($('#slide-approval-rate').textContent).toBe('Failed')
   expect($('#slide-approve-toggle').disabled).toBe(false)
   approval.button.disabled = true
