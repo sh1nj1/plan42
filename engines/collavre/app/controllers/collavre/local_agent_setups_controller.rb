@@ -21,11 +21,12 @@ module Collavre
 
     private
 
-    # Reuses a reverse gateway no proxy has registered with yet, so asking for
-    # the prompt again does not pile up unused gateways.
+    # Reuses an active reverse gateway no proxy has registered with yet, so
+    # asking for the prompt again does not pile up unused gateways. Disabled
+    # gateways are skipped: the agent registration step only offers active ones.
     def setup_gateway
       gateways = Current.user.owned_agent_gateways
-      gateways.reverse_tunnel.where(tunnel_credential_digest: nil).order(:id).last ||
+      gateways.active.reverse_tunnel.where(tunnel_credential_digest: nil).order(:id).last ||
         gateways.create!(name: unused_gateway_name(gateways), connection_mode: :reverse)
     end
 

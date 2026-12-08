@@ -77,6 +77,18 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_nil Collavre::AgentGateway.register_tunnel(first_token, name: "laptop", version: "0.4.2")
   end
 
+  test "a disabled unregistered gateway is not reused" do
+    sign_in_as(@owner, password: "password")
+    disabled = create_reverse_gateway(owner: @owner, name: "My computer", connected: false, active: false)
+
+    post collavre.prompt_local_agent_setup_path
+    gateway = @owner.owned_agent_gateways.order(:id).last
+    refute_equal disabled, gateway
+    assert gateway.active?
+    assert_equal "My computer 2", gateway.name
+    refute disabled.reload.tunnel_registration_pending?
+  end
+
   test "a registered gateway is never reused and the new one gets a free name" do
     sign_in_as(@owner, password: "password")
     Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
