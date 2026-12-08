@@ -4,8 +4,7 @@ module CollavreGithub
   module Tools
     module Concerns
       # Reads a PR's live state from GitHub through the accounts linked to the
-      # topic's creative scope. Shared by pr_monitor (refuses to attach a PR
-      # that is no longer open) and pr_state_set (resyncs a channel's state).
+      # topic's creative scope for registration and state resynchronization.
       module PrRemoteState
         extend ActiveSupport::Concern
         include PrChannelLocator
