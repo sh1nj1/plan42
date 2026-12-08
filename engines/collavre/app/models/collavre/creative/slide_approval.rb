@@ -4,7 +4,8 @@ module Collavre
   class Creative < ApplicationRecord
     # A PDD slide's progress is its approval (docs/features/pdd.md). Editing an
     # approved slide reopens its review, and every approval change is
-    # announced to the deck's slide views (PddApprovalChannel).
+    # announced to the slide views of every deck
+    # showing the slide, including through links (PddApprovalChannel).
     module SlideApproval
       extend ActiveSupport::Concern
 
@@ -52,8 +53,9 @@ module Collavre
 
       def broadcast_slide_approval
         @slide_approval_changed = false
-        deck = Pdd::Approval.deck_for(self)
-        PddApprovalChannel.broadcast_to(deck, { approval_changed: true }) if deck
+        Pdd::Approval.decks_for(self).each do |deck|
+          PddApprovalChannel.broadcast_to(deck, { approval_changed: true })
+        end
       end
     end
   end

@@ -6,12 +6,25 @@ module Collavre
     # is its approval (1 = approved, 0 = in review); slides with sub-slides
     # take their progress from those and are not approved on their own.
     class Approval
-      def self.deck_for(creative)
-        origin = creative.effective_origin(Set.new)
-        return origin if origin.deck?
-
-        origin.ancestors.where("data->>'kind' = ?", Creative::Deckable::DECK_KIND).first
+      # Every deck whose slide view shows this creative: decks above it, and
+      # decks above any link placement of it or of one of its ancestors
+      # (a linked section brings its sub-slides along).
+      def self.decks_for(creative)
+        decks = {}
+        seen = Set.new
+        frontier = [ creative.effective_origin(Set.new) ]
+        until frontier.empty?
+          nodes = frontier.flat_map { |node| [ node, *node.ancestors ] }.select { |node| seen.add?(node.id) }
+          nodes.each { |node| add_deck(decks, node.effective_origin(Set.new)) }
+          frontier = nodes.empty? ? [] : Creative.active.where(origin_id: nodes.map(&:id)).to_a
+        end
+        decks.values
       end
+
+      def self.add_deck(decks, origin)
+        decks[origin.id] ||= origin if origin.deck?
+      end
+      private_class_method :add_deck
 
       def initialize(deck, user)
         @deck = deck

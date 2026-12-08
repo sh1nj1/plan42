@@ -66,11 +66,31 @@ module Collavre
       assert_no_broadcasts(stream) { @deck.update!(description: "Deck, renamed") }
     end
 
+    test "approval changes reach decks that show the slide through a linked slide or section" do
+      section = Creative.create!(description: "Section", user: @user, parent: @deck)
+      detail = Creative.create!(description: "Detail", user: @user, parent: section)
+      slide = Creative.create!(description: "Slide", user: @user, parent: @deck)
+      by_slide = Creative.create!(description: "Other", user: @user, data: { "kind" => "deck" })
+      by_section = Creative.create!(description: "Third", user: @user, data: { "kind" => "deck" })
+      Creative.create!(user: @user, parent: by_slide, origin: slide)
+      Creative.create!(user: @user, parent: by_section, origin: section)
+
+      assert_broadcast_on(PddApprovalChannel.broadcasting_for(@deck), { approval_changed: true }) do
+        assert_broadcast_on(PddApprovalChannel.broadcasting_for(by_slide), { approval_changed: true }) do
+          slide.update!(progress: 1.0)
+        end
+      end
+      assert_broadcast_on(PddApprovalChannel.broadcasting_for(by_section), { approval_changed: true }) do
+        detail.update!(progress: 1.0)
+      end
+      assert_equal [ @deck.id, by_slide.id ].sort, Pdd::Approval.decks_for(slide).map(&:id).sort
+    end
+
     test "a slide outside any deck announces nothing" do
       loose = Creative.create!(description: "Loose", user: @user, data: { "kind" => "slide" })
 
       assert_nothing_raised { loose.update!(progress: 1.0) }
-      assert_nil Pdd::Approval.deck_for(loose)
+      assert_empty Pdd::Approval.decks_for(loose)
     end
   end
 end
