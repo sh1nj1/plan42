@@ -14,8 +14,9 @@ module Collavre
     # ---------------------------------------------------------------------------
     # workflow_rule_authorization is stamped only by Workflow::RuleSettings
     # (Workflow::HookAuthorization), never by a metadata edit, and
-    # system_context_ids only by features such as PDD (Creative::Contextual).
-    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization system_context_ids].freeze
+    # system_context_ids only by features such as PDD (Creative::Contextual),
+    # and pdd_rule marks the rules Pdd::Template added.
+    BUILTIN_RESERVED_METADATA_KEYS = %w[markdown_source content_type editor kind workflow_rule_authorization system_context_ids pdd_rule].freeze
 
     SubtreeTouchTransactionRecord = Data.define(:creative_id) do
       def self.run_commit_callbacks_on_first_saved_instances_in_transaction = true

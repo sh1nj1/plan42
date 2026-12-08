@@ -50,3 +50,40 @@ en:
               - The deck's progress is therefore its approval rate.
               - Editing an approved slide sets it back to 0 (in review).
               - Answer review feedback in the slide's own chat, and start implementing only after the deck is approved.
+              - When the last slide is approved, this template's approval rule asks the deck owner to start implementation, then starts keep in the deck's Implementation topic.
+              - When a PR linked to the deck is merged, this template's sync rule revises the slides that differ from what was built.
+      rules:
+        approval: |-
+          **Start implementation when the deck is approved**
+
+          This deck's rolled-up progress just reached 100%: every slide is approved. Do the following, in order.
+
+          1. Use the `approval_request` tool to ask the deck owner the question below. Replace `{{deck_title}}` with the deck's title and keep the rest as written.
+
+             > **Start implementing {{deck_title}}?**
+             >
+             > Every slide is approved. If you approve, keep starts with the goal below. To change the goal, write the change you want in the approval reason. If you leave the reason empty, work proceeds with the goal below.
+             >
+             > Implement to the completion criteria of the approved deck, and prepare all changes as one final feature PR targeting main.
+             >
+             > Open each planned sub-PR against the feature branch in a reviewable state, and connect Collavre pr_monitor to each PR. Fix and push Codex review findings, or answer them with a rationale. If you pushed nothing new after a rebuttal, leave an @codex review PR comment to ask for a new review. When the latest changes have Codex's 👍 or a no-issues reply and pass required CI, squash-merge the sub-PR into the feature branch.
+             >
+             > After every sub-PR is merged, start a preview server from the feature branch and verify the integrated behavior against the deck's completion criteria. Open the final feature PR in a reviewable state and address its review and CI results. Complete keep when preview verification is done, there are no merge conflicts, and the final feature PR has passed required review and CI so it can be merged into main. The user decides the final merge.
+
+          2. If the request is denied, do nothing further.
+          3. If it is approved:
+             - Check again that the deck's progress is still 100%. If it is not, do not start; say which slides need review again and stop.
+             - Find the deck's "Implementation" topic with `topic_list`, or create it with `topic_create` if it is missing.
+             - Adjust the goal above by the scope, priority and completion-criteria changes written in the approval reason (use it unchanged if the reason is empty). Add these working rules to it: when more decisions are needed, ask with `approval_request` and wait; when keep reaches its maximum, leave the work incomplete and report the remaining work and the PR status.
+             - Post that goal in the Implementation topic with `topic_message_create`.
+             - Start `keep` once with that topic's `topic_id` and the goal. Do not start it again. The slides reach the implementation through the deck's context as usual.
+        sync: |-
+          **Keep the deck in sync with merged PRs**
+
+          A pull request linked to this deck (registered on one of its topics with pr_monitor) was merged. Keep the deck honest about what was actually built.
+
+          1. Find the deck: the creative this PR is linked to, or its nearest ancestor of type deck.
+          2. Read the merged change with `github_pr_details` and `github_pr_diff`, and compare it with the deck's slides.
+          3. Wherever the implementation differs from a slide, revise that slide to match what was built, following the template's slide rules, and set its progress to 0 so it is approved again. Change only what differs.
+          4. If nothing differs, leave the slides unchanged.
+          5. Report in this conversation which slides changed and why, or that the deck already matches.

@@ -15,7 +15,8 @@ already presents it.
    - changes the origin's type to `deck` through the ordinary type transition,
      under the origin row lock;
    - posts the system notice "Set up the PDD template and workflow rules. You
-     can start the review." in the deck's main topic;
+     can start the review." in the deck's main topic (the template and its
+     rules are in place by then);
    - posts, as the user, an instruction asking the agent to write the deck from
      the creative's current description, following the PDD template. Ordinary
      routing then starts the agent.
@@ -25,8 +26,67 @@ already presents it.
    and a slide outside any deck keep their type.
 4. People review each slide in its own chat. A slide's progress is its approval
    state (0 = in review, 1 = approved), so the deck's progress is its approval
-   rate. The template tells the agent to reset an approved slide to 0 when it
-   edits it; nothing enforces this in code yet.
+   rate. See [Approval](#approval) for how slides are approved and what happens
+   when the deck reaches 100%.
+
+## Approval
+
+The slide view (`creatives/:id/slide_view`) of a deck shows the deck's approval
+rate ("3/11 approved") next to the slide counter, and on each leaf slide an
+**Approve** toggle for writers (`modules/slide_approval.js`).
+
+- The toggle sets the slide's progress to 1 or back to 0 through the ordinary
+  creative update (`PATCH /creatives/:id`), so its write-permission check and
+  progress rollup apply. Slides with sub-slides take their progress from them
+  and have no toggle; the deck itself has none either.
+- The rate comes from `GET /creatives/:id/pdd_approval`
+  (`Creatives::PddApprovalsController`, `Pdd::Approval`): the deck's active leaf
+  slides the user can read, which of them are approved, and whether the user may
+  approve (write on the deck). A placement of the deck answers for its origin.
+- Every progress change of a slide is announced on `PddApprovalChannel` for its
+  deck, and each open slide view reloads the rate, so other viewers see
+  approvals live. The view also reloads after its own toggle.
+- Editing an approved leaf slide's description sets its progress back to 0 in
+  the same save, unless that save sets the progress itself
+  (`Creative::SlideApproval`). Re-approval is needed, and the deck drops below
+  100%.
+
+## Implementation
+
+When the deck's rolled-up progress reaches 100% (the last slide is approved),
+the deck raises the rule-only `creative_completed` event
+([workflow rules](../workflow_rule_editor.md#completion-rules)). The template's
+**approval rule** (`on: creative_completed`, `scope: direct`, Auto) matches the
+deck root only, because the template is linked on the deck: completed sections
+inside the deck do not match. Its instruction, posted in the deck's Main topic
+for the deck's agent, asks it to:
+
+1. Send `approval_request` to the deck owner with the approval question: the
+   deck title, the default goal (implement to the deck's completion criteria in
+   one final feature PR to main, with reviewed sub-PRs on the feature branch,
+   pr_monitor on each PR, Codex review handling, preview verification; the user
+   decides the final merge), and the note that the approval reason may change
+   scope, priority or completion criteria.
+2. On denial, do nothing further.
+3. On approval, check the deck is still at 100%, find or create the deck's
+   **Implementation** (구현) topic, post the goal adjusted by the approval
+   reason there, and start `keep` once with that `topic_id`. The goal also tells
+   the loop to ask for approval and wait when more decisions are needed, and to
+   leave the work incomplete and report remaining work and PR status when keep
+   reaches its maximum.
+
+Slides reach the implementation through the deck's context, as for any creative.
+
+## Sync
+
+PRs are linked to a deck by registering them with `pr_monitor` on one of the
+deck's topics (the Implementation topic, or a slide's). When such a PR is
+merged, the existing `github_pr_merged` event runs on the creative that owns the
+topic. The template's **sync rule** (`on: github_pr_merged`, Auto) asks the
+agent to compare the merged change with the deck's slides, revise the slides the
+implementation differs from (setting them back to 0 for re-approval), and report
+what changed, so the deck stays honest about what was built. There is no
+separate slide-to-PR link or UI.
 
 ## The PDD template
 
@@ -45,11 +105,17 @@ the root description holds the title and purpose, and each section is a child:
   open issues on the slide's last line.
 - **Review and approval**: the progress rules above.
 
-Because the guide is held in ordinary child creatives, workflow-rule children
-(`data.kind = workflow_rule`) can be added to the same template later. The
-template is then not a rule-only container, so its guide still reaches
-prompts, while the rules themselves stay configuration that only
-`Workflow::Resolver` reads (see [workflow rules](../workflow_rule_editor.md)).
+Two workflow-rule children (`data.kind = workflow_rule`) follow the guide: the
+approval rule and the sync rule described above. Their instructions come from
+`collavre.pdd.rules` in the owner's locale. Each carries a stable marker
+(`data.pdd_rule`: `approval` or `sync`, a reserved metadata key), and
+`Pdd::Template.for` adds any missing one, under the template row lock, so
+templates created before the rules existed get them on next use (a PDD start or
+a deck conversion). Present rules are never rewritten, so user edits stay, and an
+archived rule counts as present. The template mixes guide and rules, so it is
+not a rule-only container: the guide still reaches prompts, while the rules stay
+configuration that only `Workflow::Resolver` reads (see
+[workflow rules](../workflow_rule_editor.md)).
 
 An archived template is replaced by a new one on next use. The type is
 protected (`:both`), so the selector cannot create or dissolve templates.
