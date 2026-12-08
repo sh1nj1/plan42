@@ -129,6 +129,8 @@ class SlideChatResize {
     const delta = keyDelta(event, current, chatWidthBounds(this.viewportWidth))
     if (delta === undefined) return
     event.preventDefault()
+    // The deck's window-level arrow keys would otherwise change the slide too.
+    event.stopPropagation()
     this.resizeTo(current + delta)
     storeWidth(this.win, this.width)
   }

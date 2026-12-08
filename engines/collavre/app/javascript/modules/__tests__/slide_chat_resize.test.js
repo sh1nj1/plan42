@@ -158,7 +158,11 @@ describe('installSlideChatResize', () => {
     jest.spyOn(panel, 'getBoundingClientRect').mockReturnValue({ width: 504 })
     resize = installSlideChatResize(document, window, panel)
 
+    const deckKeys = jest.fn()
+    window.addEventListener('keydown', deckKeys)
     expect(key(divider, 'ArrowLeft').defaultPrevented).toBe(true)
+    window.removeEventListener('keydown', deckKeys)
+    expect(deckKeys).not.toHaveBeenCalled()
     expect(chatWidth()).toBe('520px')
     key(divider, 'ArrowRight', { shiftKey: true })
     expect(chatWidth()).toBe('456px')

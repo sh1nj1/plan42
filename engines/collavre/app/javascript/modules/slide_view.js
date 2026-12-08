@@ -170,6 +170,8 @@ document.addEventListener('DOMContentLoaded', function() {
   startTimer();
 
   window.addEventListener('keydown', function(e) {
+    // Keys already handled by a focused control (e.g. the chat divider) stay there.
+    if (e.defaultPrevented) return;
     var key = e.key || e.keyCode;
     if (key === 'ArrowRight' || key === 39) {
       e.preventDefault();
