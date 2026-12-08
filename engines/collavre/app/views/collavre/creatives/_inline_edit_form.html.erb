@@ -25,6 +25,9 @@
          <% end %>
          data-emoji-label="<%= t('collavre.creatives.inline_editor.insert_emoji') %>"
          data-placeholder="<%= t('collavre.creatives.inline_editor.placeholder') %>"></div>
+    <div id="inline-slide-notice" class="inline-slide-notice" role="note" tabindex="-1" style="display:none;">
+      <%= t('collavre.creatives.inline_editor.slide_locked_notice') %>
+    </div>
     <div id="markdown-editor-wrapper" class="markdown-editor-wrapper" style="display:none;">
       <textarea id="markdown-editor-textarea"
                 class="markdown-editor-textarea"

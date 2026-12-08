@@ -164,6 +164,7 @@ ko:
         placeholder: 크리에이티브를 설명해주세요… 자동 저장되며, 닫기 버튼을 눌러도 저장됩니다.
         markdown_placeholder: 마크다운으로 작성… 자동 저장되며, 닫기 버튼을 눌러도 저장됩니다.
         markdown_preview_placeholder: 미리보기
+        slide_locked_notice: 슬라이드 형식이라 직접 편집할 수 없습니다. 진행률, 유형 등 다른 작업은 계속 사용할 수 있습니다.
       edit_title: 크리에이티브 수정
       edit:
         inline_editor_only_html: 크리에이티브 수정은 인라인 편집기에서 바로 진행하세요.

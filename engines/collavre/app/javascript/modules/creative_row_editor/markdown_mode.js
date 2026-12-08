@@ -1,6 +1,7 @@
 import { renderMarkdown } from '../../lib/utils/markdown';
 import { isHtmlEmpty } from '../html_content_empty';
 import { markdownCreativeCommandRange, openCreativeLinkPicker } from '../creative_link_picker';
+import { releaseSlideLock } from './slide_lock';
 
 // The two authoring surfaces: the Lexical rich editor and the advanced
 // Markdown textarea. Markdown is canonical storage for both; markdownMode says
@@ -8,6 +9,7 @@ import { markdownCreativeCommandRange, openCreativeLinkPicker } from '../creativ
 
 export function activateMarkdownMode(session, source) {
   const { contentTypeInput, markdownEditorInput, markdownTextarea, markdownWrapper, editorContainer, markdownPreview, toggleMarkdownBtn } = session;
+  releaseSlideLock(session);
   session.markdownMode = true;
   if (contentTypeInput) contentTypeInput.value = 'markdown';
   if (markdownEditorInput) markdownEditorInput.value = 'source';
@@ -24,6 +26,7 @@ export function activateMarkdownMode(session, source) {
 
 export function deactivateMarkdownMode(session) {
   const { contentTypeInput, markdownEditorInput, markdownSourceInput, markdownWrapper, editorContainer, toggleMarkdownBtn } = session;
+  releaseSlideLock(session);
   session.markdownMode = false;
   if (contentTypeInput) contentTypeInput.value = 'html';
   if (markdownEditorInput) markdownEditorInput.value = '';
@@ -52,7 +55,8 @@ export function markRichMarkdown(session, markdown) {
 }
 
 export function onLexicalChange(session, payload) {
-  if (session.markdownMode) return; // Ignore Lexical changes when the textarea is active
+  // Ignore Lexical changes when the textarea is active or the row is a locked slide
+  if (session.markdownMode || session.slideLocked) return;
   const html = (payload && payload.html) || '';
   const markdown = (payload && payload.markdown) || '';
   session.descriptionInput.value = html;
@@ -130,7 +134,10 @@ function handleMarkdownTextareaKeyDown(session, event) {
 export function bindMarkdownControls(session) {
   // Markdown toggle button
   if (session.toggleMarkdownBtn) {
-    session.toggleMarkdownBtn.addEventListener('click', () => (session.markdownMode ? switchToRichText(session) : switchToMarkdown(session)));
+    session.toggleMarkdownBtn.addEventListener('click', () => {
+      if (session.slideLocked) return;
+      return session.markdownMode ? switchToRichText(session) : switchToMarkdown(session);
+    });
   }
 
   // Markdown textarea input handler

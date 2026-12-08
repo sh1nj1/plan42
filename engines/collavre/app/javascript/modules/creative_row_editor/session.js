@@ -47,6 +47,7 @@ const ELEMENT_IDS = {
   markdownTextarea: 'markdown-editor-textarea',
   markdownPreview: 'markdown-preview',
   toggleMarkdownBtn: 'inline-toggle-markdown',
+  slideNotice: 'inline-slide-notice',
 }
 
 export function queryEditorElements() {
@@ -60,6 +61,8 @@ export function queryEditorElements() {
 function initialEditorState() {
   return {
     markdownMode: false,
+    // True while the open row is a `.ppt-slide` layout (see slide_lock.js).
+    slideLocked: false,
     markdownPreviewTimer: null,
     lexicalEditor: null,
     typeEditor: null,

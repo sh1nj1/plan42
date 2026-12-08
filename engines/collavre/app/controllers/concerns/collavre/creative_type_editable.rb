@@ -14,7 +14,7 @@ module Collavre
 
     def update_creative_content(base, permitted)
       base.creative_type_placement = @creative
-      base.update(permitted)
+      base.update(Creatives::SlideDescriptionGuard.permit(base, permitted))
     end
 
     def editable_metadata_for(creative)

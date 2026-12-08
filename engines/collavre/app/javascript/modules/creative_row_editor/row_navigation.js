@@ -4,6 +4,7 @@ import { treeRowElement, readRowLevel, editorPaddingForLevel } from '../creative
 import { announceEditingStop, startEditingPresence, stopEditingPing } from './editing_presence';
 import { attachTemplate, hideRow, showRow } from './tree_refresh';
 import { SAVE_FAILED } from './close_flow';
+import { focusDescription } from './slide_lock';
 
 // Moving the shared editor between existing rows: opening a row from its edit
 // button and stepping to the row above or below.
@@ -60,12 +61,7 @@ export async function handleEditButtonClick(session, tree) {
 }
 
 function focusAfterMove(session, delta) {
-  const { lexicalEditor } = session;
-  if (delta < 0 && lexicalEditor.focusAtStart) {
-    lexicalEditor.focusAtStart();
-  } else {
-    lexicalEditor.focus();
-  }
+  focusDescription(session, delta < 0 ? 'focusAtStart' : 'focus');
 }
 
 // Notify editing stopped on previous creative
