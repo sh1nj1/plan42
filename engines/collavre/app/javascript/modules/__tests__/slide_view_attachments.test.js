@@ -107,3 +107,37 @@ test('announces each slide for the slide chat and reloads it on request', async 
     document.body.innerHTML = ''
   }
 })
+
+
+test('ignores a slide that arrives after the viewer paged past it', async () => {
+  document.body.innerHTML = '<div id="slide-view" data-slide-ids="7,8,9"><div id="slide-content">Seven</div></div>'
+  globalThis.history = window.history
+  const animationFrame = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = callback => callback()
+  const pending = {}
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(url => new Promise(resolve => {
+    pending[url] = description => resolve({json: async () => ({description})})
+  }))
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+  const announced = []
+  const record = event => { if (event.detail.id >= 7) announced.push(event.detail.id) }
+  document.addEventListener('slide-view:changed', record)
+  try {
+    document.dispatchEvent(new window.Event('DOMContentLoaded'))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight'}))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'ArrowRight'}))
+
+    pending['/creatives/9.json']('Nine')
+    await settle()
+    pending['/creatives/8.json']('Eight')
+    await settle()
+
+    expect(document.querySelector('#slide-content').textContent).toBe('Nine')
+    expect(announced).toEqual([7, 9])
+  } finally {
+    document.removeEventListener('slide-view:changed', record)
+    globalThis.requestAnimationFrame = animationFrame
+    fetchMock.mockRestore()
+    document.body.innerHTML = ''
+  }
+})

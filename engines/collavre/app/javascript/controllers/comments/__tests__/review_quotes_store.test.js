@@ -38,6 +38,39 @@ describe('ReviewQuotesStore', () => {
     })
   })
 
+  describe('saveTextarea', () => {
+    test('keeps the active quote feedback, else the overall comment', () => {
+      store.saveTextarea('ignored while empty')
+      expect(store.summary).toBe('')
+
+      const q = store.add(1, 'text')
+      store.saveTextarea('quote feedback')
+      expect(q.feedback).toBe('quote feedback')
+      expect(store.summary).toBe('')
+
+      store.commitActive('quote feedback')
+      store.saveTextarea('overall')
+      expect(store.summary).toBe('overall')
+    })
+
+    test('forgets the overall comment once no quote is left', () => {
+      const q = store.add(1, 'text')
+      store.add(2, 'other')
+      store.commitActive('')
+      store.saveTextarea('overall')
+      store.remove(q.id)
+      expect(store.summary).toBe('overall')
+      store.clear()
+      expect(store.summary).toBe('')
+
+      const last = store.add(3, 'last')
+      store.commitActive('')
+      store.saveTextarea('overall')
+      store.remove(last.id)
+      expect(store.summary).toBe('')
+    })
+  })
+
   describe('toggleType', () => {
     test('toggles between review and question', () => {
       const q = store.add(1, 'text')

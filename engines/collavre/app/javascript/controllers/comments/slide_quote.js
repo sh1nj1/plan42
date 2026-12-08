@@ -21,7 +21,7 @@ function activateQuote(form, quote) {
 export function quoteSlide(form, creativeId, text, { label = '' } = {}) {
   if (!creativeId || !text) return
   const store = form._reviewStore
-  store.saveActiveFeedback(form.textareaTarget.value)
+  store.saveTextarea(form.textareaTarget.value)
 
   const ids = slideIdsOf(form)
   const sameSlide = quote => String(quote.creativeId) === String(creativeId)

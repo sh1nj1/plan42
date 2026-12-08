@@ -159,6 +159,23 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).toBe('')
     })
 
+    test('keeps the overall comment when a slide quote takes over the textarea', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten the title'
+      controller._commitActiveQuote()
+      controller.textareaTarget.value = 'Looks good overall'
+
+      quoteSlide(controller, 11, 'Slide two')
+      expect(controller.textareaTarget.value).toBe('Shorten the title')
+      controller._commitActiveQuote()
+      expect(controller.textareaTarget.value).toBe('Looks good overall')
+
+      quoteSlide(controller, 12, 'Slide three')
+      expect(controller.textareaTarget.value).toBe('')
+      controller._commitActiveQuote()
+      expect(controller.textareaTarget.value).toBe('Looks good overall')
+    })
+
     test('keeps quotes picked from chat messages', () => {
       controller.appendReviewQuote(42, 'A message')
       quoteSlide(controller, 11, 'Slide two')

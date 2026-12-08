@@ -901,7 +901,7 @@ export default class extends Controller {
 
     const store = this._reviewStore
     if (store.isEmpty) this._flushDraftSave()
-    store.saveActiveFeedback(this.textareaTarget.value)
+    store.saveTextarea(this.textareaTarget.value)
 
     if (commentId && !options.creativeId) this.quotedCommentIdTarget.value = commentId
 
@@ -917,7 +917,7 @@ export default class extends Controller {
   _commitActiveQuote() {
     const store = this._reviewStore
     store.commitActive(this.textareaTarget.value)
-    this.textareaTarget.value = ''
+    this.textareaTarget.value = store.summary
     this.textareaTarget.placeholder = this._getI18nText('reviewSummaryPlaceholder', 'Overall comment (optional)...')
     this._renderReviewQuoteChips()
     this._updateSubmitButton()
@@ -934,7 +934,7 @@ export default class extends Controller {
     const content = store.buildQuestionContent(quote)
 
     store.remove(quote.id)
-    this.textareaTarget.value = ''
+    this.textareaTarget.value = store.hasActive ? '' : store.summary
 
     if (store.isEmpty) {
       this._restoreOrdinaryDraft()
@@ -1037,7 +1037,7 @@ export default class extends Controller {
           scrollToQuoteSource(quote, () => this.listController?.notifyProgrammaticScroll())
           return
         }
-        store.saveActiveFeedback(this.textareaTarget.value)
+        store.saveTextarea(this.textareaTarget.value)
         store.activate(quote.id)
         this.textareaTarget.value = quote.feedback || ''
         this.textareaTarget.placeholder = this._getI18nText('reviewFeedbackPlaceholder', 'Write feedback for this quote...')
@@ -1066,7 +1066,7 @@ export default class extends Controller {
         e.stopPropagation()
         const wasActive = quote.id === store.activeId
         store.remove(quote.id)
-        if (wasActive) this.textareaTarget.value = ''
+        if (wasActive) this.textareaTarget.value = store.summary
         if (store.isEmpty) {
           this._restoreOrdinaryDraft()
         } else if (!store.hasActive) {

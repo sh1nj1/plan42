@@ -80,6 +80,8 @@ document.addEventListener('DOMContentLoaded', function() {
     fetch(url)
       .then(function(r) { return r.json(); })
       .then(function(data) {
+        // Paged on before this slide arrived: the newer request fills the slide.
+        if (idx !== index) return;
         contentEl.replaceChildren()
         var el = document.createElement(slideTag(data.depth || 1));
         el.className = 'creative-content';

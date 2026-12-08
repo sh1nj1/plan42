@@ -123,7 +123,7 @@ describe('installSlideChatBridge', () => {
     const form = {
       creativeId: '3',
       textareaTarget: { value: '' },
-      _reviewStore: { quotes, saveActiveFeedback: jest.fn() },
+      _reviewStore: { quotes, saveTextarea: jest.fn() },
       appendReviewQuote: jest.fn((commentId, text, options) => quotes.push({ id: 1, text, ...options })),
     }
     const win = frameWindow({ form })

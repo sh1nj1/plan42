@@ -16,9 +16,15 @@ export default class ReviewQuotesStore {
     this._quotes = []
     this._activeId = null
     this._backup = null
+    this._summary = ''
   }
 
   // --- Accessors ---
+
+  // The overall comment, typed while no quote is active.
+  get summary() {
+    return this._summary
+  }
 
   get quotes() {
     return this._quotes
@@ -77,6 +83,7 @@ export default class ReviewQuotesStore {
     if (this._activeId === quoteId) {
       this._activeId = null
     }
+    if (this._quotes.length === 0) this._summary = ''
     return removed
   }
 
@@ -84,6 +91,13 @@ export default class ReviewQuotesStore {
     if (!this._activeId) return
     const quote = this._quotes.find(q => q.id === this._activeId)
     if (quote) quote.feedback = textareaValue.trim()
+  }
+
+  // Keep whatever the textarea holds before another quote takes it over: the
+  // active quote's feedback, or else the overall comment.
+  saveTextarea(textareaValue) {
+    if (this._activeId) return this.saveActiveFeedback(textareaValue)
+    if (this._quotes.length > 0) this._summary = textareaValue
   }
 
   commitActive(textareaValue) {
@@ -109,6 +123,7 @@ export default class ReviewQuotesStore {
     this._quotes = []
     this._activeId = null
     this._backup = null
+    this._summary = ''
   }
 
   // --- Backup / Restore (for send-failure rollback) ---
