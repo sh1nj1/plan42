@@ -1111,6 +1111,40 @@ describe('FormController - Review Quote Chips', () => {
       expect(controller.textareaTarget.value).toBe('')
     })
 
+    const sendCommandWithFeedback = () => {
+      let respond
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve }))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress'
+      controller.handleSend(new Event('click'))
+      return () => respond({ ok: true, text: () => Promise.resolve('') })
+    }
+
+    test('discarding the draft while a command is in flight drops the set-aside slide quote', async () => {
+      const respond = sendCommandWithFeedback()
+
+      controller.discardDraft()
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond()
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).toBe('')
+    })
+
+    test('switching chats while a command is in flight does not bring the slide quote into the new chat', async () => {
+      const respond = sendCommandWithFeedback()
+
+      controller.onChatWillOpen({ creativeId: '456' })
+      expect(controller._reviewStore.isSuspended).toBe(false)
+      respond()
+      await settle()
+
+      expect(getQuotes(controller)).toHaveLength(0)
+      expect(controller.textareaTarget.value).not.toContain('Too long')
+    })
+
     test('closing the chat drops a failed command kept for a retry', async () => {
       await failCommand()
 

@@ -41,14 +41,16 @@ const typedDuringCommand = new WeakMap()
 // not a command, brings the review back.
 const awaitingRetry = new WeakSet()
 
-// A reset by the edit or command itself (cancelling the edit, or a send that
-// succeeded) keeps the set-aside review for resume. Any other reset (comment
-// permission revoked, chat closed or switched, draft discarded) drops it, or
-// the slide could never be quoted again and drafts would stay unsaved.
+// A reset by the edit or command itself (cancelling the edit, or the reset
+// handleSend makes after a successful send, flagged afterSubmission) keeps the
+// set-aside review for resume. Any other reset drops it, even while a send is
+// in flight (comment permission revoked, chat closed or switched, draft
+// discarded): otherwise the slide could never be quoted again, drafts would
+// stay unsaved, and the send's settling would bring the dropped review back.
 const resettingOwnSubmission = new WeakSet()
 
-function keepsReviewThroughReset(form) {
-  return resettingOwnSubmission.has(form) || (form.sending && form.canComment !== false)
+function keepsReviewThroughReset(form, options) {
+  return resettingOwnSubmission.has(form) || options?.afterSubmission === true
 }
 
 function discardSuspendedReview(form) {
@@ -112,7 +114,7 @@ function wrapResets(form) {
     resumeReviewQuotes(this)
   }, form.hasCancelTarget ? form.cancelTarget : null)
   wrap(form, 'resetForm', original => function (...args) {
-    if (!keepsReviewThroughReset(this)) discardSuspendedReview(this)
+    if (!keepsReviewThroughReset(this, args[0])) discardSuspendedReview(this)
     return original.apply(this, args)
   })
 }

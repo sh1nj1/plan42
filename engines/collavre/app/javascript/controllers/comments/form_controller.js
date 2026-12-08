@@ -522,7 +522,7 @@ export default class extends Controller {
         if (switchedChats) this._flushDraftSave()
         clearTimeout(this._drafts._draftSaveTimer)
         this._drafts._draftSaveTimer = null
-        this.resetForm()
+        this.resetForm({ afterSubmission: true })
         if (submittedEditingId) {
           if (ownsSubmittedDraftNamespace) this._restoreDraft()
           // If editing, just replace the item in place
