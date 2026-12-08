@@ -19,6 +19,7 @@ Saved rules route immediately; there is no shadow or opt-in mode.
    ordinary routing picks the responder) or one or more agents. **Advanced**
    holds the handler type (agents, a person through the Inbox, or nobody), the
    scope for `child_added` (directly under the linked item or anywhere in its
+   subtree) and `creative_completed` (the linked item itself or anything in its
    subtree), conditions (sources, whether the author is an agent, body phrases,
    Liquid), the execution topic name (blank uses Main) with the option to branch
    the new topic from Main (`topic_seed`), and run settings: repeat until done
@@ -84,6 +85,9 @@ reply that completed the previous step (its topic and creative). When ordinary
 routing finds nobody (for example an event without a topic and no agent with a
 matching routing expression), no instruction is posted and the execution is sealed
 with reason `no_eligible_agent`; the event does not fall through to another rule.
+Rule-only events (`child_added`, `creative_completed`, `github_pr_*`) instead fall
+back to a write agent of the event's creative — the new child's parent for
+`child_added`, otherwise the event creative itself — before sealing.
 
 ### Jev arbitration
 
@@ -112,7 +116,7 @@ those fields and the Handled by row):
 |---|---|---|
 | `post_response` | after an agent's final reply | `tool` |
 | `pre_dispatch` | before a turn is handed to an agent | `block`, `ask`, `context` |
-| routed events (`comment_created`, `workflow_step_completed`, `child_added`) | — | `agent`, `human`, `none` |
+| routed events (`comment_created`, `workflow_step_completed`, `child_added`, `creative_completed`, `github_pr_*`) | — | `agent`, `human`, `none` |
 
 Every matching hook rule runs; the first-match rule above applies to routed
 events only.
@@ -199,6 +203,28 @@ instruction to process the added creative according to the stage's purpose),
 links it in the container's context bar and removes `data.trigger.on_child_enter`.
 Edit the rule's instruction to describe the stage. Loops that Drop Trigger
 already started keep running and can still be paused, resumed or restarted.
+
+## Completion rules
+
+`creative_completed` fires when a creative with children reaches 100% rolled-up
+progress from below 100%, for example when the last slide of a
+[PDD deck](features/pdd.md) is approved. Leaves, linked placements, rules and
+inboxes never fire it, a tree without any linked context does not even enqueue
+the job (`CreativeCompletedJob`), and the job dispatches only when the creative
+has an active context entry. Falling below 100% and reaching it again fires it
+again. Only rules answer this event. The rule runs on the completed creative:
+its instruction is posted in that creative's execution topic (`topic_name`,
+blank for Main), followed by a link to the completed creative, and it speaks for
+the creative's owner.
+
+- `when.scope: direct` matches only the creative whose context bar links the
+  rule (or the document holding it), so a rule linked on a deck runs for the
+  deck and not for its completed sections; `subtree` (the default) matches any
+  completed creative below it.
+- Comment conditions (`author_agent`, `body_contains`, `body_pattern`) never
+  match it; the panel hides them.
+- An Auto handler falls back to the completed creative's writable AI agent when
+  ordinary routing finds nobody.
 
 ## Execution and recovery
 

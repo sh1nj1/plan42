@@ -1,5 +1,5 @@
 // Renders a workflow rule payload into the server-rendered panel controls.
-import { ruleArray, HOOK_EVENTS, SCOPED_EVENTS, DECISION_HANDLERS, handlerTypesFor } from './rule_draft'
+import { ruleArray, HOOK_EVENTS, SCOPED_EVENTS, COMMENTLESS_EVENTS, DECISION_HANDLERS, handlerTypesFor } from './rule_draft'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const labelFor = (labels, key) => (typeof labels?.[key] === 'string' ? labels[key] : String(key))
@@ -100,7 +100,7 @@ function toggleRows(root, rule, handlerType) {
   const toggle = (role, hidden) => root.querySelectorAll(`[data-role="${role}"]`).forEach(row => { row.hidden = hidden })
   const hook = HOOK_EVENTS.includes(rule.on)
   toggle('scope-row', !SCOPED_EVENTS.includes(rule.on))
-  toggle('comment-condition', rule.on === 'child_added')
+  toggle('comment-condition', COMMENTLESS_EVENTS.includes(rule.on))
   toggle('who-row', handlerType !== 'agent')
   toggle('tool-row', handlerType !== 'tool')
   toggle('hook-only', !hook)
@@ -133,9 +133,12 @@ function fillFields(root, rule) {
 
 // "direct" means a different thing per event: under the linked item for
 // child_added (the new child's parent), the linked item itself for
-// pre_dispatch (the turn's creative), so the option labels follow the event.
+// pre_dispatch (the turn's creative) and creative_completed (the completed
+// creative), so the option labels follow the event.
+const SCOPE_LABEL_KEYS = { pre_dispatch: 'pre_dispatch_scopes', creative_completed: 'completed_scopes' }
+
 export function labelScopes(select, event, labels) {
-  const scopes = event === 'pre_dispatch' ? labels?.pre_dispatch_scopes : labels?.scopes
+  const scopes = labels?.[SCOPE_LABEL_KEYS[event] || 'scopes']
   ;[...select.options].forEach(option => {
     if (typeof scopes?.[option.value] === 'string') option.textContent = scopes[option.value]
   })

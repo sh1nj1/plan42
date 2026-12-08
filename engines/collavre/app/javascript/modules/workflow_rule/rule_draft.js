@@ -27,8 +27,10 @@ export const HOOK_EVENTS = Object.keys(HOOK_HANDLERS)
 export const ROUTED_HANDLERS = ['agent', 'human', 'none']
 export const DECISION_HANDLERS = HOOK_HANDLERS.pre_dispatch
 export const handlerTypesFor = event => HOOK_HANDLERS[event] || ROUTED_HANDLERS
-// Events whose rules can narrow to the linked item's direct children.
-export const SCOPED_EVENTS = ['child_added', 'pre_dispatch']
+// Events whose rules can narrow to the linked item (or its direct children).
+export const SCOPED_EVENTS = ['child_added', 'creative_completed', 'pre_dispatch']
+// Events that carry no comment, so conditions on the comment never match them.
+export const COMMENTLESS_EVENTS = ['child_added', 'creative_completed']
 export const PR_URL_PATTERN = 'https://github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+'
 // Common credential shapes: OpenAI/Anthropic-style keys, GitHub tokens, AWS
 // access key ids and PEM private keys.
@@ -102,11 +104,11 @@ export function setHandlerType(rule, type) {
   return rule
 }
 
-// child_added carries no comment, so conditions on the comment never match it.
+// Conditions on the comment, dropped for COMMENTLESS_EVENTS.
 export const COMMENT_CONDITIONS = ['when.author_agent', 'when.body_contains', 'when.body_pattern']
 
-// Scope only applies to scoped events; other events drop it, and child_added
-// drops the comment conditions.
+// Scope only applies to scoped events; other events drop it, and commentless
+// events drop the comment conditions.
 // Moving to a hook event drops routing options and switches to the event's
 // first handler type unless the current one is allowed (pre_dispatch starts as
 // context, which saves nothing until its content is written, so picking the
@@ -116,7 +118,7 @@ export function setEvent(rule, event) {
   const wasHook = HOOK_EVENTS.includes(rule.on)
   rule.on = event
   let dropped = SCOPED_EVENTS.includes(event) ? [] : ['when.scope']
-  if (event === 'child_added') dropped = COMMENT_CONDITIONS
+  if (COMMENTLESS_EVENTS.includes(event)) dropped = COMMENT_CONDITIONS
   dropped.forEach(path => setPath(rule, path, undefined))
   if (HOOK_EVENTS.includes(event)) {
     ROUTING_OPTIONS.forEach(key => setPath(rule, key, undefined))
