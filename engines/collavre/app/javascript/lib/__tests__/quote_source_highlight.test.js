@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import { jest } from '@jest/globals'
+import { quotesForTrigger } from '../quote_trigger'
+import ListController from '../../controllers/comments/list_controller'
 import {
   HIGHLIGHT_NAME,
   PENDING_KEY,
@@ -12,7 +14,6 @@ import {
   applyPendingQuoteSource,
   clearQuoteSource,
   installQuoteSourceHighlight,
-  quotesForTrigger,
   resolveQuote,
 } from '../quote_source_highlight'
 
@@ -538,6 +539,89 @@ describe('a quote whose source is not on the page', () => {
       '<div class="comment-content"><blockquote>Omega</blockquote></div>')
     expect(() => click(item.querySelector('blockquote'))).not.toThrow()
     expect(window.Turbo.visit).toHaveBeenCalled()
+  })
+})
+
+describe('chat sources in older history', () => {
+  function setup() {
+    const item = message({ commentId: 12 }, '<div class="comment-content" data-rendered="true"><blockquote>old words</blockquote></div>')
+    const trigger = item.querySelector('blockquote')
+    const list = document.createElement('div')
+    list.append(item)
+    document.body.append(list)
+
+    const controller = new ListController({})
+    Object.defineProperties(controller, { element: { value: list }, listTarget: { value: list } })
+    controller.creativeId = 1
+    controller.prevMsgNavigator = { anchorId: null }
+    controller.fetchComments = jest.fn()
+    controller.recordRenderedAllTopicWatermarks = jest.fn()
+    controller.markCommentsRead = jest.fn()
+    let finished
+    list.addEventListener('quote-source:load-history', event => {
+      finished = controller.loadQuoteHistory(event)
+    })
+    return { controller, trigger, done: () => finished }
+  }
+
+  const comment = (id, text) =>
+    `<div class="comment-item" data-comment-id="${id}"><div class="comment-content">${text}</div></div>`
+
+  test('loads older pages and highlights the original passage and its quote together', async () => {
+    const { controller, trigger, done } = setup()
+    controller.fetchComments.mockResolvedValueOnce(comment(30, 'another message'))
+      .mockResolvedValueOnce(comment(12, 'some old words here'))
+
+    click(trigger)
+    await done()
+
+    expect(controller.fetchComments.mock.calls).toEqual([
+      [{ before_id: 70 }, { pagination: true }],
+      [{ before_id: 30 }, { pagination: true }],
+    ])
+    expect(trigger.classList.contains(TRIGGER_CLASS)).toBe(true)
+    expect(painted()).toEqual(['old words'])
+    expect(document.querySelector('[data-comment-id="12"]').scrollIntoView).toHaveBeenCalled()
+  })
+
+  test.each(['Escape', 'topic change'])('does not activate a source after %s', async action => {
+    const { controller, trigger, done } = setup()
+    let complete
+    controller.fetchComments.mockImplementation(() => new Promise(resolve => { complete = resolve }))
+
+    click(trigger)
+    if (action === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else controller.currentTopicId = '2'
+    complete(comment(12, 'old words'))
+    await done()
+
+    expect(controller.fetchComments).toHaveBeenCalledTimes(1)
+    expect(trigger.classList.contains(TRIGGER_CLASS)).toBe(false)
+    expect(painted()).toBeUndefined()
+  })
+
+  test.each(['', comment(10, 'different message')])('stops when the source cannot be reached (%s)', async html => {
+    const { controller, trigger, done } = setup()
+    controller.fetchComments.mockResolvedValue(html)
+
+    click(trigger)
+    await done()
+
+    expect(controller.fetchComments).toHaveBeenCalledTimes(1)
+    expect(painted()).toBeUndefined()
+  })
+
+  test('ends the request when loading history fails', async () => {
+    const { controller, trigger, done } = setup()
+    const error = new Error('offline')
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    controller.fetchComments.mockRejectedValue(error)
+
+    click(trigger)
+    await done()
+
+    expect(warn).toHaveBeenCalledWith('Failed to load quoted chat history', error)
+    expect(painted()).toBeUndefined()
   })
 })
 

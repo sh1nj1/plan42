@@ -1,3 +1,4 @@
+import { loadQuoteHistory } from '../../lib/quote_history'
 import { safeHtml } from '../../lib/html_escape.js'
 import { followTopicReference } from './topic_reference_navigation'
 import * as previousMessageNavigation from './previous_message_navigation'
@@ -268,6 +269,7 @@ export default class extends Controller {
   loadOlderComments() {
     return previousMessageNavigation.loadOlderComments.call(this)
   }
+  loadQuoteHistory = loadQuoteHistory
 
   loadNewerComments() {
     if (this.loadingNewer || this.allNewerLoaded || !this.creativeId) return
@@ -403,19 +405,14 @@ export default class extends Controller {
   }
 
   getMinId() {
-    // Standard: First element is oldest
-    const items = this.paginationItems()
-    if (items.length === 0) return null
-    const first = items[0]
-    return parseInt(first.dataset.commentId || first.dataset.changeSetId)
+    const first = this.paginationItems()[0]
+    return first ? parseInt(first.dataset.commentId || first.dataset.changeSetId) : null
   }
 
   getMaxId() {
-    // Standard: Last element is newest
     const items = this.paginationItems()
-    if (items.length === 0) return null
     const last = items[items.length - 1]
-    return parseInt(last.dataset.commentId || last.dataset.changeSetId)
+    return last ? parseInt(last.dataset.commentId || last.dataset.changeSetId) : null
   }
 
   paginationItems() {

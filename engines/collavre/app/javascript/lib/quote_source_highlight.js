@@ -11,6 +11,8 @@
 
 import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
+import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
+import { requestQuoteHistory } from './quote_history'
 import { isPlainLinkClick } from './utils/creative_link_navigation'
 
 export const HIGHLIGHT_NAME = 'quote-source'
@@ -20,16 +22,9 @@ export const PENDING_KEY = 'collavre:pending-quote-source'
 const PENDING_TTL_MS = 30000
 const PENDING_WAIT_MS = 8000
 
-const ITEM_SELECTOR = '.comment-has-quote-source'
-const TRIGGER_SELECTOR = [
-  `${ITEM_SELECTOR} .comment-content blockquote`,
-  `${ITEM_SELECTOR} .comment-quoted-block`,
-  `${ITEM_SELECTOR} .comment-creative-quote-source`,
-].join(', ')
 const ROW_SELECTOR = 'creative-tree-row'
 const CREATIVE_BODY_SELECTOR = '.creative-content, .creative-title-content'
 const COMMENT_BODY_SELECTOR = '.comment-content'
-const QUESTION_MARK = /^\s*❓\s*/u
 
 let state = null
 let stopPendingActivation = null
@@ -133,54 +128,6 @@ export function resolveQuote(quote, doc = document) {
     ? uniqueElements(segments.map(segment => segment.element))
     : ranges.length ? anchored : scope.slice(0, 1)
   return { segments, blocks }
-}
-
-function topBlockquotes(content) {
-  return [...content.querySelectorAll('blockquote')].filter((quote) => {
-    const outer = quote.parentElement.closest('blockquote')
-    return !outer || !content.contains(outer)
-  })
-}
-
-function quoteText(element) {
-  return element.textContent.replace(QUESTION_MARK, '').trim()
-}
-
-function payloadOf(item) {
-  try {
-    return JSON.parse(item.dataset.quoteSource || '{}')
-  } catch {
-    return {}
-  }
-}
-
-// The quotes a trigger stands for: its own quote for a blockquote, every
-// quote of the message for the source link or the legacy quoted block.
-export function quotesForTrigger(trigger) {
-  const item = trigger.closest(ITEM_SELECTOR)
-  if (!item) return { quotes: [], payload: {} }
-  const payload = payloadOf(item)
-  const kind = payload.creativeId ? 'creative' : 'comment'
-  const scopeId = payload.creativeId || payload.commentId
-  const anchors = (payload.anchors || []).map(anchor => ({
-    ...anchor,
-    scopeId: anchor.kind === kind ? scopeId : null,
-  }))
-  const legacy = text => ({ kind, text, ranges: [], scopeId })
-
-  if (trigger.tagName === 'BLOCKQUOTE') {
-    const content = trigger.closest(COMMENT_BODY_SELECTOR)
-    const text = quoteText(trigger)
-    const positional = anchors[topBlockquotes(content).indexOf(trigger)]
-    const matchesText = candidate => compactText(candidate?.text || '') === compactText(text)
-    const anchor = matchesText(positional) ? positional : anchors.find(matchesText) || positional
-    return { quotes: [anchor || legacy(text)], payload }
-  }
-
-  if (anchors.length) return { quotes: anchors, payload }
-  const firstQuote = item.querySelector(`${COMMENT_BODY_SELECTOR} blockquote`)
-  const text = payload.text || (firstQuote ? quoteText(firstQuote) : '')
-  return { quotes: text ? [legacy(text)] : [], payload }
 }
 
 function paint() {
@@ -331,7 +278,14 @@ function handleTrigger(event, trigger, doc, win) {
   clearQuoteSource()
   // The destination has its own chat, so only carry document sources across.
   const creativeQuotes = quotes.filter(quote => quote.kind === 'creative')
-  if (!creativeQuotes.length || !payload.url) return
+  if (!creativeQuotes.length || !payload.url) {
+    const options = { trigger, doc, win }
+    stopPendingActivation = requestQuoteHistory(quotes, trigger, win, {
+      hasSource: id => sourceElement('comment', id, doc),
+      retry: () => activateQuoteSource(quotes, options),
+    })
+    return
+  }
   storePending(creativeQuotes, win)
   if (!isLink) visit(payload.url, win)
 }
