@@ -95,6 +95,23 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "completed", status(:onboarding_configure_fcm, admin)
   end
 
+  test "saving Firebase completes the FCM card for every system admin" do
+    admin = users(:one)
+    other_admin = users(:three)
+    other_admin.update!(system_admin: true)
+    Collavre::UserNotice.seed!(other_admin, :onboarding_configure_fcm, :pending)
+    sign_in_as(admin, password: "password")
+
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      patch collavre.bulk_update_admin_integrations_path, params: {
+        integration_setting: { firebase_project_id: "demo-project", firebase_service_account_json: "{}" }
+      }
+    end
+    assert_equal "completed", status(:onboarding_configure_fcm, admin)
+    assert_equal "completed", status(:onboarding_configure_fcm, other_admin)
+    assert_nil status(:onboarding_configure_fcm, @owner)
+  end
+
   private
 
   def current_card(user = @owner)

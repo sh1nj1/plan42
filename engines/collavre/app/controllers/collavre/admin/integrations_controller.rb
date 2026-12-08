@@ -37,7 +37,7 @@ module Collavre
           end
         end
 
-        ActiveSupport::Notifications.instrument(OnboardingNotices::INTEGRATIONS_UPDATED, user: Current.user)
+        announce_integrations_updated
         flash[:notice] = t("collavre.admin.integrations.flash.updated")
         flash[:warning] = t("collavre.admin.integrations.flash.restart_required") if restart_required_changed
         redirect_to collavre.admin_integrations_path
@@ -50,6 +50,15 @@ module Collavre
       end
 
       private
+
+      # Integration settings are instance-wide, so every administrator's
+      # onboarding re-evaluates them, not only the one who saved.
+      def announce_integrations_updated
+        admins = Current.user.class.where(system_admin: true).where.not(id: Current.user.id)
+        [ Current.user, *admins ].each do |admin|
+          ActiveSupport::Notifications.instrument(OnboardingNotices::INTEGRATIONS_UPDATED, user: admin)
+        end
+      end
 
       def load_definition!
         @definition = Registry.instance.find(params[:key])

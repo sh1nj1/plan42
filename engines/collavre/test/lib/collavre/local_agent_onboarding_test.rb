@@ -61,15 +61,31 @@ module Collavre
 
     test "an unregistered Firebase setting reads as missing" do
       IntegrationSettings::Registry.instance.stub(:find, nil) do
-        assert_nil OnboardingNotices.fcm_setting(:firebase_project_id)
+        with_credentials({}) { assert_nil OnboardingNotices.fcm_setting(:firebase_project_id) }
+      end
+    end
+
+    test "Firebase configured in encrypted credentials counts as configured" do
+      stored = { %i[firebase project_id] => "demo", %i[fcm service_account_json] => "{}" }
+      with_fcm_settings({}, stored) do
+        assert_equal "demo", OnboardingNotices.fcm_setting(:firebase_project_id)
+        assert OnboardingNotices.fcm_configured?
       end
     end
 
     private
 
-    def with_fcm_settings(initial = {})
+    def with_fcm_settings(initial = {}, credentials = {})
       values = initial.dup
-      IntegrationSettings::Resolver.stub(:get, ->(key) { values[key] }) { yield values }
+      IntegrationSettings::Resolver.stub(:get, ->(key) { values[key] }) do
+        with_credentials(credentials) { yield values }
+      end
+    end
+
+    def with_credentials(stored)
+      fake = Object.new
+      fake.define_singleton_method(:dig) { |*path| stored[path] }
+      Rails.application.stub(:credentials, fake) { yield }
     end
   end
 end

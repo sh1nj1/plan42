@@ -13,6 +13,15 @@ module Collavre
     GATEWAY_CONNECTED = "agent_gateway_connected.collavre"
     INTEGRATIONS_UPDATED = "integration_settings_updated.collavre"
     FCM_WIF_KEYS = %i[fcm_wif_audience fcm_wif_credential_source].freeze
+    # The encrypted credentials paths config/fcm_configuration.rb falls back to.
+    FCM_CREDENTIALS = {
+      firebase_project_id: %i[firebase project_id],
+      firebase_service_account_json: %i[fcm service_account_json],
+      fcm_wif_audience: %i[fcm wif_audience],
+      fcm_wif_credential_source: %i[fcm wif_credential_source],
+      fcm_sender_id: %i[fcm sender_id],
+      google_application_credentials: %i[fcm google_application_credentials]
+    }.freeze
 
     module_function
 
@@ -108,10 +117,10 @@ module Collavre
       path.present? && File.exist?(path)
     end
 
+    # Same precedence as the FCM initializer: DB/ENV settings, then credentials.
     def fcm_setting(key)
-      return unless IntegrationSettings::Registry.instance.find(key)
-
-      IntegrationSettings::Resolver.get(key)
+      value = IntegrationSettings::Resolver.get(key) if IntegrationSettings::Registry.instance.find(key)
+      value.presence || Rails.application.credentials.dig(*FCM_CREDENTIALS.fetch(key))
     end
 
     def content_creation?(creative)
