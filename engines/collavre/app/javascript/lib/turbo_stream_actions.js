@@ -101,7 +101,11 @@ function handleCreated(creative) {
 
         // An insert can resequence existing siblings without broadcasting their
         // new positions. Job delivery can also differ from commit order.
-        document.dispatchEvent(new CustomEvent('creative-sync:refetch'))
+        const treeUrl = treeContainer.getAttribute('data-creatives--tree-url-value')
+        const params = new URL(treeUrl || '', window.location.origin).searchParams
+        // Chats are ordered by comment recency. Reloading would discard their loaded pages.
+        const isChatsFeed = params.get('comment') === 'true' && params.get('search_mode') !== 'tree'
+        if (!isChatsFeed) document.dispatchEvent(new CustomEvent('creative-sync:refetch'))
     }
     // If no targetContainer found, the creative is relevant but we can't determine
     // the exact insertion point — it will appear on next page load.

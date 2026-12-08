@@ -115,6 +115,29 @@ test('remote creates with stale sibling positions request the persisted list ord
   }
 })
 
+test.each([
+  ['/creatives?comment=true', 0],
+  ['/creatives?comment=true&search_mode=tree', 1],
+])('remote create preserves in-place insertion for %s', (url, reloadCount) => {
+  const container = renderEmptyTreeForParent(42)
+  container.setAttribute('data-creatives--tree-url-value', url)
+  container.insertAdjacentHTML('beforeend', '<creative-tree-row creative-id="5" parent-id="42" sequence="0"></creative-tree-row>')
+  const refetch = jest.fn()
+  document.addEventListener('creative-sync:refetch', refetch)
+
+  try {
+    dispatchCreativeTreeStream({
+      action: 'created',
+      creative: { id: 7, parent_id: 42, sequence: 1, previous_sibling_id: 5 },
+    })
+
+    expect(container.querySelector('creative-tree-row[creative-id="7"]')).not.toBeNull()
+    expect(refetch).toHaveBeenCalledTimes(reloadCount)
+  } finally {
+    document.removeEventListener('creative-sync:refetch', refetch)
+  }
+})
+
 test('remote created streams clear the empty-state placeholder', () => {
   const container = renderEmptyTreeForParent(42)
 
