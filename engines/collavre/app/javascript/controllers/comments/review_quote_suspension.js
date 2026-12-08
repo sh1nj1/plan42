@@ -30,14 +30,25 @@ export function suspendReviewQuotes(form, textareaValue = null) {
   if (form._reviewStore.suspend(textareaValue)) render(form)
 }
 
-export function resumeReviewQuotes(form) {
-  const text = form._reviewStore.resume()
-  if (text === null) return
+// Text typed while a command is in flight. Draft saving is off while quotes
+// are set aside, and settling the command resets the textarea, so it is kept
+// here and handed to the review when the quotes come back.
+const typedDuringCommand = new WeakMap()
+
+function joinFeedback(feedback, typed) {
+  return feedback ? `${feedback}\n${typed}` : typed
+}
+
+export function resumeReviewQuotes(form, typed = null) {
+  const saved = form._reviewStore.resume()
+  if (saved === null) return
   // The textarea belongs to the review again: put back its saved feedback even
   // if cancelling an edit restored the ordinary draft first. That draft stays
   // in storage (drafts are not saved while quotes exist) and returns when the
   // review is sent.
+  const text = typed === null ? saved : joinFeedback(saved, typed)
   form.textareaTarget.value = text
+  if (typed !== null) form._reviewStore.saveTextarea(text)
   render(form)
   form.element.dispatchEvent(new CustomEvent(REVIEW_RESUMED_EVENT))
 }
@@ -62,15 +73,28 @@ export function installReviewQuoteSuspension(form) {
     return original.apply(this, args)
   })
   wrap(form, 'handleSend', original => function (event) {
-    if (isCommandSubmission(this, event)) suspendReviewQuotes(this)
+    if (isCommandSubmission(this, event)) {
+      suspendReviewQuotes(this)
+      if (this._reviewStore.isSuspended) {
+        typedDuringCommand.set(this, { sent: this.textareaTarget.value, typed: null })
+      }
+    }
     return original.call(this, event)
   }, form.submitTarget)
+  form.textareaTarget.addEventListener('input', () => {
+    const pending = typedDuringCommand.get(form)
+    if (pending) pending.typed = form.textareaTarget.value
+  })
   wrap(form, 'handleCancel', original => function (event) {
     original.call(this, event)
     resumeReviewQuotes(this)
   }, form.hasCancelTarget ? form.cancelTarget : null)
   // An edit or a command has gone out (or failed); a new edit keeps them aside.
   form.element.addEventListener(SUBMIT_SETTLED_EVENT, () => {
-    if (!form.editingId) resumeReviewQuotes(form)
+    if (form.editingId) return
+    const pending = typedDuringCommand.get(form)
+    typedDuringCommand.delete(form)
+    const typed = pending?.typed?.trim() && pending.typed !== pending.sent ? pending.typed : null
+    resumeReviewQuotes(form, typed)
   })
 }

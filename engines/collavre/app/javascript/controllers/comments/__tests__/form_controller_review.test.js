@@ -1031,6 +1031,45 @@ describe('FormController - Review Quote Chips', () => {
       expect(chatDrafts.get('123')).toBe('ordinary draft')
       expect(getQuotes(controller).map(q => q.creativeId)).toEqual([11])
     })
+
+    const typeWhileCommandIsInFlight = (text) => {
+      controller.textareaTarget.value = text
+      controller.textareaTarget.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+
+    test('text typed while a command is in flight becomes the slide feedback', async () => {
+      window.localStorage.clear()
+      chatDrafts.set('123', 'ordinary draft')
+      controller._drafts._activeDraftKey = '123'
+      controller.textareaTarget.value = 'ordinary draft'
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      typeWhileCommandIsInFlight('Make the title shorter')
+      await settle()
+
+      expect(controller.textareaTarget.value).toBe('Make the title shorter')
+      expect(controller._reviewStore.activeQuote.feedback).toBe('Make the title shorter')
+      expect(chatDrafts.get('123')).toBe('ordinary draft')
+    })
+
+    test('text typed while a command is in flight survives its failure', async () => {
+      fetchMock.mockImplementation(() => Promise.reject(new Error('offline')))
+      quoteSlide(controller, 11, 'Slide two')
+      controller._reviewStore.saveTextarea('Too long')
+      controller.textareaTarget.value = '/compress'
+
+      controller.handleSend(new Event('click'))
+      typeWhileCommandIsInFlight('Also fix the chart')
+      await settle()
+      expect(controller._reviewStore.isSuspended).toBe(true) // until the error is dismissed
+      document.querySelector('dialog button').click()
+      await settle()
+
+      expect(controller.textareaTarget.value).toBe('Too long\nAlso fix the chart')
+      expect(controller._reviewStore.activeQuote.feedback).toBe('Too long\nAlso fix the chart')
+    })
   })
 
   describe('sending a question quote', () => {

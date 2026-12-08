@@ -127,7 +127,7 @@ describe('installSlideChatBridge', () => {
     const quotes = []
     const form = {
       creativeId: '3',
-      textareaTarget: { value: '' },
+      textareaTarget: document.createElement('textarea'),
       _reviewStore: { quotes, saveTextarea: jest.fn() },
       element: document.createElement('div'),
       submitTarget: document.createElement('button'),
@@ -204,7 +204,7 @@ describe('installSlideChatBridge', () => {
     const quotes = []
     const form = {
       creativeId: '3',
-      textareaTarget: { value: '' },
+      textareaTarget: document.createElement('textarea'),
       _reviewStore: { quotes, saveTextarea: jest.fn() },
       element: document.createElement('div'),
       submitTarget: document.createElement('button'),

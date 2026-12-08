@@ -21,7 +21,7 @@ function buildForm({ cancel = true } = {}) {
     cancelTarget,
     hasCancelTarget: cancel,
     editingId: null,
-    textareaTarget: { value: '' },
+    textareaTarget: document.createElement('textarea'),
     _reviewStore: new ReviewQuotesStore(),
     _renderReviewQuoteChips: jest.fn(),
     _updateSubmitButton: jest.fn(),
@@ -167,5 +167,75 @@ describe('review quote suspension', () => {
     form.handleSend(new Event('click'))
 
     expect(form.calls).toEqual([['send', false, null]])
+  })
+
+  describe('text typed while a command is in flight', () => {
+    const type = (form, text) => {
+      form.textareaTarget.value = text
+      form.textareaTarget.dispatchEvent(new Event('input'))
+    }
+
+    test.each([
+      ['', 'New thought', 'New thought'],
+      ['Shorten it', 'New thought', 'Shorten it\nNew thought'],
+    ])('feedback %p plus typed %p resumes as %p', (feedback, typed, expected) => {
+      const form = buildForm()
+      installReviewQuoteSuspension(form)
+      quote(form, feedback)
+      form._reviewStore.saveTextarea(feedback)
+      form.textareaTarget.value = '/compress'
+      form.submitTarget.click()
+      type(form, typed)
+      form.textareaTarget.value = '' // the send resets the form
+
+      settle(form)
+
+      expect(form.textareaTarget.value).toBe(expected)
+      expect(form._reviewStore.activeQuote.feedback).toBe(expected)
+    })
+
+    test.each([
+      ['untouched', null],
+      ['left as the command', '/compress'],
+      ['blank', '   '],
+    ])('is ignored when %s', (_label, typed) => {
+      const form = buildForm()
+      installReviewQuoteSuspension(form)
+      quote(form, 'Shorten it')
+      form._reviewStore.saveTextarea('Shorten it')
+      form.textareaTarget.value = '/compress'
+      form.submitTarget.click()
+      if (typed !== null) type(form, typed)
+
+      settle(form)
+
+      expect(form.textareaTarget.value).toBe('Shorten it')
+    })
+
+    test('typing outside a command is not tracked', () => {
+      const form = buildForm()
+      installReviewQuoteSuspension(form)
+      quote(form, 'Shorten it')
+      type(form, 'Shorten it more')
+      form.startEditing({ id: 7, content: 'Old message' })
+      form.editingId = null
+
+      settle(form)
+
+      expect(form.textareaTarget.value).toBe('Shorten it more')
+    })
+
+    test('a command with no quotes to set aside is not tracked', () => {
+      const form = buildForm()
+      installReviewQuoteSuspension(form)
+      form.textareaTarget.value = '/compress'
+      form.submitTarget.click()
+      type(form, 'Hello')
+
+      settle(form)
+
+      expect(form.textareaTarget.value).toBe('Hello')
+      expect(form._reviewStore.isEmpty).toBe(true)
+    })
   })
 })
