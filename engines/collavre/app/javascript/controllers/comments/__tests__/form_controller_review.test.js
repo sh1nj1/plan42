@@ -5,7 +5,7 @@
 import { jest } from '@jest/globals'
 import { Application } from '@hotwired/stimulus'
 import FormController from '../form_controller'
-import { quoteSlide } from '../slide_quote'
+import { quoteSlide, quoteSlideSelection } from '../slide_quote'
 import CommentController from '../../comment_controller'
 
 // jsdom has no CSS.escape; creative_quote uses it to build row selectors.
@@ -181,6 +181,51 @@ describe('FormController - Review Quote Chips', () => {
       quoteSlide(controller, 11, 'Slide two')
 
       expect(getQuotes(controller).map(q => q.commentId || q.creativeId)).toEqual([42, 11])
+    })
+  })
+
+  describe('quoteSlideSelection (part of a slide)', () => {
+    const ranges = [ { id: 11, start: 0, end: 5, text: 'Slide' } ]
+
+    test('takes the place of the slide quote still without feedback', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      quoteSlideSelection(controller, 11, 'Slide', { label: 'Slide 2', ancestorIds: [ '11', '10' ], kind: 'question', ranges })
+
+      expect(getQuotes(controller)).toEqual([
+        expect.objectContaining({ creativeId: 11, text: 'Slide', type: 'question', label: 'Slide 2', ancestorIds: [ '11', '10' ], ranges }),
+      ])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+
+      // Paging away keeps the pick; it is not a slide quote that gives way.
+      quoteSlide(controller, 12, 'Slide three')
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Slide', 'Slide three' ])
+    })
+
+    test('keeps a commented slide quote and other slides\' quotes', () => {
+      quoteSlide(controller, 11, 'Slide two')
+      controller.textareaTarget.value = 'Shorten it'
+      quoteSlideSelection(controller, 11, 'two')
+
+      expect(getQuotes(controller).map(q => [ q.text, q.feedback, q.type ])).toEqual([
+        [ 'Slide two', 'Shorten it', 'review' ], [ 'two', '', 'review' ],
+      ])
+    })
+
+    test('activates a pick it already shows instead of adding it again', () => {
+      quoteSlideSelection(controller, 11, 'Slide')
+      controller.textareaTarget.value = 'Why?'
+      quoteSlide(controller, 12, 'Slide three')
+      quoteSlideSelection(controller, 11, 'Slide')
+
+      expect(getQuotes(controller).map(q => q.text)).toEqual([ 'Slide', 'Slide three' ])
+      expect(getActiveId(controller)).toBe(getQuotes(controller)[0].id)
+      expect(controller.textareaTarget.value).toBe('Why?')
+    })
+
+    test('ignores a pick without slide or text', () => {
+      quoteSlideSelection(controller, null, 'Slide')
+      quoteSlideSelection(controller, 11, '')
+      expect(getQuotes(controller)).toHaveLength(0)
     })
   })
 

@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals'
 import { installSlideChat, slideAncestorIds, slideLabel, slideQuoteText } from '../slide_chat'
-import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
+import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../../lib/slide_chat_messages'
 
 function renderSlideView({ chat = true, ids = '10,11,12', parents = ',10,11', initialIndex = '1' } = {}) {
   document.body.className = ''
@@ -10,9 +10,7 @@ function renderSlideView({ chat = true, ids = '10,11,12', parents = ',10,11', in
     </div>
     ${chat ? `<button id="slide-chat-toggle" aria-expanded="false">💬</button>
     <aside id="slide-chat" hidden data-src="/creatives/10/comments/fullscreen?slide_chat=1"
-           data-slide-label="Slide %{number}" data-frame-title="Chat">
-      <button data-slide-chat-close>×</button>
-    </aside>` : ''}
+           data-slide-label="Slide %{number}" data-frame-title="Chat"></aside>` : ''}
   `
 }
 
@@ -74,7 +72,7 @@ describe('installSlideChat', () => {
     expect(install()).toBeNull()
   })
 
-  test('opens the panel with the chat frame and closes it again', () => {
+  test('opens the panel with the chat frame and closes it from the chat', () => {
     renderSlideView()
     const api = install()
     const toggle = document.getElementById('slide-chat-toggle')
@@ -88,7 +86,7 @@ describe('installSlideChat', () => {
     expect(frameOf().getAttribute('src')).toBe('/creatives/10/comments/fullscreen?slide_chat=1')
     expect(frameOf().title).toBe('Chat')
 
-    panel.querySelector('[data-slide-chat-close]').click()
+    messageFrom(stubFrameWindow(), { type: CLOSE_MESSAGE })
     expect(api.open).toBe(false)
     expect(document.body.classList.contains('slide-chat-open')).toBe(false)
 
@@ -249,5 +247,78 @@ describe('installSlideChat', () => {
 
     messageFrom(frameWindow, { type: READY_MESSAGE })
     expect(frameWindow.postMessage.mock.calls[0][0]).toMatchObject({ creativeId: 10, label: 'Slide 1' })
+  })
+})
+
+describe('quoting a selection from the slide', () => {
+  const pick = { kind: 'question', text: 'body', ranges: [ { start: 13, end: 17, text: 'body' } ] }
+  const selectionMessage = {
+    type: QUOTE_MESSAGE, creativeId: 11, ancestorIds: [ '11', '10' ], label: 'Slide 2', text: 'body',
+    selection: { kind: 'question', ranges: [ { id: 11, start: 13, end: 17, text: 'body' } ] },
+  }
+  const sentTypes = frameWindow => frameWindow.postMessage.mock.calls.map(([ message ]) => message.selection ? 'selection' : 'slide')
+
+  test('opens a closed chat and quotes the pick after the slide, again after each reset', () => {
+    renderSlideView()
+    const api = install()
+    api.quoteSelection(pick)
+    expect(api.open).toBe(true)
+    const frameWindow = stubFrameWindow()
+
+    messageFrom(frameWindow, { type: READY_MESSAGE, sent: false })
+    expect(frameWindow.postMessage.mock.calls[1][0]).toEqual(selectionMessage)
+    messageFrom(frameWindow, { type: READY_MESSAGE, sent: false })
+    expect(sentTypes(frameWindow)).toEqual([ 'slide', 'selection', 'slide', 'selection' ])
+
+    // Once sent, the pick is done.
+    messageFrom(frameWindow, { type: READY_MESSAGE, sent: true })
+    expect(sentTypes(frameWindow)).toEqual([ 'slide', 'selection', 'slide', 'selection', 'slide' ])
+  })
+
+  test('goes straight to a ready chat, and is dropped when the slide changes', () => {
+    renderSlideView()
+    const api = install()
+    document.getElementById('slide-chat-toggle').click()
+    const frameWindow = stubFrameWindow()
+    messageFrom(frameWindow, { type: READY_MESSAGE })
+    frameWindow.postMessage.mockClear()
+
+    api.quoteSelection({ kind: 'review', text: 'title' })
+    expect(frameWindow.postMessage.mock.calls[0][0]).toMatchObject({ creativeId: 11, text: 'title', selection: { kind: 'review', ranges: [] } })
+
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 11, index: 1, total: 3 } }))
+    expect(sentTypes(frameWindow)).toEqual([ 'selection', 'slide' ])
+    messageFrom(frameWindow, { type: READY_MESSAGE })
+    expect(sentTypes(frameWindow)).toEqual([ 'selection', 'slide', 'slide', 'selection' ])
+
+    frameWindow.postMessage.mockClear()
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 12, index: 2, total: 3 } }))
+    messageFrom(frameWindow, { type: READY_MESSAGE })
+    expect(sentTypes(frameWindow)).toEqual([ 'slide', 'slide' ])
+  })
+
+  test('ignores an empty pick or a deck without slides', () => {
+    renderSlideView()
+    const api = install()
+    api.quoteSelection({ kind: 'review', text: '' })
+    expect(api.open).toBe(false)
+
+    api.destroy()
+    renderSlideView({ ids: '' })
+    chat = installSlideChat()
+    chat.quoteSelection(pick)
+    expect(chat.open).toBe(false)
+  })
+
+  test('installs the selection popup with the chat, and removes it with it', () => {
+    renderSlideView()
+    const api = install()
+    expect(api.selection).not.toBeNull()
+    api.selection.onPick({ kind: 'review', text: 'body' })
+    expect(api.open).toBe(true)
+    const destroy = jest.spyOn(api.selection, 'destroy')
+    api.destroy()
+    expect(destroy).toHaveBeenCalled()
+    chat = null
   })
 })

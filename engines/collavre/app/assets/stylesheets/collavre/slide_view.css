@@ -331,17 +331,34 @@
   border: 0;
 }
 
-.slide-chat-close {
-  position: absolute;
-  top: var(--space-1);
-  left: calc(-1 * var(--space-6));
-  width: var(--space-5);
-  height: var(--space-5);
+/* Review / Ask under a selection in the slide (modules/slide_selection); the
+   chat's own popup styles live in the chat page, not in this layout. */
+.quote-selection-popup {
+  position: fixed;
+  z-index: 30;
+  padding: 0.3em;
   border: 1px solid var(--border-color);
-  border-radius: 50%;
-  background: var(--surface-bg);
-  color: var(--text-color);
+  border-radius: var(--radius-2);
+  background: var(--surface-section);
+  box-shadow: var(--shadow-3);
+}
+
+.quote-selection-popup ul {
+  display: flex;
+  gap: 0.2em;
+}
+
+.quote-selection-popup .common-popup-item {
+  padding: 0.3em 0.8em;
+  border-radius: var(--radius-2);
+  font-size: 0.85em;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.quote-selection-popup .common-popup-item:hover,
+.quote-selection-popup .common-popup-item.active {
+  background: var(--surface-hover);
 }
 
 body.slide-chat-open #slide-view {
@@ -361,12 +378,6 @@ body.slide-chat-open #slide-controls {
     border-left: 0;
     border-top: 1px solid var(--border-color);
     box-shadow: 0 -4px 16px rgb(0 0 0 / 15%);
-  }
-
-  .slide-chat-close {
-    top: calc(-1 * var(--space-6));
-    left: auto;
-    right: var(--space-2);
   }
 
   /* The slide fits the space above the sheet instead of hiding behind it. */

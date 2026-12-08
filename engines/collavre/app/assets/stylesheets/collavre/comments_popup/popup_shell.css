@@ -309,9 +309,13 @@ body.chat-fullscreen {
     margin-right: 0.5em;
 }
 
-/* Chat embedded in the slide view's chat panel (lib/slide_chat_bridge): the
-   panel owns closing, so the popup keeps only its conversation controls. */
-.slide-chat-embedded #comments-popup .comments-popup-fullscreen,
-.slide-chat-embedded #comments-popup .popup-close-btn {
+/* Chat embedded in the slide view's chat panel (lib/slide_chat_bridge): it
+   always fills the panel, and its close button closes the panel. */
+.slide-chat-embedded #comments-popup .comments-popup-fullscreen {
   display: none;
+}
+
+/* Fullscreen hides the close button inline; the panel still needs it. */
+.slide-chat-embedded #comments-popup .popup-close-btn {
+  display: inline-flex !important;
 }

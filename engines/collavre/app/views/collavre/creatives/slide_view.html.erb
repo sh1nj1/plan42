@@ -24,10 +24,11 @@
   <aside id="slide-chat" hidden aria-label="<%= t('collavre.creatives.slide_view.chat') %>"
          data-src="<%= fullscreen_creative_comments_path(@creative, slide_chat: 1) %>"
          data-slide-label="<%= t('collavre.creatives.slide_view.slide_label', number: '%{number}') %>"
-         data-frame-title="<%= t('collavre.creatives.slide_view.chat') %>">
-    <button type="button" class="slide-chat-close" data-slide-chat-close
-            aria-label="<%= t('collavre.creatives.slide_view.close_chat') %>">×</button>
-  </aside>
+         data-frame-title="<%= t('collavre.creatives.slide_view.chat') %>"
+         data-review-button-text="<%= t('collavre.comments.review_button') %>"
+         data-ask-button-text="<%= t('collavre.comments.ask_button') %>"
+         data-review-button-hint="<%= t('collavre.comments.review_button_hint') %>"
+         data-ask-button-hint="<%= t('collavre.comments.ask_button_hint') %>"></aside>
 <% end %>
 <div id="slide-swipe">
   <div id="slide-caption"><%= initial_prompt %></div>

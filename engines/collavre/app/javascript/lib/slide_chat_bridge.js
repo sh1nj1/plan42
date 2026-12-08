@@ -3,14 +3,15 @@
 // slide the parent shows and tells the parent when a creative changed, so an
 // agent's edit to the slide appears without leaving the chat.
 
-import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
-import { quoteSlide } from '../controllers/comments/slide_quote'
+import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from './slide_chat_messages'
+import { quoteSlide, quoteSlideSelection } from '../controllers/comments/slide_quote'
 
 export const EMBEDDED_CLASS = 'slide-chat-embedded'
 export const CREATIVE_SYNCED_EVENT = 'collavre:creative-synced'
 const HISTORY_APPLIED_EVENT = 'creative-history:applied'
 const LIST_LOADED_EVENT = 'comments--list:loaded'
 const SUBMIT_SETTLED_EVENT = 'comments--form:submit-settled'
+const CLOSE_BUTTON_SELECTOR = '#close-comments-btn'
 
 export function isSlideChatFrame(win = window) {
   if (win.parent === win) return false
@@ -70,8 +71,19 @@ export function installSlideChatBridge(win = window) {
     const data = event.data || {}
     if (data.type !== QUOTE_MESSAGE) return
     const form = slideChatForm(win)
-    if (form) quoteSlide(form, data.creativeId, data.text, { label: data.label, ancestorIds: data.ancestorIds })
+    if (!form) return
+    const options = { label: data.label, ancestorIds: data.ancestorIds }
+    if (data.selection) quoteSlideSelection(form, data.creativeId, data.text, { ...options, ...data.selection })
+    else quoteSlide(form, data.creativeId, data.text, options)
   }, { signal })
+
+  // The chat's own close button closes the panel instead of the chat page.
+  doc.addEventListener('click', (event) => {
+    if (!event.target?.closest?.(CLOSE_BUTTON_SELECTOR)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    post({ type: CLOSE_MESSAGE })
+  }, { signal, capture: true })
 
   doc.addEventListener(CREATIVE_SYNCED_EVENT, (event) => {
     const creativeIds = syncedCreativeIds(event.detail?.creative)
@@ -84,11 +96,11 @@ export function installSlideChatBridge(win = window) {
   // Opening the chat, switching its topic or sending a message resets the form,
   // quotes included, so each asks the slide view to quote its slide again. The
   // form's submit event does not bubble; capture still sees it.
-  const requestQuote = () => {
-    if (slideChatForm(win)) post({ type: READY_MESSAGE })
+  const requestQuote = (sent) => {
+    if (slideChatForm(win)) post({ type: READY_MESSAGE, sent })
   }
-  doc.addEventListener(LIST_LOADED_EVENT, requestQuote, { signal })
-  doc.addEventListener(SUBMIT_SETTLED_EVENT, requestQuote, { signal, capture: true })
+  doc.addEventListener(LIST_LOADED_EVENT, () => requestQuote(false), { signal })
+  doc.addEventListener(SUBMIT_SETTLED_EVENT, () => requestQuote(true), { signal, capture: true })
 
   doc.addEventListener('keydown', (event) => {
     const step = slideStep(event)

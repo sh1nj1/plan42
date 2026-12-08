@@ -184,7 +184,6 @@ en:
       slide_view:
         go_to_creative: Go to Creative
         chat: "Chat about this slide"
-        close_chat: "Close chat"
         slide_label: "Slide %{number}"
     inbox:
       default_name: Inbox

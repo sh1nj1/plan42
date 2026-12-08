@@ -5,8 +5,14 @@
 //   slide view  --quote-->         chat: quote the slide on screen
 //   chat        --slide-updated--> slide view: reload it when it changed
 //   chat        --navigate-->      slide view: ← / → from the chat input
+//   chat        --close-->         slide view: the chat's own close button
+//   chat        --ready-->         slide view: quote again (input was reset)
+//
+// A part of the slide picked with Review / Ask (modules/slide_selection) goes
+// to the chat as its own quote, opening the chat first when it is closed.
 
-import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../lib/slide_chat_messages'
+import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../lib/slide_chat_messages'
+import { installSlideSelection } from './slide_selection'
 
 const QUOTE_LENGTH = 500
 
@@ -59,6 +65,7 @@ class SlideChat {
     this.frame = null
     this.ready = false
     this.slide = initialSlide(doc)
+    this.picked = null
     this.listening = new doc.defaultView.AbortController()
   }
 
@@ -69,7 +76,6 @@ class SlideChat {
   listen() {
     const signal = this.listening.signal
     this.toggle.addEventListener('click', () => this.setOpen(!this.open), { signal })
-    this.panel.querySelector('[data-slide-chat-close]')?.addEventListener('click', () => this.setOpen(false), { signal })
     this.doc.addEventListener('slide-view:changed', (event) => this.showing(event.detail), { signal })
     this.win.addEventListener('message', (event) => this.receive(event), { signal })
     return this
@@ -90,20 +96,40 @@ class SlideChat {
 
   showing(slide) {
     this.slide = slide
+    if (String(this.picked?.slide.id) !== String(slide?.id)) this.picked = null
     if (this.open) this.quoteCurrentSlide()
   }
 
   receive(event) {
     if (event.origin !== this.win.location.origin || !this.frame || event.source !== this.frame.contentWindow) return
     const data = event.data || {}
-    if (data.type === READY_MESSAGE) {
-      this.ready = true
-      if (this.open) this.quoteCurrentSlide()
-    } else if (data.type === UPDATED_MESSAGE && updatesSlide(data, this.slide)) {
-      this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:reload'))
-    } else if (data.type === NAVIGATE_MESSAGE && (data.step === 1 || data.step === -1)) {
-      this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:navigate', { detail: { step: data.step } }))
+    this.handlers[data.type]?.call(this, data)
+  }
+
+  get handlers() {
+    return {
+      [READY_MESSAGE]: this.chatReady,
+      [CLOSE_MESSAGE]: () => this.setOpen(false),
+      [UPDATED_MESSAGE]: this.slideUpdated,
+      [NAVIGATE_MESSAGE]: this.navigate,
     }
+  }
+
+  chatReady(data) {
+    this.ready = true
+    // Sending clears the chat input; a selection already sent is done.
+    if (data.sent) this.picked = null
+    if (this.open) this.quoteCurrentSlide()
+    this.flushSelection()
+  }
+
+  slideUpdated(data) {
+    if (updatesSlide(data, this.slide)) this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:reload'))
+  }
+
+  navigate(data) {
+    if (data.step !== 1 && data.step !== -1) return
+    this.doc.dispatchEvent(new this.win.CustomEvent('slide-view:navigate', { detail: { step: data.step } }))
   }
 
   ensureFrame() {
@@ -118,13 +144,36 @@ class SlideChat {
   quoteCurrentSlide() {
     if (!this.frame || !this.ready || !this.slide) return
     const label = slideLabel(this.panel.dataset.slideLabel, this.slide.index)
-    this.frame.contentWindow?.postMessage({
-      type: QUOTE_MESSAGE,
-      creativeId: this.slide.id,
-      ancestorIds: slideAncestorIds(this.doc, this.slide.id),
-      label,
-      text: slideQuoteText(this.contentEl) || label,
-    }, this.win.location.origin)
+    this.post({ type: QUOTE_MESSAGE, ...this.slideTarget(), label, text: slideQuoteText(this.contentEl) || label })
+  }
+
+  // A part of the slide on screen, picked as `kind` ('review' | 'question').
+  // The chat input resets while the chat opens or switches topic, so the pick
+  // is quoted again after the slide's own quote each time, until it is sent or
+  // the slide changes; the chat skips a pick it already shows.
+  quoteSelection({ kind, text, ranges = [] }) {
+    if (!this.slide || !text) return
+    this.picked = { kind, text, ranges, slide: this.slide }
+    if (!this.open) this.setOpen(true)
+    this.flushSelection()
+  }
+
+  flushSelection() {
+    const pick = this.picked
+    if (!pick || !this.frame || !this.ready || !this.open) return
+    const label = slideLabel(this.panel.dataset.slideLabel, pick.slide.index)
+    this.post({
+      type: QUOTE_MESSAGE, ...this.slideTarget(pick.slide), label, text: pick.text,
+      selection: { kind: pick.kind, ranges: pick.ranges.map(range => ({ id: pick.slide.id, ...range })) },
+    })
+  }
+
+  slideTarget(slide = this.slide) {
+    return { creativeId: slide.id, ancestorIds: slideAncestorIds(this.doc, slide.id) }
+  }
+
+  post(message) {
+    this.frame.contentWindow?.postMessage(message, this.win.location.origin)
   }
 }
 
@@ -132,7 +181,14 @@ export function installSlideChat(doc = document, win = window) {
   const panel = doc.getElementById('slide-chat')
   const toggle = doc.getElementById('slide-chat-toggle')
   if (!panel || !toggle) return null
-  return new SlideChat(doc, win, panel, toggle).listen()
+  const chat = new SlideChat(doc, win, panel, toggle).listen()
+  chat.selection = installSlideSelection(doc, win, panel.dataset, pick => chat.quoteSelection(pick))
+  const destroy = chat.destroy.bind(chat)
+  chat.destroy = () => {
+    chat.selection?.destroy()
+    destroy()
+  }
+  return chat
 }
 
 document.addEventListener('DOMContentLoaded', () => installSlideChat())

@@ -61,6 +61,11 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
       panel = panels.first
       assert_equal collavre.fullscreen_creative_comments_path(@root, slide_chat: 1), panel["data-src"]
       assert_equal "Slide %{number}", panel["data-slide-label"]
+      # Review / Ask labels for a selection in the slide (modules/slide_selection).
+      assert_equal I18n.t("collavre.comments.review_button"), panel["data-review-button-text"]
+      assert_equal I18n.t("collavre.comments.ask_button"), panel["data-ask-button-text"]
+      assert_equal I18n.t("collavre.comments.review_button_hint"), panel["data-review-button-hint"]
+      assert_equal I18n.t("collavre.comments.ask_button_hint"), panel["data-ask-button-hint"]
     end
   end
 

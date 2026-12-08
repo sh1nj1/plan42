@@ -8,7 +8,7 @@ import {
   slideStep,
   syncedCreativeIds,
 } from '../slide_chat_bridge'
-import { NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
+import { CLOSE_MESSAGE, NAVIGATE_MESSAGE, QUOTE_MESSAGE, READY_MESSAGE, UPDATED_MESSAGE } from '../slide_chat_messages'
 
 const ORIGIN = window.location.origin
 
@@ -177,7 +177,7 @@ describe('installSlideChatBridge', () => {
 
     renderPopup()
     document.dispatchEvent(new window.CustomEvent('comments--list:loaded'))
-    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
+    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE, sent: false }, ORIGIN)
   })
 
   test('asks for the slide quote again once a message is sent', () => {
@@ -186,7 +186,45 @@ describe('installSlideChatBridge', () => {
     renderPopup()
 
     document.getElementById('comments-popup').dispatchEvent(new window.CustomEvent('comments--form:submit-settled'))
-    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE }, ORIGIN)
+    expect(win.parent.postMessage).toHaveBeenCalledWith({ type: READY_MESSAGE, sent: true }, ORIGIN)
+  })
+
+  test('quotes a part of the slide picked in the slide view', () => {
+    renderPopup()
+    const quotes = []
+    const form = {
+      creativeId: '3',
+      textareaTarget: { value: '' },
+      _reviewStore: { quotes, saveTextarea: jest.fn() },
+      appendReviewQuote: jest.fn((commentId, text, options) => quotes.push({ id: 1, text, ...options })),
+    }
+    const win = frameWindow({ form })
+    bridge = installSlideChatBridge(win)
+    const ranges = [ { id: 11, start: 0, end: 5, text: 'Title' } ]
+
+    messageFrom(win.parent, {
+      type: QUOTE_MESSAGE, creativeId: 11, ancestorIds: [ '11' ], text: 'Title', label: 'Slide 2',
+      selection: { kind: 'question', ranges },
+    })
+
+    expect(form.appendReviewQuote).toHaveBeenCalledWith(null, 'Title', {
+      type: 'question', creativeId: 11, label: 'Slide 2', ancestorIds: [ '11' ], ranges,
+    })
+  })
+
+  test('closes the slide view\'s panel from the chat\'s close button', () => {
+    const win = frameWindow()
+    bridge = installSlideChatBridge(win)
+    document.body.innerHTML = '<button id="close-comments-btn"><span>×</span></button><button id="other">x</button>'
+    const closed = jest.fn()
+    document.getElementById('close-comments-btn').addEventListener('click', closed)
+
+    document.querySelector('#close-comments-btn span').click()
+    document.getElementById('other').click()
+    document.dispatchEvent(new window.Event('click'))
+
+    expect(closed).not.toHaveBeenCalled()
+    expect(win.parent.postMessage.mock.calls).toEqual([ [ { type: CLOSE_MESSAGE }, ORIGIN ] ])
   })
 
   test('asks the slide view to page on ← / → from an empty chat input', () => {
