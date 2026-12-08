@@ -84,6 +84,6 @@ en:
 
           1. Find the deck: the creative this PR is linked to, or its nearest ancestor of type deck.
           2. Read the merged change with `github_pr_details` and `github_pr_diff`, and compare it with the deck's slides.
-          3. Wherever the implementation differs from a slide, revise that slide to match what was built, following the template's slide rules, and set its progress to 0 so it is approved again. Change only what differs.
+          3. Wherever the implementation differs from a slide, revise that slide to match what was built, following the template's slide rules. Change only its description and leave its progress alone: editing an approved slide sends it back to review automatically. Change only what differs.
           4. If nothing differs, leave the slides unchanged.
           5. Report in this conversation which slides changed and why, or that the deck already matches.
