@@ -57,13 +57,20 @@ class UserThemesControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, I18n.t("collavre.themes.alerts.generation_failed")
   end
 
-  test "index shows a share link for each theme" do
+  test "index shows an absolute share link without engine URL defaults" do
+    host! "themes.example.test:8443"
+    https!
+    sign_in_as(@user, password: "password")
     theme = @user.user_themes.create!(name: "Forest", variables: { "--surface-bg" => "#0f2d1f" })
+    import_path = collavre.import_user_themes_path(token: theme.share_token)
 
-    get collavre.user_themes_url
+    Collavre::Engine.routes.stub(:default_url_options, {}) do
+      get collavre.user_themes_path
+    end
 
+    assert_response :success
     assert_select "button[data-controller='copy-link'][data-copy-link-url-value=?]",
-                  collavre.import_user_themes_url(token: theme.share_token),
+                  "https://themes.example.test:8443#{import_path}",
                   text: I18n.t("collavre.themes.share.copy_link")
   end
 
