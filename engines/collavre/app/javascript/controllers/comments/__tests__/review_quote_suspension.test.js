@@ -110,8 +110,54 @@ describe('review quote suspension', () => {
     form.textareaTarget.value = 'restored draft'
     settle(form)
     expect(form._reviewStore.quotes).toHaveLength(1)
-    expect(form.textareaTarget.value).toBe('restored draft')
+    // The review owns the textarea again; the ordinary draft stays in storage.
+    expect(form.textareaTarget.value).toBe('')
   })
+
+  test('cancelling an edit puts the feedback back over a restored ordinary draft', () => {
+    const form = buildForm()
+    form.handleCancel = function () {
+      this.calls.push(['cancel'])
+      this.editingId = null
+      this.textareaTarget.value = 'ordinary draft' // handleCancel -> _restoreDraft()
+    }.bind(form)
+    installReviewQuoteSuspension(form)
+    quote(form, 'Shorten it')
+    form.startEditing({ id: 7, content: 'Old message' })
+
+    form.handleCancel(new Event('click'))
+
+    expect(form.textareaTarget.value).toBe('Shorten it')
+    expect(form._reviewStore.activeQuote.feedback).toBe('Shorten it')
+  })
+
+  test.each(['/compress', '  /topic "Plan"', '/cal tomorrow 3pm', '/tool-name'])(
+    'a typed command %p goes out without the quotes',
+    (command) => {
+      const form = buildForm({ cancel: false })
+      installReviewQuoteSuspension(form)
+      quote(form)
+      form.textareaTarget.value = command
+
+      form.handleSend(new KeyboardEvent('keydown', { key: 'Enter' }))
+
+      expect(form.calls).toEqual([['send', true, null]])
+    },
+  )
+
+  test.each(['Fix /path here', '/ not a command', '//comment', '/1st'])(
+    'text %p that is not a command keeps the quotes',
+    (text) => {
+      const form = buildForm({ cancel: false })
+      installReviewQuoteSuspension(form)
+      quote(form)
+      form.textareaTarget.value = text
+
+      form.handleSend(new Event('click'))
+
+      expect(form.calls).toEqual([['send', false, null]])
+    },
+  )
 
   test('a plain send keeps the quotes', () => {
     const form = buildForm({ cancel: false })

@@ -57,6 +57,7 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "button#slide-chat-toggle[aria-controls=slide-chat][aria-expanded=false]"
+    assert_select "button#slide-chat-toggle svg.comment-icon", count: 1
     assert_select "aside#slide-chat[hidden]" do |panels|
       panel = panels.first
       assert_equal collavre.fullscreen_creative_comments_path(@root, slide_chat: 1), panel["data-src"]

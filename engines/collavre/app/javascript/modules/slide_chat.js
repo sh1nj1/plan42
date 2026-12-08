@@ -1,4 +1,4 @@
-// Slide chat: the 💬 button under a slide opens the deck's chat beside the
+// Slide chat: the chat (comment icon) button under a slide opens the deck's chat beside the
 // slide, with the slide already quoted. The chat is the regular chat page in
 // an iframe (see lib/slide_chat_bridge); the two sides talk via postMessage.
 //

@@ -299,11 +299,19 @@
    Wide screens split: the slide shrinks to the left of the chat so both stay
    readable. Narrow screens overlay the chat as a bottom sheet over the slide. */
 #slide-chat-toggle {
+  display: inline-flex;
+  align-items: center;
   background: none;
   border: 0;
   padding: 0 var(--space-1);
-  font: inherit;
+  color: inherit;
   cursor: pointer;
+}
+
+#slide-chat-toggle .comment-icon {
+  width: 20px;
+  height: 20px;
+  color: currentColor;
 }
 
 #slide-chat {

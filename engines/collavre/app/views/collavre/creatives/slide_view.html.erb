@@ -16,7 +16,7 @@
   <%= link_to '→', creative_path(@creative), id: 'slide-goto', aria: { label: t('collavre.creatives.slide_view.go_to_creative') } %>
   <% if can_chat %>
     <button type="button" id="slide-chat-toggle" aria-controls="slide-chat" aria-expanded="false"
-            title="<%= t('collavre.creatives.slide_view.chat') %>" aria-label="<%= t('collavre.creatives.slide_view.chat') %>">💬</button>
+            title="<%= t('collavre.creatives.slide_view.chat') %>" aria-label="<%= t('collavre.creatives.slide_view.chat') %>"><%= svg_tag "comment.svg", class: "comment-icon", width: 20, height: 20 %></button>
   <% end %>
 </div>
 <% if can_chat %>

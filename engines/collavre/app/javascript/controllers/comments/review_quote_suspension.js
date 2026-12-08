@@ -10,7 +10,16 @@
 export const REVIEW_RESUMED_EVENT = 'comments--form:review-resumed'
 const SUBMIT_SETTLED_EVENT = 'comments--form:submit-settled'
 
+// Matches the server's command patterns (Comments::*Command: /\A\/name\b/), so
+// a command typed straight into the textarea is recognised as well as one sent
+// from the command menu's argument form.
+const TYPED_COMMAND = /^\s*\/[a-z][\w-]*(?![\w-])/i
+
 const installed = new WeakSet()
+
+function isCommandSubmission(form, event) {
+  return Boolean(event?.commandSubmissionId) || TYPED_COMMAND.test(form.textareaTarget.value)
+}
 
 function render(form) {
   form._renderReviewQuoteChips()
@@ -24,7 +33,11 @@ export function suspendReviewQuotes(form, textareaValue = null) {
 export function resumeReviewQuotes(form) {
   const text = form._reviewStore.resume()
   if (text === null) return
-  if (!form.textareaTarget.value) form.textareaTarget.value = text
+  // The textarea belongs to the review again: put back its saved feedback even
+  // if cancelling an edit restored the ordinary draft first. That draft stays
+  // in storage (drafts are not saved while quotes exist) and returns when the
+  // review is sent.
+  form.textareaTarget.value = text
   render(form)
   form.element.dispatchEvent(new CustomEvent(REVIEW_RESUMED_EVENT))
 }
@@ -49,7 +62,7 @@ export function installReviewQuoteSuspension(form) {
     return original.apply(this, args)
   })
   wrap(form, 'handleSend', original => function (event) {
-    if (event?.commandSubmissionId) suspendReviewQuotes(this)
+    if (isCommandSubmission(this, event)) suspendReviewQuotes(this)
     return original.call(this, event)
   }, form.submitTarget)
   wrap(form, 'handleCancel', original => function (event) {
