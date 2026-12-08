@@ -7,7 +7,8 @@
     <% if @registration_token %>
       <%# Turbo's snapshot cache ignores no-store; Back must not bring the token back. %>
       <div class="gateway-token" data-turbo-temporary>
-        <p><%= t("collavre.local_agent_setups.show.prompt_ready", gateway: @agent_gateway.name, hours: Collavre::AgentGatewayTunnel::REGISTRATION_TOKEN_TTL.in_hours.to_i) %></p>
+        <% ready_key = params[:agent_gateway_id].present? ? "prompt_ready_reconnect" : "prompt_ready" %>
+        <p><%= t("collavre.local_agent_setups.show.#{ready_key}", gateway: @agent_gateway.name, hours: Collavre::AgentGatewayTunnel::REGISTRATION_TOKEN_TTL.in_hours.to_i) %></p>
         <% setup_prompt = render(partial: "collavre/local_agent_setups/prompt", formats: :text,
                                  locals: { url: @collavre_url, instance: @instance_id, token: @registration_token,
                                            allow_insecure: @allow_insecure }) %>
@@ -23,6 +24,16 @@
     <% else %>
       <%= button_to t("collavre.local_agent_setups.show.generate"), collavre.prompt_local_agent_setup_path,
                     id: "local-agent-setup-generate", class: "btn btn-primary", form: { data: { turbo: false } } %>
+      <% if @reconnectable_gateways.any? %>
+        <div id="local-agent-setup-reconnect">
+          <p><%= t("collavre.local_agent_setups.show.reconnect_intro") %></p>
+          <% @reconnectable_gateways.each do |gateway| %>
+            <%= button_to t("collavre.local_agent_setups.show.reconnect", gateway: gateway.name),
+                          collavre.prompt_local_agent_setup_path(agent_gateway_id: gateway.id),
+                          class: "btn btn-secondary", form: { data: { turbo: false } } %>
+          <% end %>
+        </div>
+      <% end %>
     <% end %>
     <p class="text-muted"><%= t("collavre.local_agent_setups.show.token_security") %></p>
   </section>

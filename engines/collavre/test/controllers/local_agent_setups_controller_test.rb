@@ -43,8 +43,8 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
       assert_includes setup_prompt, "loginctl enable-linger"
       assert_includes setup_prompt, "TUNNEL_ALLOW_INSECURE=1"
       assert_includes setup_prompt, "PORT=<PORT>"
-      assert_includes setup_prompt, "cli-openai-proxy-www-example-com"
-      assert_includes setup_prompt, "TUNNEL_CREDENTIAL_FILE=$HOME/.cli-openai-proxy/www-example-com/tunnel-credential.json"
+      assert_includes setup_prompt, "cli-openai-proxy-www-example-com-gw#{gateway.id}"
+      assert_includes setup_prompt, "TUNNEL_CREDENTIAL_FILE=$HOME/.cli-openai-proxy/www-example-com-gw#{gateway.id}/tunnel-credential.json"
       assert_includes setup_prompt, "http://127.0.0.1:<PORT>/health"
       refute_includes setup_prompt, "127.0.0.1:3456"
       assert_equal setup_prompt, css_select("#local-agent-setup-copy").sole["data-copy-link-url-value"]
@@ -107,6 +107,44 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     assert gateway.tunnel_registration_pending?
   end
 
+  test "reconnecting a gateway keeps its agents and replaces only its own proxy" do
+    sign_in_as(@owner, password: "password")
+    gateway = Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) { create_reverse_gateway(owner: @owner, name: "Laptop") }
+    agent = create_local_agent(gateway)
+    create_reverse_gateway(owner: @owner, name: "Off", active: false)
+    create_reverse_gateway(owner: users(:three), name: "Theirs")
+
+    get collavre.local_agent_setup_path
+    assert_select "#local-agent-setup-reconnect button", count: 1, text: I18n.t("collavre.local_agent_setups.show.reconnect", gateway: "Laptop")
+
+    assert_no_difference "Collavre::AgentGateway.count" do
+      post collavre.prompt_local_agent_setup_path(agent_gateway_id: gateway.id)
+    end
+    assert_response :success
+    assert_select "p", text: /#{Regexp.escape(I18n.t("collavre.local_agent_setups.show.prompt_ready_reconnect", gateway: "Laptop", hours: 24))}/
+    assert_includes setup_prompt, "cli-openai-proxy-www-example-com-gw#{gateway.id}"
+    token = setup_prompt[/COLLAVRE_REGISTRATION_TOKEN=(\S+)/, 1]
+    Collavre::UserNotice.where(user: @owner, notice_key: "local_agent_connect_proxy").delete_all
+
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      assert Collavre::AgentGateway.register_tunnel(token, name: "laptop", version: "0.4.2")
+    end
+    assert_equal gateway, agent.reload.agent_gateway
+    assert_equal "completed", status(:local_agent_connect_proxy)
+  end
+
+  test "only the user's own active connected gateways can be reconnected" do
+    sign_in_as(@owner, password: "password")
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, nil) do
+      [ create_reverse_gateway(owner: users(:three)),
+        create_reverse_gateway(owner: @owner, name: "Off", active: false),
+        create_reverse_gateway(owner: @owner, name: "Pending", connected: false) ].each do |gateway|
+        post collavre.prompt_local_agent_setup_path(agent_gateway_id: gateway.id)
+        assert_response :not_found
+      end
+    end
+  end
+
   test "a loopback Collavre does not allow an insecure tunnel" do
     host! "localhost"
     sign_in_as(@owner, password: "password")
@@ -119,15 +157,17 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
     host! "collavre.test:43867"
     sign_in_as(@owner, password: "password")
     post collavre.prompt_local_agent_setup_path
+    id = @owner.owned_agent_gateways.sole.id
     assert_includes setup_prompt, "COLLAVRE_URL=http://collavre.test:43867"
-    assert_includes setup_prompt, "cli-openai-proxy-collavre-test-43867"
-    assert_includes setup_prompt, "$HOME/.cli-openai-proxy/collavre-test-43867/tunnel-credential.json"
+    assert_includes setup_prompt, "cli-openai-proxy-collavre-test-43867-gw#{id}"
+    assert_includes setup_prompt, "$HOME/.cli-openai-proxy/collavre-test-43867-gw#{id}/tunnel-credential.json"
   end
 
   test "the instance id accepts the binary host string a live server passes" do
     controller = Collavre::LocalAgentSetupsController.new
     controller.request = ActionDispatch::TestRequest.create("HTTP_HOST" => "Box.Tail-Net.ts.net:43867".b)
-    assert_equal "box-tail-net-ts-net-43867", controller.send(:instance_id)
+    controller.instance_variable_set(:@agent_gateway, Collavre::AgentGateway.new(id: 7))
+    assert_equal "box-tail-net-ts-net-43867-gw7", controller.send(:instance_id)
   end
 
   test "agent form ignores gateways the user cannot use" do
@@ -200,6 +240,12 @@ class LocalAgentSetupsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def create_local_agent(gateway)
+    Collavre::User.create!(email: "local-agent@ai.local", name: "Local", password: SecureRandom.hex(24),
+                           llm_vendor: "cli_proxy", llm_model: "codex/gpt-5.4", agent_gateway: gateway,
+                           created_by_id: @owner.id, system_prompt: "Help.")
+  end
 
   def setup_prompt
     css_select("#local-agent-setup-prompt").sole.text
