@@ -21,15 +21,26 @@ module Collavre
       dismissed? || completed? || (snoozed? && snoozed_until.present? && snoozed_until > now)
     end
 
+    def snooze_expired?(now = Time.current)
+      snoozed? && snoozed_until.present? && snoozed_until <= now
+    end
+
+    def self.dismiss_after_snooze!(user, key, now: Time.current)
+      snoozed.where(user: user, notice_key: key.to_s).where("snoozed_until <= ?", now)
+             .update_all(status: "dismissed", snoozed_until: nil, updated_at: now) == 1
+    end
+
     # Completion is final: a stale snooze or dismissal (e.g. from a sheet left
     # open while the mission finished in another tab) must not reopen it. The
     # guard lives in the UPDATE itself, so a completion committed between our
     # read and write still wins.
-    def self.record!(user, key, status, snoozed_until: nil)
+    def self.record!(user, key, status, snoozed_until: nil, from: nil)
       notice = seed!(user, key, status, snoozed_until: snoozed_until)
       return notice if notice.previously_new_record?
 
       rows = where(id: notice.id).where.not(status: "completed")
+      rows = rows.where(status: from) if from
+      rows = rows.where.not(status: "dismissed") if status == :snoozed
       rows.update_all(status: status.to_s, snoozed_until: snoozed_until,
                       completed_at: completed_at_for(status), updated_at: Time.current)
       notice.reload

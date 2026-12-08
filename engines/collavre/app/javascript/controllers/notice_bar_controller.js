@@ -10,7 +10,7 @@ import { parseJSON, readSession, writeSession } from '../modules/notice_bar/stor
 
 // Top notice bar: one strip with the remaining notices peeking behind it.
 // Clicking the strip morphs it into a detail sheet; × dismisses it (missions
-// snooze instead, since they stay until done). The server owns the list — it
+// snooze instead). The server owns the list — it
 // arrives in the payload target on page load and again over the user's inbox
 // stream whenever a mission completes — and this controller only animates the
 // difference between what is on screen and what arrived.
@@ -250,17 +250,17 @@ export default class extends Controller {
     if (this.feedRefresh?.deadline) this.refreshAtValue = new Date(this.feedRefresh.deadline).toISOString()
   }
 
-  async dismissTop() {
+  async dismissTop(stopShowing = false) {
     const item = this.queue[0]
     if (!item) return
-    const mission = item.kind === 'mission'
-    if (!(await this.post(item.key, mission ? 'snooze' : 'dismiss'))) return
+    const snooze = item.kind === 'mission' && !stopShowing
+    if (!(await this.post(item.key, snooze ? 'snooze' : 'dismiss'))) return
     this.queue.shift()
     this.removed.add(item.key)
-    if (mission) this.snoozed.add(item.key)
+    if (snooze) this.snoozed.add(item.key)
     await animate(this.strip, [{ transform: 'none', opacity: 1 }, { transform: 'translateX(45%)', opacity: 0 }], { duration: 260, easing: EASE.exit, fill: 'forwards' }, FADE_OUT)
     await this.renderStack('rise')
-    if (mission) this.toasts.show(this.t.snoozed, { label: this.t.undo, run: () => this.run(() => this.restore(item)) })
+    if (snooze) this.toasts.show(this.t.snoozed, { label: this.t.undo, run: () => this.run(() => this.restore(item)) })
   }
 
   // The mission only comes back once the server has restored it (it may have
@@ -277,9 +277,10 @@ export default class extends Controller {
     const item = this.queue[0]
     if (!item || !this.strip) return
     await this.sheet.open(item, this.strip)
-    const { close, later, cta } = this.sheet.parts
+    const { close, later, stopShowing, cta } = this.sheet.parts
     close.addEventListener('click', () => this.act(() => this.closeDetail()))
     later.addEventListener('click', () => this.act(() => this.closeDetail(() => this.dismissTop())))
+    stopShowing?.addEventListener('click', () => this.act(() => this.closeDetail(() => this.dismissTop(true))))
     cta.addEventListener('click', () => this.act(() => this.closeDetail(() => this.followCta(item))))
   }
 

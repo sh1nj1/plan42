@@ -75,14 +75,22 @@ export function buildSheet(item, i18n) {
 
   const actions = h('div', 'notice-sheet__actions')
   if (mission) actions.append(h('span', 'notice-sheet__hint', i18n.mission_hint))
+  const stopShowing = item.can_stop_showing ? buildButton(i18n.stop_showing, 'notice-sheet__stop-showing') : null
   const later = buildButton(mission ? i18n.later : i18n.close, 'notice-sheet__later')
   const cta = buildButton(item.cta, 'notice-sheet__button--primary notice-sheet__cta')
-  actions.append(later, cta)
+  if (stopShowing) {
+    const secondary = h('div', 'notice-sheet__secondary-actions')
+    secondary.append(stopShowing, later)
+    actions.append(secondary)
+  } else {
+    actions.append(later)
+  }
+  actions.append(cta)
   content.append(actions)
 
   const inner = h('div', 'notice-sheet__inner')
   inner.append(hero, content)
-  return { ghost, inner, content, icon: hero.firstChild, close, later, cta }
+  return { ghost, inner, content, icon: hero.firstChild, close, later, stopShowing, cta }
 }
 
 export function buildToast(message, action) {

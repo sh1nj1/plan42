@@ -14,7 +14,7 @@ const { Application } = await import('@hotwired/stimulus')
 const NoticeBarController = (await import('../notice_bar_controller')).default
 
 const I18N = {
-  region: 'Notices', more: 'More', close: 'Close', dismiss: 'Dismiss', later: 'Later', ok: 'OK',
+  region: 'Notices', more: 'More', close: 'Close', dismiss: 'Dismiss', later: 'Later', stop_showing: 'Stop showing', ok: 'OK',
   completed: 'Completed', done_tag: 'Done', next: 'Next: %{title}', all_done: 'All done',
   mission_done_toast: 'Mission done', group_done_toast: 'Group done', mission_hint: 'Stays until done',
   snoozed: 'Snoozed', undo: 'Undo', target_missing: 'Target missing',
@@ -560,6 +560,7 @@ describe('NoticeBarController', () => {
     test('"later" on a mission snoozes it and offers undo that restores it', async () => {
       await mount({ items: [mission('m1'), notice('n1')], top: 'm1' })
       await openSheet()
+      expect(sheetEl().querySelector('.notice-sheet__stop-showing')).toBeNull()
       expect(sheetEl().querySelector('.notice-sheet__later').textContent).toBe('Later')
       sheetEl().querySelector('.notice-sheet__later').click()
       await flush()
@@ -578,6 +579,20 @@ describe('NoticeBarController', () => {
       await flush()
       expect(postedUrls()).toEqual(['/user_notices/m1/snooze', '/user_notices/m1/restore'])
       expect(strip().dataset.key).toBe('m1')
+    })
+
+    test('stop showing appears before Later and permanently dismisses the mission', async () => {
+      await mount({ items: [{ ...mission('m1'), can_stop_showing: true }, notice('n1')], top: 'm1' })
+      await openSheet()
+      const stop = sheetEl().querySelector('.notice-sheet__stop-showing')
+      expect(stop.textContent).toBe('Stop showing')
+      expect(stop.nextElementSibling).toBe(sheetEl().querySelector('.notice-sheet__later'))
+
+      stop.click()
+      await flush()
+      expect(postedUrls()).toEqual(['/user_notices/m1/dismiss'])
+      expect(strip().dataset.key).toBe('n1')
+      expect(zone.querySelector('.notice-toast__action')).toBeNull()
     })
 
     test('snooze waits for persistence before removing the mission and offering undo', async () => {

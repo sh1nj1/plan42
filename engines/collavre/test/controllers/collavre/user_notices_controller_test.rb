@@ -171,6 +171,50 @@ module Collavre
       assert_nil state("tour_one")
     end
 
+    test "onboarding can be stopped after a snooze expires and restarted explicitly" do
+      %i[first second].each do |key|
+        NoticeRegistry.register(key, kind: :mission, group: :onboarding, done_when: ->(_user) { false })
+      end
+      notice_item = -> { response.parsed_body.fetch("items").find { |item| item["key"] == "first" } }
+
+      freeze_time do
+        get "/user_notices"
+        refute notice_item.call["can_stop_showing"]
+        post "/user_notices/first/dismiss"
+        assert_response :unprocessable_entity
+        post "/user_notices/first/snooze"
+        assert_response :no_content
+        post "/user_notices/first/dismiss"
+        assert_response :unprocessable_entity
+
+        travel 1.day
+        get "/user_notices"
+        assert notice_item.call["can_stop_showing"]
+        post "/user_notices/first/snooze"
+        assert_response :no_content
+        get "/user_notices"
+        assert_nil notice_item.call
+
+        travel 1.day
+        post "/user_notices/first/dismiss"
+        assert_response :no_content
+        assert state("first").dismissed?
+        assert_nil state("first").snoozed_until
+
+        post "/user_notices/first/snooze"
+        assert state("first").dismissed?
+        post "/user_notices/first/restore"
+        assert_response :unprocessable_entity
+        travel 2.days
+        get "/user_notices"
+        assert_empty response.parsed_body.fetch("items").pluck("key") & %w[first second]
+
+        Notices::OnboardingReplay.call(@user)
+        get "/user_notices"
+        refute notice_item.call["can_stop_showing"]
+      end
+    end
+
     test "completes only non-mission notices" do
       post "/user_notices/release_note/complete"
       assert_response :no_content

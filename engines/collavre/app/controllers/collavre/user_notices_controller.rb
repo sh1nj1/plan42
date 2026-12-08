@@ -8,15 +8,13 @@ module Collavre
       render json: { items: Notices::Feed.new(Current.user).items, refresh_at: Notices::RefreshDeadline.for(Current.user) }
     end
 
-    # Closing a non-mission notice hides it for good.
     def dismiss
+      return dismiss_onboarding if @notice.onboarding_mission?
       return head(:unprocessable_entity) if @notice.mission?
 
       record!(:dismissed)
     end
 
-    # Missions cannot be dismissed, only put off until they are done. A snooze
-    # arriving after completion is ignored (see UserNotice.record!).
     def snooze
       return head(:unprocessable_entity) unless @notice.mission?
 
@@ -34,9 +32,10 @@ module Collavre
     # Undo for a snooze or dismissal made moments ago.
     def restore
       state = UserNotice.find_by(user: Current.user, notice_key: @notice.key.to_s)
+      return head(:unprocessable_entity) if @notice.onboarding_mission? && state&.dismissed?
       return head(:unprocessable_entity) unless state&.snoozed? || state&.dismissed?
 
-      restored = UserNotice.record!(Current.user, @notice.key, :pending)
+      restored = UserNotice.record!(Current.user, @notice.key, :pending, from: state.status)
       return head(:unprocessable_entity) unless restored.pending?
 
       broadcast_mutation
@@ -44,6 +43,13 @@ module Collavre
     end
 
     private
+
+    def dismiss_onboarding
+      return head(:unprocessable_entity) unless UserNotice.dismiss_after_snooze!(Current.user, @notice.key)
+
+      broadcast_mutation
+      head :no_content
+    end
 
     def set_notice
       @notice = NoticeRegistry.find(params[:key])
