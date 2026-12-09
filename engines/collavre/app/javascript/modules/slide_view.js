@@ -76,8 +76,9 @@ document.addEventListener('DOMContentLoaded', function() {
   var timerEl = document.getElementById('slide-timer');
   var startX = null;
   // The slide whose content is on screen; `index` may already point at one
-  // still loading.
-  var shownId = ids[index];
+  // still loading. A nonzero initial index starts on the server-rendered root,
+  // so nothing requested is on screen until load() renders it.
+  var shownId = index > 0 ? null : ids[index];
   var slideSubscription = null;
   var lastScrollLeft = 0;
   var timerStart = null;
