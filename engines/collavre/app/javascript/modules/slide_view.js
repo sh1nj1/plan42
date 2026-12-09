@@ -26,7 +26,15 @@ function announceSlide(ids, index) {
   }));
 }
 
+function updateUrl(idx) {
+  var url = new URL(window.location);
+  url.searchParams.set('slide', idx);
+  history.replaceState(null, '', url);
+}
+
+// The URL, counter and link of the slide on screen.
 function showPosition(counterEl, linkEl, ids, index) {
+  updateUrl(index);
   if (counterEl) {
     counterEl.textContent = (index + 1) + ' / ' + ids.length;
   }
@@ -90,7 +98,6 @@ document.addEventListener('DOMContentLoaded', function() {
       ids = newIds;
       if (kept === -1) return load(Math.min(index, ids.length - 1), false);
       index = kept;
-      updateUrl(index);
       showPosition(counterEl, linkEl, ids, index);
     });
   });
@@ -99,18 +106,12 @@ document.addEventListener('DOMContentLoaded', function() {
   // A quote selected in the slide chat goes to its slide (modules/slide_reveal).
   document.addEventListener('slide-view:goto', function(e) { load(e.detail.index, true); });
 
-  function updateUrl(idx) {
-    var url = new URL(window.location);
-    url.searchParams.set('slide', idx);
-    history.replaceState(null, '', url);
-  }
-
   function load(idx, broadcast) {
     if (idx < 0 || idx >= ids.length) return;
     index = idx;
-    updateUrl(index);
     showPosition(counterEl, linkEl, ids, index);
-    var url = '/creatives/' + ids[index] + '.json';
+    var slideId = ids[idx];
+    var url = '/creatives/' + slideId + '.json';
     if (rootId) {
       url += '?root_id=' + rootId;
     }
@@ -118,7 +119,8 @@ document.addEventListener('DOMContentLoaded', function() {
       .then(function(r) { return r.json(); })
       .then(function(data) {
         // Paged on before this slide arrived: the newer request fills the slide.
-        if (idx !== index) return;
+        // Matched by id, since a refetched slide list can move it (refetchSlides).
+        if (ids[index] !== slideId) return;
         contentEl.replaceChildren()
         var el = document.createElement(slideTag(data.depth || 1));
         el.className = 'creative-content';

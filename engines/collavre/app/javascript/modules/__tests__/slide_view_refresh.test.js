@@ -59,6 +59,20 @@ test('refetches the slides when they change, staying on the slide on screen', as
   expect(counter.textContent).toBe('2 / 2')
   expect(document.getElementById('slide-content').textContent).toBe('Solution')
 
+  // A refetch moving the slide whose content is still loading keeps that load.
+  let resolveContent
+  fetchMock.mockImplementation(url => url.endsWith('slide_view.json')
+    ? slides([ 5, 3, 7 ], [ null, 5, 5 ])
+    : new Promise(resolve => { resolveContent = () => resolve({ ok: true, json: async () => ({ description: 'Pending' }) }) }))
+  document.dispatchEvent(new window.CustomEvent('slide-view:reload'))
+  await changed()
+  expect(counter.textContent).toBe('3 / 3')
+  resolveContent()
+  await settle()
+  expect(document.getElementById('slide-content').textContent).toBe('Pending')
+  fetchMock.mockImplementation(url => url.endsWith('slide_view.json') ? slides([ 5, 7 ], [ null, 5 ]) : json({ description: 'Solution' }))
+  await changed()
+
   // Failed, empty or offline refetches keep the slides as they are.
   for (const response of [ () => json({}, false), () => slides([], []), () => Promise.reject(new Error('offline')) ]) {
     fetchMock.mockImplementation(response)
