@@ -74,6 +74,9 @@ document.addEventListener('DOMContentLoaded', function() {
   var captionEl = document.getElementById('slide-caption');
   var timerEl = document.getElementById('slide-timer');
   var startX = null;
+  // The slide whose content is on screen; `index` may already point at one
+  // still loading.
+  var shownId = ids[index];
   var slideSubscription = null;
   var lastScrollLeft = 0;
   var timerStart = null;
@@ -101,8 +104,9 @@ document.addEventListener('DOMContentLoaded', function() {
       if (kept === -1) return load(Math.min(index, ids.length - 1), false);
       index = kept;
       showPosition(counterEl, linkEl, ids, index);
-      // Same slide at a new position: the slide chat labels quotes by index.
-      announceSlide(ids, index);
+      // Same slide at a new position: the slide chat labels quotes by index. A
+      // slide still loading announces itself once it is on screen.
+      if (ids[index] === shownId) announceSlide(ids, index);
     });
   });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
@@ -130,6 +134,7 @@ document.addEventListener('DOMContentLoaded', function() {
         el.className = 'creative-content';
         el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
         contentEl.appendChild(el);
+        shownId = slideId;
         highlightCodeBlocks(el);
         addTableDownloadButtons(el);
         if (captionEl) {

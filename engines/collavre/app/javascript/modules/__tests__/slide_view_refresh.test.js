@@ -52,9 +52,26 @@ test('refetches the slides when they change, staying on the slide on screen', as
   fetchMock.mockImplementation(() => slides([ 5, 4, 6, 7 ], [ null, 5, 5, 5 ]))
   await changed()
   expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4 })
+
   expect(counter.textContent).toBe('3 / 4')
   expect(document.getElementById('slide-goto').getAttribute('href')).toBe('/creatives/6')
   expect(new URL(window.location.href).searchParams.get('slide')).toBe('2')
+
+  // A refresh during a pending page turn leaves the announcement to the slide
+  // once its content is on screen.
+  let resolveNext
+  fetchMock.mockImplementation(() => new Promise(resolve => { resolveNext = () => resolve({ ok: true, json: async () => ({ description: 'Next' }) }) }))
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight' }))
+  fetchMock.mockImplementation(() => slides([ 5, 4, 3, 6, 7 ], [ null, 5, 5, 5, 5 ]))
+  await changed()
+  expect(counter.textContent).toBe('5 / 5')
+  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4 })
+  resolveNext()
+  await settle()
+  expect(announced).toHaveBeenLastCalledWith({ id: 7, index: 4, total: 5 })
+  fetchMock.mockImplementation(() => json({ description: 'Problem' }))
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+  await settle()
 
   // The slide on screen was removed: show the one now at its place.
   fetchMock.mockImplementation(url => url.endsWith('slide_view.json') ? slides([ 5, 7 ], [ null, 5 ]) : json({ description: 'Solution' }))
