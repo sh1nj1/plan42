@@ -18,6 +18,8 @@ module Collavre
     belongs_to :agent, class_name: "Collavre::User"
     has_many :task_actions, class_name: "Collavre::TaskAction", dependent: :destroy
     belongs_to :creative, class_name: "Collavre::Creative", optional: true
+    # Display only: where the task's most recent CLI Proxy call ran.
+    belongs_to :last_agent_gateway, class_name: "Collavre::AgentGateway", optional: true
     has_one :reply_comment, class_name: "Collavre::Comment", foreign_key: :task_id, dependent: :nullify
 
     has_many :task_merged_instructions, dependent: :delete_all

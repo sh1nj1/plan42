@@ -41,7 +41,7 @@ module Collavre
         body = @client.health_ready
         raise Client::Error, "Invalid readiness response from CLI proxy" unless valid_readiness?(body)
 
-        record(rollup(body), engines: engines_of(body), error: nil)
+        record(rollup(body), engines: engines_of(body), error: nil, runtime: RuntimeManifest.normalize(body["runtime"]))
       rescue Client::Error => e
         # A proxy older than the readiness split has no such route. Falling
         # straight to unreachable would report every agent on an entirely
@@ -98,7 +98,10 @@ module Collavre
         record(
           :degraded,
           engines: {},
-          error: "readiness endpoint unavailable; liveness only (proxy predates /health/ready)"
+          error: "readiness endpoint unavailable; liveness only (proxy predates /health/ready)",
+          # A proxy this old has no runtime report; the previous one, if any,
+          # described something that is no longer answering.
+          runtime: {}
         )
       rescue Client::Error => e
         record(:unreachable, engines: {}, error: e.message)
@@ -130,13 +133,19 @@ module Collavre
       # something that lives on the proxy. Saving it normally would run the
       # gateway's workspace-reconciliation callbacks and bump updated_at on a
       # row nobody edited, once a minute, forever.
-      def record(status, engines:, error:)
-        AgentGateway.where(id: @gateway.id, updated_at: @configuration_updated_at).update_all(
+      #
+      # runtime is the normalized manifest of an answer that was obtained; nil
+      # means no answer was, and the last report stays as the best knowledge.
+      def record(status, engines:, error:, runtime: nil)
+        now = Time.current
+        attributes = {
           health_status: AgentGateway.health_statuses.fetch(status.to_s),
           health_engines: engines,
           health_error: error&.to_s&.truncate(ERROR_LIMIT),
-          health_checked_at: Time.current
-        )
+          health_checked_at: now
+        }
+        attributes.merge!(runtime_manifest: runtime, runtime_reported_at: (now if runtime.present?)) if runtime
+        AgentGateway.where(id: @gateway.id, updated_at: @configuration_updated_at).update_all(attributes)
         status
       end
     end

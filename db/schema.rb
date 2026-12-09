@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_000002) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -109,6 +109,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_000000) do
     t.datetime "tunnel_last_seen_at"
     t.string "tunnel_client_name"
     t.string "tunnel_client_version"
+    t.json "runtime_manifest", default: {}, null: false
+    t.datetime "runtime_reported_at"
     t.index ["desktop_managed"], name: "index_agent_gateways_on_desktop_managed", unique: true, where: "desktop_managed"
     t.index ["owner_id", "name"], name: "index_agent_gateways_on_owner_id_and_name", unique: true
     t.index ["owner_id"], name: "index_agent_gateways_on_owner_id"
@@ -700,6 +702,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_000000) do
     t.bigint "topic_id"
     t.datetime "updated_at", null: false
     t.string "vendor", null: false
+    t.bigint "agent_gateway_id"
+    t.string "runtime_engine"
+    t.string "runtime_engine_version"
+    t.index ["agent_gateway_id"], name: "index_llm_usages_on_agent_gateway_id"
     t.index ["agent_id", "occurred_at"], name: "index_llm_usages_on_agent_id_and_occurred_at"
     t.index ["event_key"], name: "index_llm_usages_on_event_key", unique: true
     t.index ["execution_id"], name: "index_llm_usages_on_execution_id"
@@ -1159,9 +1165,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_000000) do
     t.string "workflow_stop_reason"
     t.bigint "trigger_comment_id"
     t.string "event_causation_id"
+    t.bigint "last_agent_gateway_id"
     t.index ["agent_id"], name: "index_tasks_on_agent_id"
     t.index ["creative_id"], name: "index_tasks_on_creative_id"
     t.index ["event_causation_id"], name: "index_tasks_on_event_causation_id"
+    t.index ["last_agent_gateway_id"], name: "index_tasks_on_last_agent_gateway_id"
     t.index ["status", "resume_not_before"], name: "index_tasks_on_status_and_resume_not_before"
     t.index ["topic_id", "status"], name: "index_tasks_on_topic_id_and_status"
     t.index ["trigger_comment_id"], name: "index_tasks_on_trigger_comment_id"
