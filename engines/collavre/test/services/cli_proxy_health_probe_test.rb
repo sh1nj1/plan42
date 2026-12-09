@@ -189,6 +189,66 @@ class CliProxyHealthProbeTest < ActiveSupport::TestCase
     assert_equal [ "degraded", "Gateway did not accept the request" ], [ gateway.reload.health_status, gateway.health_error ]
   end
 
+  RUNTIME = {
+    "schema" => 1, "os" => { "family" => "linux", "version" => "6", "arch" => "x64" }, "cpuCount" => 8,
+    "engines" => { "codex" => "0.61.0" }, "labels" => [ "gpu" ]
+  }.freeze
+
+  test "stores the validated runtime report of a readiness answer" do
+    runtime = RUNTIME.merge("hostname" => "build-01", "tools" => { "vim" => "9.1" })
+    probe(ready: { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 }, "runtime" => runtime })
+
+    @gateway.reload
+    assert_equal RUNTIME, @gateway.runtime_manifest
+    assert_in_delta Time.current, @gateway.runtime_reported_at, 5
+  end
+
+  test "a proxy that reports no runtime clears the previous report" do
+    @gateway.update_columns(runtime_manifest: RUNTIME, runtime_reported_at: 1.hour.ago)
+
+    probe(ready: { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 } })
+
+    assert_equal [ {}, nil ], [ @gateway.reload.runtime_manifest, @gateway.runtime_reported_at ]
+  end
+
+  test "a runtime report with nothing usable is no report" do
+    probe(ready: { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 }, "runtime" => { "cpuCount" => "many" } })
+
+    assert_equal [ {}, nil ], [ @gateway.reload.runtime_manifest, @gateway.runtime_reported_at ]
+  end
+
+  test "an unreachable or invalid answer keeps the last runtime report" do
+    reported_at = 1.hour.ago.change(usec: 0)
+    @gateway.update_columns(runtime_manifest: RUNTIME, runtime_reported_at: reported_at)
+
+    probe(ready: Collavre::CliProxy::Client::Error.new("connection refused", code: "proxy_unreachable"))
+    probe(ready: { "status" => "ok", "runtime" => { "cpuCount" => 1 } })
+
+    @gateway.reload
+    assert_predicate @gateway, :health_unreachable?
+    assert_equal [ RUNTIME, reported_at ], [ @gateway.runtime_manifest, @gateway.runtime_reported_at ]
+  end
+
+  test "a proxy that predates readiness has no runtime report" do
+    @gateway.update_columns(runtime_manifest: RUNTIME, runtime_reported_at: 1.hour.ago)
+
+    probe(ready: Collavre::CliProxy::Client::Error.new("Not Found", status: 404))
+
+    assert_equal [ {}, nil ], [ @gateway.reload.runtime_manifest, @gateway.runtime_reported_at ]
+  end
+
+  test "a reverse gateway stores its relayed runtime and keeps it when a relay fails" do
+    gateway = create_reverse_gateway(name: "Tunnel runtime")
+    ready = { "status" => "ok", "engines" => { "ready" => 1, "total" => 1 }, "runtime" => RUNTIME }
+    Collavre::CliProxy::HealthProbe.new(gateway: gateway, client: FakeClient.new(ready: ready)).call
+    assert_equal RUNTIME, gateway.reload.runtime_manifest
+
+    failure = Collavre::CliProxy::Client::Error.new("relay failed", code: "proxy_unreachable")
+    Collavre::CliProxy::HealthProbe.new(gateway: gateway, client: FakeClient.new(ready: failure)).call
+    assert_equal [ "degraded", RUNTIME ], [ gateway.reload.health_status, gateway.runtime_manifest ]
+    assert gateway.runtime_reported_at
+  end
+
   private
 
   def probe(ready:)

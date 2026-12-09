@@ -3,6 +3,7 @@
 module Collavre
   class AgentGateway < ApplicationRecord
     include AgentGatewayTunnel
+    include AgentGatewayRuntime
 
     self.table_name = "agent_gateways"
 
@@ -261,7 +262,9 @@ module Collavre
         health_status: self.class.health_statuses.fetch("unknown"),
         health_engines: {},
         health_error: nil,
-        health_checked_at: nil
+        health_checked_at: nil,
+        # A retargeted gateway may be a different machine.
+        **reset_runtime_report_columns
       )
     end
   end

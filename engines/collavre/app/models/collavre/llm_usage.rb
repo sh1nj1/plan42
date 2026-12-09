@@ -5,6 +5,9 @@ module Collavre
     self.table_name = "llm_usages"
     TOKEN_FIELDS = %i[input_tokens output_tokens cache_read_tokens cache_write_tokens].freeze
 
+    # Kept after the gateway is deleted: the id still says the call ran remotely.
+    belongs_to :agent_gateway, class_name: "Collavre::AgentGateway", optional: true
+
     validates :event_key, :execution_id, :vendor, :model, :occurred_at, presence: true
     validates :measurement, inclusion: { in: %w[call run] }
     validates :requester_kind, inclusion: { in: %w[human joint unknown] }

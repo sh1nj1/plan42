@@ -229,21 +229,34 @@ class CliProxyClientTest < ActiveSupport::TestCase
     assert_nil admin_http.instance_variable_get(:@endpoint_policy)
   end
 
-  # /health/ready is unauthenticated, but the proxy withholds per-engine detail
-  # from a caller without a completion key — and the admin key is not one.
-  test "readiness probe presents the completion key, not the admin key" do
+  test "readiness probe uses the admin key to receive runtime with distinct keys" do
     gateway = build_gateway(owner: users(:two), name: "Ready proxy", base_url: "https://proxy.example.com")
-    response = FakeResponse.new(code: 200, message: "OK", payload: { "status" => "ok" }, successful: true)
-    http = FakeHttpClient.new(response)
+    body = { "status" => "ok", "features" => {}, "runtime" => { "schema" => 1 } }
+    http = FakeHttpClient.new(FakeResponse.new(code: 200, payload: body, successful: true))
 
-    Collavre::CliProxy::Client.new(gateway: gateway, http_client: http).health_ready
+    assert_equal body, Collavre::CliProxy::Client.new(gateway: gateway, http_client: http).health_ready
 
-    request = http.requests.fetch(0)
+    request = http.requests.sole
     assert_equal "https://proxy.example.com/health/ready", request.fetch(:url)
-    assert_equal "Bearer completion-secret", request.dig(:headers, "Authorization")
+    assert_equal "Bearer admin-secret", request.dig(:headers, "Authorization")
   end
 
-  test "readiness probe sends no credential when the gateway holds no completion key" do
+  test "readiness falls back to legacy engine detail when the admin key gets a public summary" do
+    gateway = build_gateway(owner: users(:two), name: "Legacy proxy", base_url: "https://proxy.example.com")
+    public_summary = { "status" => "degraded", "engines" => { "ready" => 1, "total" => 2 } }
+    detail = { "status" => "degraded", "engines" => { "mode" => "host", "items" => {} } }
+    http = FakeHttpClient.new(nil)
+    http.define_singleton_method(:get) do |url, headers:|
+      requests << headers.fetch("Authorization")
+      body = requests.one? ? public_summary : detail
+      FakeResponse.new(code: 200, payload: body, successful: true)
+    end
+
+    assert_equal detail, Collavre::CliProxy::Client.new(gateway: gateway, http_client: http).health_ready
+    assert_equal [ "Bearer admin-secret", "Bearer completion-secret" ], http.requests
+  end
+
+  test "readiness probe uses the admin key when no completion key is configured" do
     gateway = Collavre::AgentGateway.create!(
       owner: users(:two), name: "Keyless proxy", base_url: "https://proxy.example.com", admin_key: "admin-secret"
     )
@@ -252,7 +265,7 @@ class CliProxyClientTest < ActiveSupport::TestCase
 
     Collavre::CliProxy::Client.new(gateway: gateway, http_client: http).health_ready
 
-    assert_nil http.requests.fetch(0).dig(:headers, "Authorization")
+    assert_equal "Bearer admin-secret", http.requests.sole.dig(:headers, "Authorization")
   end
 
   # 503 is this endpoint's verdict for "every engine is logged out" and carries

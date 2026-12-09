@@ -18,10 +18,21 @@ module Collavre
     belongs_to :agent, class_name: "Collavre::User"
     has_many :task_actions, class_name: "Collavre::TaskAction", dependent: :destroy
     belongs_to :creative, class_name: "Collavre::Creative", optional: true
+    # Display only: where the task's most recent CLI Proxy call ran.
+    belongs_to :last_agent_gateway, class_name: "Collavre::AgentGateway", optional: true
     has_one :reply_comment, class_name: "Collavre::Comment", foreign_key: :task_id, dependent: :nullify
+    # Usage rows are accounting history and outlive the task.
+    has_many :located_llm_usages, -> { where.not(agent_gateway_id: nil) },
+             class_name: "Collavre::LlmUsage", inverse_of: false
 
     has_many :task_merged_instructions, dependent: :delete_all
     after_save :sync_merged_instructions, if: :saved_change_to_trigger_event_payload?
+
+    # Where the agent's latest CLI Proxy call for this task ran (nil when none
+    # did). Reads the preloaded located_llm_usages, so a list stays N+1-free.
+    def execution_location
+      ExecutionLocation.latest(located_llm_usages.select { |usage| usage.agent_id == agent_id })
+    end
 
     def sync_merged_instructions
       ids = Array(trigger_event_payload&.fetch("merged_comment_ids", nil)).map(&:to_i).select(&:positive?).uniq

@@ -116,6 +116,22 @@ en:
           disconnected: "Not connected · last seen %{time} ago"
           awaiting_registration: Waiting for the proxy to register
           unregistered: Not registered — issue a registration token
+      runtime:
+        title: Execution environment
+        title_with_name: "Execution environment · %{name}"
+        os: OS
+        engines: Engines
+        tools: Tools
+        labels: Labels
+        slots: Slots in use
+        slots_value: "%{active} / %{max}"
+        reported_at: Last report
+        unknown: Unknown
+        none: None
+        not_detected: "%{name} (not detected)"
+        empty: This gateway has not reported its execution environment yet. A cli-openai-proxy version that reports it shows up here after the next periodic health check.
+    execution_location:
+      title: "Ran on: %{location}"
     desktop_setup:
       kicker: First-run setup
       title: Set up local AI agents
