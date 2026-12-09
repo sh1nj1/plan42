@@ -26,7 +26,14 @@ export class SlideApproval {
     this.doc.addEventListener('slide-view:changed', event => this.showing(event.detail?.id))
     this.button.addEventListener('click', () => this.toggle())
     this.subscribe({ channel: 'Collavre::PddApprovalChannel', deck_id: this.root.dataset.deckId },
-      { received: () => this.refresh() })
+      { received: () => this.changed() })
+    return this.refresh()
+  }
+
+  // Approval changes are also announced when slides are added, moved or
+  // removed, so the slide view refetches its slides too (modules/slide_view).
+  changed() {
+    this.doc.dispatchEvent(new CustomEvent('slide-view:slides-changed'))
     return this.refresh()
   }
 

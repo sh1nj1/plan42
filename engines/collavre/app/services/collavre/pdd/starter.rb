@@ -52,7 +52,7 @@ module Collavre
       def post_messages(topic)
         @deck.comments.create!(content: I18n.t("collavre.pdd.system_message"), user: nil,
                                topic: topic, skip_default_user: true)
-        template_path = Engine.routes.url_helpers.creative_path(Template.for(@user))
+        template_path = Engine.routes.url_helpers.creative_path(Template.for(@deck.pdd_template_owner(@user)))
         @deck.comments.create!(content: I18n.t("collavre.pdd.instruction", template_path: template_path),
                                user: @user, topic: topic)
       end

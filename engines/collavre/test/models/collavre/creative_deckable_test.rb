@@ -77,5 +77,19 @@ module Collavre
         assert_equal [ Pdd::Template.find(owner).id ], deck.system_context_ids
       end
     end
+
+    test "a writer who is not an admin gets the owner's template, an admin brings their own" do
+      owner = users(:two)
+      creative = Creative.create!(description: "Shared idea", user: owner)
+      CreativeShare.create!(creative: creative, user: @user, permission: :write)
+
+      creative.update!(creative_type: "deck")
+      assert_equal [ Pdd::Template.find(owner).id ], creative.reload.system_context_ids
+
+      other = Creative.create!(description: "Admin idea", user: owner)
+      CreativeShare.create!(creative: other, user: @user, permission: :admin)
+      other.update!(creative_type: "deck")
+      assert_equal [ Pdd::Template.find(@user).id ], other.reload.system_context_ids
+    end
   end
 end

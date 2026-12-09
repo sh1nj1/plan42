@@ -9,7 +9,9 @@ module Collavre
 
       def slide_view
         unless @creative.has_permission?(Current.user, :read)
-          if Current.user
+          if request.format.json?
+            head :forbidden
+          elsif Current.user
             redirect_to creatives_path, alert: t("collavre.creatives.errors.no_permission")
           else
             request_authentication
@@ -20,6 +22,10 @@ module Collavre
         @slide_ids = []
         @root_depth = @creative.ancestors.count
         build_slide_ids(@creative)
+        # The open slide view refetches its slides when a deck's slides change
+        # (modules/slide_view), e.g. while the PDD writer is creating them.
+        return render json: { slide_ids: @slide_ids, slide_parent_ids: @slide_ids.map { |id| @slide_parent_ids[id] } } if request.format.json?
+
         render layout: "collavre/slide"
       end
 

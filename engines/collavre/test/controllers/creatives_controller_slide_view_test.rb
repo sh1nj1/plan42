@@ -100,6 +100,20 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_equal [ "", @root.id, @a.id, @a.id, @root.id, @b.id ].map(&:to_s), parent_ids
   end
 
+  test "slide_view.json lists the slides for an open slide view to refetch" do
+    get collavre.slide_view_creative_path(@root, format: :json)
+
+    assert_response :success
+    body = response.parsed_body
+    assert_equal [ @root, @a, @a1, @a2, @b, @b1 ].map(&:id), body["slide_ids"]
+    assert_equal [ nil, @root.id, @a.id, @a.id, @root.id, @b.id ], body["slide_parent_ids"]
+
+    stranger = User.create!(email: "slide_stranger@example.com", password: TEST_PASSWORD, name: "Slide Stranger")
+    sign_in_as(stranger, password: TEST_PASSWORD)
+    get collavre.slide_view_creative_path(@root, format: :json)
+    assert_response :forbidden
+  end
+
   test "slide_view offers the deck chat to users who can comment" do
     get collavre.slide_view_creative_path(@root)
 
