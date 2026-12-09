@@ -66,7 +66,7 @@ module Collavre
     # requests will actually go to: after the conversation is built, or at the
     # start of a follow-up on one.
     def bind_usage_gateway
-      gateway = @cli_proxy_identity&.fetch(:gateway)
+      gateway = @cli_proxy_identity&.dig(:gateway)
       return unless gateway
 
       @usage_recorder&.bind_gateway(gateway)
