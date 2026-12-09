@@ -51,7 +51,7 @@ test('refetches the slides when they change, staying on the slide on screen', as
   document.addEventListener('slide-view:changed', event => announced(event.detail))
   fetchMock.mockImplementation(() => slides([ 5, 4, 6, 7 ], [ null, 5, 5, 5 ]))
   await changed()
-  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4 })
+  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4, moved: true })
 
   expect(counter.textContent).toBe('3 / 4')
   expect(document.getElementById('slide-goto').getAttribute('href')).toBe('/creatives/6')
@@ -65,7 +65,7 @@ test('refetches the slides when they change, staying on the slide on screen', as
   fetchMock.mockImplementation(() => slides([ 5, 4, 3, 6, 7 ], [ null, 5, 5, 5, 5 ]))
   await changed()
   expect(counter.textContent).toBe('5 / 5')
-  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4 })
+  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4, moved: true })
   resolveNext()
   await settle()
   expect(announced).toHaveBeenLastCalledWith({ id: 7, index: 4, total: 5 })

@@ -120,8 +120,19 @@ describe('installSlideSelection', () => {
     select(titleText(), 0, 4)
     content.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
     // The same slide at a new position (a refetched slide list) keeps the selection.
-    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 1, index: 1 } }))
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 1, index: 1, moved: true } }))
     expect(popupEl().style.display).not.toBe('none')
+    // The same slide reloaded (an agent edited it) replaces the selected text.
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 1, index: 1 } }))
+    expect(popupEl().style.display).toBe('none')
+    select(titleText(), 0, 4)
+    content.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
+    expect(popupEl().style.display).not.toBe('none')
+    // Another slide moved into place is still another slide.
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 3, index: 1, moved: true } }))
+    expect(popupEl().style.display).toBe('none')
+    select(titleText(), 0, 4)
+    content.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
     document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 2 } }))
     expect(popupEl().style.display).toBe('none')
 

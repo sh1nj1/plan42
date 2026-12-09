@@ -19,11 +19,12 @@ function slideTag(depth) {
 }
 
 // Tells the slide chat (modules/slide_chat) which slide is on screen, once its
-// content is in place so the chat can quote it.
-function announceSlide(ids, index) {
-  document.dispatchEvent(new window.CustomEvent('slide-view:changed', {
-    detail: { id: ids[index], index: index, total: ids.length }
-  }));
+// content is in place so the chat can quote it. `moved` marks the slide on
+// screen at a new position with its content untouched (a refetched list).
+function announceSlide(ids, index, moved) {
+  var detail = { id: ids[index], index: index, total: ids.length };
+  if (moved) detail.moved = true;
+  document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: detail }));
 }
 
 function updateUrl(idx) {
@@ -106,7 +107,7 @@ document.addEventListener('DOMContentLoaded', function() {
       showPosition(counterEl, linkEl, ids, index);
       // Same slide at a new position: the slide chat labels quotes by index. A
       // slide still loading announces itself once it is on screen.
-      if (ids[index] === shownId) announceSlide(ids, index);
+      if (ids[index] === shownId) announceSlide(ids, index, true);
     });
   });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
