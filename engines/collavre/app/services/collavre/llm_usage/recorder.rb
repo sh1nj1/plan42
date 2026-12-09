@@ -15,6 +15,12 @@ module Collavre
         @pending = false
       end
 
+      # The gateway this execution's requests go to, resolved per call: a later
+      # change of the agent's gateway must not rewrite which machine ran it.
+      def bind_gateway(gateway)
+        @identity[:agent_gateway_id] = gateway&.id
+      end
+
       def observe(chunk)
         @pending = true
         @pending_parts.merge!(TokenNormalizer.parts(chunk).compact)
@@ -25,7 +31,7 @@ module Collavre
         return if @seen.key?(response)
 
         @seen[response] = true
-        persist(TokenNormalizer.parts(response), TokenNormalizer.raw_usage(response))
+        persist(TokenNormalizer.parts(response), TokenNormalizer.raw_usage(response), runtime_of(response))
         @pending_parts = {}
         @pending = false
       end
@@ -45,10 +51,18 @@ module Collavre
 
       private
 
-      def persist(parts, raw)
+      # Each provider response is its own HTTP exchange, so each row reads the
+      # engine from its own headers. Only a gateway's responses are asked.
+      def runtime_of(response)
+        return {} unless @identity[:agent_gateway_id]
+
+        CliProxy::CallRuntime.from_response(response)
+      end
+
+      def persist(parts, raw, runtime = {})
         @sequence += 1
         LlmUsage.create!(
-          @identity.merge(TokenNormalizer.normalize(parts, raw, vendor: @identity[:vendor])).merge(
+          @identity.merge(TokenNormalizer.normalize(parts, raw, vendor: @identity[:vendor])).merge(runtime).merge(
             event_key: "#{execution_id}:#{@sequence}", execution_id: execution_id,
             measurement: @measurement, occurred_at: Time.current
           )

@@ -172,12 +172,8 @@ module Collavre
         context: rendering_context
       ).render
 
-      collaboration_prompt = build_collaboration_prompt(@creative)
-      if collaboration_prompt.present?
-        "#{rendered}\n\n#{collaboration_prompt}"
-      else
-        rendered
-      end
+      # The runtime line is validated structured data only; see CliProxy::RuntimePrompt.
+      [ rendered, build_collaboration_prompt(@creative), CliProxy::RuntimePrompt.line(@agent) ].compact_blank.join("\n\n")
     end
 
     def create_reply_comment_if_needed

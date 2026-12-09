@@ -50,13 +50,31 @@ module Collavre
       @tool_usage_recorder = @pending_tool_usage = nil
       @usage_started_at = Time.current
       @usage_recorder = LlmUsage::Recorder.new(context: context, vendor: vendor, model: model, measurement: measurement) if @log_interactions
+      # A follow-up on an existing conversation (#ask) reuses its gateway.
+      bind_usage_gateway
     rescue StandardError => e
       @usage_recorder = nil
       Rails.logger.error("Failed to start LLM usage: #{e.class}: #{e.message}")
     end
 
     def install_usage_tracking(chat)
+      bind_usage_gateway
       chat.after_message { |response| record_usage_response(response) }
+    end
+
+    # Runs once a CLI Proxy call has resolved the gateway (and workspace) its
+    # requests will actually go to: after the conversation is built, or at the
+    # start of a follow-up on one.
+    def bind_usage_gateway
+      gateway = @cli_proxy_identity&.fetch(:gateway)
+      return unless gateway
+
+      @usage_recorder&.bind_gateway(gateway)
+      task = context&.dig(:task)
+      # Display only, so no callbacks, broadcasts or updated_at churn.
+      task.update_columns(last_agent_gateway_id: gateway.id) if task&.persisted? && task.last_agent_gateway_id != gateway.id
+    rescue StandardError => e
+      Rails.logger.error("Failed to record LLM gateway: #{e.class}: #{e.message}")
     end
 
     def record_usage_response(response)
