@@ -57,8 +57,10 @@ module Collavre
         self.class.transaction do
           affected_ids = targets.pluck(:id)
           parent_ids = progress_parent_ids(targets)
-          Creatives::History.record_bulk(targets, operation: operation) do
-            targets.update_all(archived_at: archived_at)
+          announce_subtree_archive(archived_at.present?) do
+            Creatives::History.record_bulk(targets, operation: operation) do
+              targets.update_all(archived_at: archived_at)
+            end
           end
           refresh_archive_parent_progress(parent_ids)
         end
