@@ -25,6 +25,26 @@ class PptViewerTest < ApplicationSystemTestCase
     sign_in_via_ui(@user)
   end
 
+  test "presentation and PDF controls span their inline previews" do
+    blob = ActiveStorage::Blob.create_and_upload!(
+      io: File.open(File.expand_path("../fixtures/files/document_viewer.pdf", __dir__)),
+      filename: "paper.pdf", content_type: "application/pdf"
+    )
+    @creative.embed_attachment_blob!(blob)
+    visit collavre.creatives_path(id: @creative.id)
+
+    [ "slides.pptx", "paper.pdf" ].each do |filename|
+      within_frame(find("iframe.document-preview-frame[title='#{filename}']")) do
+        assert_selector "#slide-controls", visible: :all
+        widths = page.evaluate_script(<<~JS)
+          ['.ppt-viewer', '#slide-controls'].map(selector => document.querySelector(selector).getBoundingClientRect().width)
+        JS
+        assert_operator widths[0], :>, 0
+        assert_in_delta widths[0], widths[1], 1, filename
+      end
+    end
+  end
+
   test "inline viewer navigates and uses native fullscreen" do
     visit collavre.creatives_path(id: @creative.id)
     assert_selector "iframe.document-preview-frame"

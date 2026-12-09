@@ -59,6 +59,12 @@
   align-items: center;
 }
 
+/* The centered Creative slide toolbar can use both sides of the viewport. */
+#slide-view[data-root-id] + #slide-controls {
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-2));
+}
+
 #slide-counter {
   pointer-events: none;
   /* The controls now carry PDD too; keep "2 / 4" on one line on phones. */
@@ -74,6 +80,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  white-space: nowrap;
 }
 
 #slide-approval[hidden],

@@ -15,6 +15,20 @@ class SlideApprovalSystemTest < ApplicationSystemTestCase
     sign_in_via_ui(@user)
   end
 
+  test "mobile approval controls fit on one line" do
+    resize_window_to(320, 700)
+    visit collavre.slide_view_creative_path(@deck, slide: 1)
+    assert_selector "#slide-approve-toggle", text: "Approve", wait: 10
+    assert_selector "#slide-approval-rate", text: "0/2 approved"
+
+    assert page.execute_script(<<~JS)
+      const controls = document.querySelector("#slide-controls").getBoundingClientRect()
+      const rateText = document.createRange()
+      rateText.selectNodeContents(document.querySelector("#slide-approval-rate"))
+      return rateText.getClientRects().length === 1 && controls.left >= 0 && controls.right <= innerWidth
+    JS
+  end
+
   test "a writer approves a slide in the slide view and sees the deck's approval rate" do
     visit collavre.slide_view_creative_path(@deck)
     assert_selector "#slide-approval-rate", text: "0/2 approved", wait: 10
