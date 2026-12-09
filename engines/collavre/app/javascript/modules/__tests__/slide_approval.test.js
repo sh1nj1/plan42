@@ -24,6 +24,7 @@ function html(initialIndex = 1) {
 const respond = (body, ok = true) => Promise.resolve({ ok, status: ok ? 200 : 403, json: () => Promise.resolve(body) })
 const $ = selector => document.querySelector(selector)
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+const shown = id => document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id } }))
 
 beforeEach(() => {
   csrfFetch.mockReset()
@@ -31,11 +32,18 @@ beforeEach(() => {
   globalThis.fetch = jest.fn(() => respond(STATE))
 })
 
-test('shows the deck rate and the approved state of the initial slide', async () => {
+test('shows the deck rate and the approved state of the initial slide once it is on screen', async () => {
   const root = html()
   await new SlideApproval(root).start()
 
+  // Opened at slide 1: the deck root is on screen until the slide view loads it.
   expect(root.hidden).toBe(false)
+  expect($('#slide-approval-rate').textContent).toBe('1/2 approved')
+  expect($('#slide-approve-toggle').hidden).toBe(true)
+  await new SlideApproval(root).toggle()
+  expect(csrfFetch).not.toHaveBeenCalled()
+
+  shown(11)
   expect($('#slide-approval-rate').textContent).toBe('1/2 approved')
   expect($('#slide-approve-toggle').hidden).toBe(false)
   expect($('#slide-approve-toggle').getAttribute('aria-pressed')).toBe('true')
@@ -69,6 +77,7 @@ test('follows the slide view and hides the toggle on the deck itself and for rea
 test('toggling sets the slide progress and reloads the rate', async () => {
   const root = html(2)
   await new SlideApproval(root).start()
+  shown(12)
   csrfFetch.mockReturnValue(respond({}))
   globalThis.fetch = jest.fn(() => respond({ ...STATE, approved: 2, slides: { 11: true, 12: true } }))
 
@@ -93,6 +102,7 @@ test('a failed toggle reports it and keeps the button usable', async () => {
   const root = html(2)
   const approval = new SlideApproval(root)
   await approval.start()
+  shown(12)
   csrfFetch.mockReturnValue(respond({}, false))
 
   globalThis.fetch = jest.fn(() => respond({ ...STATE, slides: { 11: true } }))

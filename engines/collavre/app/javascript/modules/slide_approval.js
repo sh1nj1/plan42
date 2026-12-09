@@ -18,11 +18,13 @@ export class SlideApproval {
     this.slideId = null
   }
 
-  // The slide view announces its first slide before this module listens, so
-  // the initial slide is read from the deck's markup.
+  // The slide view announces a server-rendered first slide before this module
+  // listens, so that slide is read from the deck's markup. A nonzero initial
+  // index shows the deck root until the requested slide loads, so there is
+  // nothing to approve until the slide view announces it (modules/slide_view).
   start() {
     const view = this.doc.getElementById('slide-view')
-    this.slideId = view.dataset.slideIds.split(',')[Number(view.dataset.initialIndex)]
+    if (Number(view.dataset.initialIndex) === 0) this.slideId = view.dataset.slideIds.split(',')[0]
     this.doc.addEventListener('slide-view:changed', event => this.showing(event.detail?.id))
     this.button.addEventListener('click', () => this.toggle())
     this.subscribe({ channel: 'Collavre::PddApprovalChannel', deck_id: this.root.dataset.deckId },
