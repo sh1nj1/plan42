@@ -26,6 +26,13 @@ module Collavre
       [ name, arch ].compact.join(" · ").presence
     end
 
+    # e.g. "macOS · arm64": the short form an execution badge carries.
+    def runtime_platform
+      os = runtime.fetch("os", {})
+      arch = os["arch"] unless os["arch"] == "other"
+      [ OS_NAMES[os["family"]], arch ].compact.join(" · ").presence
+    end
+
     def runtime_engines
       runtime.fetch("engines", {})
     end

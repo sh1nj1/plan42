@@ -81,3 +81,7 @@
 .activity-execution-time {
     white-space: nowrap;
 }
+
+.activity-execution-location {
+    overflow-wrap: anywhere;
+}

@@ -6,5 +6,8 @@ module Collavre
     include UsersController::ContactManagement
     include UsersController::AdminOperations
     include UsersController::ProfileAndSettings
+
+    # The AI agent settings page shows its gateway's runtime card.
+    helper Collavre::AgentGatewaysHelper
   end
 end
