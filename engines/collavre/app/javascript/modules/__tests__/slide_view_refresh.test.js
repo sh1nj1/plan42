@@ -73,6 +73,20 @@ test('refetches the slides when they change, staying on the slide on screen', as
   fetchMock.mockImplementation(url => url.endsWith('slide_view.json') ? slides([ 5, 7 ], [ null, 5 ]) : json({ description: 'Solution' }))
   await changed()
 
+  // Overlapping refetches: an older response arriving last is ignored.
+  const pending = []
+  fetchMock.mockImplementation(() => new Promise(resolve => pending.push(resolve)))
+  document.dispatchEvent(new window.CustomEvent('slide-view:slides-changed'))
+  document.dispatchEvent(new window.CustomEvent('slide-view:slides-changed'))
+  pending[1]({ ok: true, json: async () => ({ slide_ids: [ 5, 7, 8 ], slide_parent_ids: [ null, 5, 5 ] }) })
+  await settle()
+  pending[0]({ ok: true, json: async () => ({ slide_ids: [ 5, 7 ], slide_parent_ids: [ null, 5 ] }) })
+  await settle()
+  expect(view.dataset.slideIds).toBe('5,7,8')
+  expect(counter.textContent).toBe('2 / 3')
+  fetchMock.mockImplementation(url => url.endsWith('slide_view.json') ? slides([ 5, 7 ], [ null, 5 ]) : json({ description: 'Solution' }))
+  await changed()
+
   // Failed, empty or offline refetches keep the slides as they are.
   for (const response of [ () => json({}, false), () => slides([], []), () => Promise.reject(new Error('offline')) ]) {
     fetchMock.mockImplementation(response)

@@ -45,12 +45,14 @@ function showPosition(counterEl, linkEl, ids, index) {
 
 // Refetches the slide view's slides into its data attributes (read by
 // modules/slide_chat and slide_reveal too). Resolves to the new slide ids, or
-// null when they could not be loaded.
+// null when they could not be loaded or a newer refetch was started since.
+var slideRefetches = 0;
 function refetchSlides(container) {
+  var generation = ++slideRefetches;
   return fetch('/creatives/' + container.dataset.rootId + '/slide_view.json', { headers: { Accept: 'application/json' } })
     .then(function(r) { return r.ok ? r.json() : null; })
     .then(function(data) {
-      if (!data?.slide_ids?.length) return null;
+      if (generation !== slideRefetches || !data?.slide_ids?.length) return null;
       container.dataset.slideIds = data.slide_ids.join(',');
       container.dataset.slideParentIds = data.slide_parent_ids.map(function(id) { return id ?? ''; }).join(',');
       return data.slide_ids;
