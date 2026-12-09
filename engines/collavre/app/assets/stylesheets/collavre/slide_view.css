@@ -59,8 +59,8 @@
   align-items: center;
 }
 
-/* The translated fixed bar can use both sides of the viewport. */
-#slide-view + #slide-controls {
+/* The centered Creative slide toolbar can use both sides of the viewport. */
+#slide-view[data-root-id] + #slide-controls {
   width: max-content;
   max-width: calc(100% - 2 * var(--space-2));
 }
