@@ -13,7 +13,7 @@ module Collavre
         before_save :reopen_slide_review, if: :approved_slide_edited?
         after_save :mark_slide_approval_changed
         after_commit :broadcast_slide_approval, if: :slide_approval_changed?
-        after_destroy_commit :broadcast_slide_removal, if: :slide?
+        after_destroy_commit :broadcast_slide_removal, if: :slide_placement?
       end
 
       # Remembers an explicit progress write, even of the current value, so
@@ -33,13 +33,31 @@ module Collavre
       # A bulk progress write (update_all) skips the callbacks above, so it
       # announces itself to every deck showing a creative of this subtree.
       def announce_subtree_approval
-        decks = Pdd::Approval.decks_for_subtree(self)
+        announce_after_commit(Pdd::Approval.decks_for_subtree(self))
+      end
+
+      # A bulk (un)archive (update_all) skips the callbacks too. Archived
+      # creatives drop out of the deck lookup, so an archive finds the decks
+      # before it runs and an unarchive after.
+      def announce_subtree_archive(archiving)
+        decks = Pdd::Approval.decks_for_subtree(self) if archiving
+        yield
+        announce_after_commit(decks || Pdd::Approval.decks_for_subtree(self))
+      end
+
+      private
+
+      def announce_after_commit(decks)
         ActiveRecord.after_all_transactions_commit do
           decks.each { |deck| PddApprovalChannel.broadcast_to(deck, { approval_changed: true }) }
         end
       end
 
-      private
+      # A linked placement has no type of its own but brings its origin, and
+      # any sub-slides under it, into the deck it is placed in.
+      def slide_placement?
+        slide? || origin_id.present?
+      end
 
       # A slide approved at 100% goes back to review (0) when its description
       # changes, unless the same save sets the progress itself. Slides with
@@ -55,8 +73,8 @@ module Collavre
       # Progress changes, and changes to which slides are leaves: a slide
       # added, moved or (un)archived.
       def mark_slide_approval_changed
-        @slide_approval_changed = true if slide? && slide_approval_saved?
-        @slide_old_parent_id = parent_id_before_last_save if slide? && saved_change_to_parent_id?
+        @slide_approval_changed = true if slide_placement? && slide_approval_saved?
+        @slide_old_parent_id = parent_id_before_last_save if slide_placement? && saved_change_to_parent_id?
         @progress_assigned = false
       end
 
@@ -72,7 +90,8 @@ module Collavre
       def broadcast_slide_approval
         @slide_approval_changed = false
         old_parent_id, @slide_old_parent_id = @slide_old_parent_id, nil
-        announce_to_decks(self, old_parent_id && Creative.find_by(id: old_parent_id))
+        # The parent too: an archived link no longer leads to its placement.
+        announce_to_decks(self, parent, old_parent_id && Creative.find_by(id: old_parent_id))
       end
 
       def broadcast_slide_removal

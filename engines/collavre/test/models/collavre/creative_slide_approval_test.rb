@@ -135,6 +135,46 @@ module Collavre
       assert_equal [ @deck.id ], enqueued
     end
 
+    test "adding, moving, archiving and removing a linked slide or section is announced" do
+      slide = Creative.create!(description: "Slide", user: @user, data: { "kind" => "slide" })
+      section = Creative.create!(description: "Section", user: @user, data: { "kind" => "slide" })
+      Creative.create!(description: "Detail", user: @user, parent: section)
+      other = Creative.create!(description: "Other", user: @user, data: { "kind" => "deck" })
+      stream = PddApprovalChannel.broadcasting_for(@deck)
+      other_stream = PddApprovalChannel.broadcasting_for(other)
+
+      link = nil
+      assert_broadcast_on(stream, { approval_changed: true }) do
+        link = Creative.create!(user: @user, parent: @deck, origin: slide)
+      end
+      assert_broadcast_on(stream, { approval_changed: true }) do
+        assert_broadcast_on(other_stream, { approval_changed: true }) { link.update!(parent: other) }
+      end
+      assert_broadcast_on(other_stream, { approval_changed: true }) { link.update!(archived_at: Time.current) }
+      assert_broadcast_on(other_stream, { approval_changed: true }) { link.destroy! }
+      assert_broadcast_on(stream, { approval_changed: true }) do
+        Creative.create!(user: @user, parent: @deck, origin: section)
+      end
+    end
+
+    test "archiving and restoring slides in bulk is announced to every deck showing them" do
+      slide = Creative.create!(description: "Slide", user: @user, parent: @deck)
+      Creative.create!(description: "Sub", user: @user, parent: slide)
+      other = Creative.create!(description: "Other", user: @user, data: { "kind" => "deck" })
+      link = Creative.create!(user: @user, parent: other, origin: slide)
+      streams = [ @deck, other ].map { |deck| PddApprovalChannel.broadcasting_for(deck) }
+
+      assert_broadcast_on(streams[0], { approval_changed: true }) do
+        assert_broadcast_on(streams[1], { approval_changed: true }) { slide.archive! }
+      end
+      assert slide.reload.archived?
+      assert link.reload.archived?
+      assert_broadcast_on(streams[0], { approval_changed: true }) do
+        assert_broadcast_on(streams[1], { approval_changed: true }) { slide.unarchive! }
+      end
+      assert_not slide.reload.archived?
+    end
+
     test "a slide outside any deck announces nothing" do
       loose = Creative.create!(description: "Loose", user: @user, data: { "kind" => "slide" })
 
