@@ -28,20 +28,15 @@ module Collavre
         )
       end
 
-      # Readiness rollup for the whole gateway. Unauthenticated by design — an
-      # external monitor cannot be asked to hold a completion key — but the
-      # proxy only returns per-engine detail to a caller that does hold one.
-      # The admin key gates the auth routes, not this one, so sending it here
-      # would buy the bare summary and nothing more.
+      # Prefer admin readiness so runtime data is available. Older proxies
+      # reserve detailed readiness for completion keys.
       def health_ready
-        request(:get, "/health/ready", auth_key: @gateway.completion_key.presence)
-      rescue Error => e
-        # 503 is this endpoint's verdict for "every engine is logged out", and
-        # it carries the same body as a 200. Raising it would discard the very
-        # detail the caller probed for.
-        raise unless e.status == 503 && e.details.is_a?(Hash) && e.details["status"].present?
+        body = readiness(@gateway.admin_key)
+        completion_key = @gateway.completion_key.presence
+        return body unless body.is_a?(Hash) && !body.key?("features") && completion_key &&
+          completion_key != @gateway.admin_key
 
-        e.details
+        readiness(completion_key).except("runtime")
       end
 
       # Liveness only: answers 200 whenever the process can answer at all, and
@@ -108,6 +103,17 @@ module Collavre
       end
 
       private
+
+      def readiness(key)
+        request(:get, "/health/ready", auth_key: key)
+      rescue Error => e
+        # 503 is this endpoint's verdict for "every engine is logged out", and
+        # it carries the same body as a 200. Raising it would discard the very
+        # detail the caller probed for.
+        raise unless e.status == 503 && e.details.is_a?(Hash) && e.details["status"].present?
+
+        e.details
+      end
 
       def default_http_client(open_timeout, read_timeout, max_response_bytes, request_timeout)
         Transport.for(@gateway).http_client(
