@@ -33,8 +33,13 @@ class SlideSelection {
   listen() {
     const { signal } = this.listening
     this.contentEl.addEventListener('mouseup', () => this.win.requestAnimationFrame(() => this.offer()), { signal })
-    // Paging replaces the slide, and with it whatever was selected.
-    this.doc.addEventListener('slide-view:changed', () => this.dismiss(), { signal })
+    // Paging replaces the slide, and with it whatever was selected. The same
+    // slide announced at a new position (a refetched slide list) keeps it.
+    this.doc.addEventListener('slide-view:changed', (event) => {
+      const id = event.detail?.id
+      if (id === undefined || id !== this.slideId) this.dismiss()
+      this.slideId = id
+    }, { signal })
     return this
   }
 

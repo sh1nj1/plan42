@@ -116,8 +116,12 @@ describe('installSlideSelection', () => {
     const onPick = jest.fn()
     selection = installSlideSelection(document, testWindow(), dataset, onPick)
 
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 1, index: 0 } }))
     select(titleText(), 0, 4)
     content.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
+    // The same slide at a new position (a refetched slide list) keeps the selection.
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 1, index: 1 } }))
+    expect(popupEl().style.display).not.toBe('none')
     document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 2 } }))
     expect(popupEl().style.display).toBe('none')
 

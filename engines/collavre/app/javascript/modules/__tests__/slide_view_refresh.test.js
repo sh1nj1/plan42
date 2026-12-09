@@ -45,9 +45,13 @@ test('refetches the slides when they change, staying on the slide on screen', as
   expect(fetchMock).toHaveBeenLastCalledWith('/creatives/6.json?root_id=5')
   expect(counter.textContent).toBe('2 / 3')
 
-  // A slide inserted before the one on screen keeps the viewer on it.
+  // A slide inserted before the one on screen keeps the viewer on it, and
+  // announces its new position (modules/slide_chat labels quotes by it).
+  const announced = jest.fn()
+  document.addEventListener('slide-view:changed', event => announced(event.detail))
   fetchMock.mockImplementation(() => slides([ 5, 4, 6, 7 ], [ null, 5, 5, 5 ]))
   await changed()
+  expect(announced).toHaveBeenLastCalledWith({ id: 6, index: 2, total: 4 })
   expect(counter.textContent).toBe('3 / 4')
   expect(document.getElementById('slide-goto').getAttribute('href')).toBe('/creatives/6')
   expect(new URL(window.location.href).searchParams.get('slide')).toBe('2')

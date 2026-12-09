@@ -101,6 +101,8 @@ document.addEventListener('DOMContentLoaded', function() {
       if (kept === -1) return load(Math.min(index, ids.length - 1), false);
       index = kept;
       showPosition(counterEl, linkEl, ids, index);
+      // Same slide at a new position: the slide chat labels quotes by index.
+      announceSlide(ids, index);
     });
   });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
