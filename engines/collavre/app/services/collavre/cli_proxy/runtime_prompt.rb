@@ -14,8 +14,7 @@ module Collavre
       NAME_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"'`\\;=]/
 
       def self.line(agent)
-        gateway = agent&.agent_gateway if agent&.cli_proxy_agent?
-        new(gateway).line if gateway
+        new(agent.agent_gateway).line if agent&.cli_proxy_agent?
       end
 
       def self.sanitize_name(name)

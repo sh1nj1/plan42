@@ -50,9 +50,10 @@ class CliProxyCallRuntimeTest < ActiveSupport::TestCase
     Collavre::Task.create!(name: "Runtime task", agent: agent, creative: @creative, status: "running")
   end
 
-  def chat(agent, task)
+  def chat(agent, task, log_interactions: true)
     client = Collavre::AiClient.new(vendor: "cli_proxy", model: agent.llm_model, system_prompt: "Help",
-                                    context: { user: agent, task: task, creative: @creative })
+                                    context: { user: agent, task: task, creative: @creative }.compact,
+                                    log_interactions: log_interactions)
     client.chat([ { role: "user", text: "hi" } ]) { |_delta| }
   end
 
@@ -161,6 +162,22 @@ class CliProxyCallRuntimeTest < ActiveSupport::TestCase
     assert_equal 2, rows.map(&:execution_id).uniq.size
     assert_equal [ [ first.id, "claude" ], [ second.id, "codex" ] ], rows.map { |row| [ row.agent_gateway_id, row.runtime_engine ] }
     assert_equal second.id, task.reload.last_agent_gateway_id
+  end
+
+  test "a call without a task, or without usage logging, still records what it can" do
+    gateway = direct_gateway
+    agent = cli_agent(gateway)
+    task = task_for(agent)
+    stub_completion("https://proxy.example.com", "X-Runtime-Engine" => "claude")
+
+    chat(agent, nil)
+    assert_equal [ gateway.id, nil ], Collavre::LlmUsage.last.slice(:agent_gateway_id, :task_id).values
+
+    assert_no_difference("Collavre::LlmUsage.count") { chat(agent, task, log_interactions: false) }
+    assert_equal gateway.id, task.reload.last_agent_gateway_id
+
+    task.stub(:update_columns, ->(*) { flunk "an unchanged gateway is not rewritten" }) { chat(agent, task) }
+    assert_equal [ gateway.id, "claude" ], Collavre::LlmUsage.last.slice(:agent_gateway_id, :runtime_engine).values
   end
 
   test "a gateway lookup failure does not fail the call" do

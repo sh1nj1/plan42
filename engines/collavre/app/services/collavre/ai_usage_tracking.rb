@@ -70,9 +70,11 @@ module Collavre
       return unless gateway
 
       @usage_recorder&.bind_gateway(gateway)
-      task = context&.dig(:task)
+      task = context[:task]
+      return if task.nil? || task.last_agent_gateway_id == gateway.id
+
       # Display only, so no callbacks, broadcasts or updated_at churn.
-      task.update_columns(last_agent_gateway_id: gateway.id) if task&.persisted? && task.last_agent_gateway_id != gateway.id
+      task.update_columns(last_agent_gateway_id: gateway.id)
     rescue StandardError => e
       Rails.logger.error("Failed to record LLM gateway: #{e.class}: #{e.message}")
     end

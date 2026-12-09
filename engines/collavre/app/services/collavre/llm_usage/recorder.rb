@@ -18,7 +18,7 @@ module Collavre
       # The gateway this execution's requests go to, resolved per call: a later
       # change of the agent's gateway must not rewrite which machine ran it.
       def bind_gateway(gateway)
-        @identity[:agent_gateway_id] = gateway&.id
+        @identity[:agent_gateway_id] = gateway.id
       end
 
       def observe(chunk)
