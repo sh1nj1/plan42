@@ -33,6 +33,7 @@
             <dd><%= gateway.agents.count %></dd>
           </div>
         </dl>
+        <%= render "runtime", gateway: gateway %>
         <div class="gateway-actions">
           <button type="button" class="btn btn-sm btn-secondary"
                   data-action="gateway-check#check"

@@ -1,0 +1,46 @@
+<%# The execution environment the gateway's proxy last reported (/health/ready). %>
+<% scope = "collavre.agent_gateways.runtime" %>
+<section class="<%= class_names("gateway-runtime", local_assigns[:classes]) %>" aria-labelledby="<%= dom_id(gateway, :runtime) %>">
+  <h3 id="<%= dom_id(gateway, :runtime) %>" class="gateway-runtime__title">
+    <%= local_assigns[:show_name] ? t("#{scope}.title_with_name", name: gateway.name) : t("#{scope}.title") %>
+  </h3>
+  <% if gateway.runtime_reported? %>
+    <dl class="gateway-card__details gateway-runtime__details">
+      <div>
+        <dt><%= t("#{scope}.os") %></dt>
+        <dd><%= gateway.runtime_summary || t("#{scope}.unknown") %></dd>
+      </div>
+      <div>
+        <dt><%= t("#{scope}.engines") %></dt>
+        <dd><%= runtime_version_list(gateway.runtime_engines) { |engine| Collavre::ExecutionLocation.engine_name(engine) } %></dd>
+      </div>
+      <div>
+        <dt><%= t("#{scope}.tools") %></dt>
+        <dd><%= runtime_version_list(gateway.runtime_tools) { |tool| runtime_tool_name(tool) } %></dd>
+      </div>
+      <div>
+        <dt><%= t("#{scope}.labels") %></dt>
+        <dd>
+          <% if gateway.runtime_labels.any? %>
+            <% gateway.runtime_labels.each do |label| %><span class="gateway-badge"><%= label %></span> <% end %>
+          <% else %>
+            <%= t("#{scope}.none") %>
+          <% end %>
+        </dd>
+      </div>
+      <div>
+        <dt><%= t("#{scope}.slots") %></dt>
+        <dd><%= runtime_slots_text(gateway.runtime_slots) %></dd>
+      </div>
+      <div>
+        <dt><%= t("#{scope}.reported_at") %></dt>
+        <dd>
+          <%= content_tag(:time, t("datetime.ago", time: time_ago_in_words(gateway.runtime_reported_at)),
+                          datetime: gateway.runtime_reported_at.iso8601, title: l(gateway.runtime_reported_at.in_time_zone, format: :chat_timestamp)) %>
+        </dd>
+      </div>
+    </dl>
+  <% else %>
+    <p class="text-muted gateway-runtime__empty"><%= t("#{scope}.empty") %></p>
+  <% end %>
+</section>

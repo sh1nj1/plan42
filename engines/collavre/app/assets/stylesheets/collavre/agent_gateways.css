@@ -181,3 +181,35 @@
   white-space: pre-wrap;
   user-select: all;
 }
+
+.gateway-runtime {
+  min-width: 0;
+}
+
+.gateway-runtime__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-1);
+  font-weight: var(--weight-6);
+}
+
+.gateway-runtime__details {
+  margin-block: 0;
+}
+
+.gateway-runtime__details .gateway-badge {
+  display: inline-block;
+  margin-block: var(--space-1);
+}
+
+.gateway-runtime__empty {
+  margin: 0;
+  font-size: var(--text-1);
+}
+
+.gateway-settings--form .gateway-runtime {
+  margin-bottom: var(--space-4);
+}
+
+.gateway-runtime--profile {
+  margin-top: var(--space-5);
+}

@@ -1,4 +1,5 @@
 <div class="gateway-settings gateway-settings--form">
   <h1 class="no-top-margin"><%= t("collavre.agent_gateways.edit_title") %></h1>
+  <%= render "runtime", gateway: @agent_gateway, classes: "gateway-card" %>
   <%= render "form", agent_gateway: @agent_gateway %>
 </div>

@@ -91,6 +91,11 @@
   <%= form.button t('common.save'), type: "submit", disabled: @read_only, class: "primary-action-button" %>
 <% end %>
 
+<%# Where this agent's calls run: for its editors and the people who use it. %>
+<% if @user.cli_proxy_agent? && @user.agent_gateway && (!@read_only || @user.gateway_accessible_to?(Current.user)) %>
+  <%= render "collavre/agent_gateways/runtime", gateway: @user.agent_gateway, show_name: true, classes: "form-section gateway-runtime--profile" %>
+<% end %>
+
 <% if @user.cli_proxy_agent? && (!@read_only || (@user.agent_gateway&.per_user? && @user.gateway_accessible_to?(Current.user))) %>
   <section class="form-section" style="margin-top: 1.5rem;">
     <h2><%= t("collavre.agent_connections.card_title") %></h2>
