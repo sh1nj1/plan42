@@ -318,9 +318,14 @@ describe('quoting a selection from the slide', () => {
     messageFrom(frameWindow, { type: READY_MESSAGE })
     expect(frameWindow.postMessage).toHaveBeenCalledTimes(2)
 
+    // A slide inserted before it moves the pick to its new number.
+    document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 11, index: 2, total: 4 } }))
+    messageFrom(frameWindow, { type: READY_MESSAGE })
+    expect(frameWindow.postMessage.mock.calls[2][0]).toMatchObject({ creativeId: 11, label: 'Slide 3' })
+
     document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: { id: 12, index: 2, total: 3 } }))
     messageFrom(frameWindow, { type: READY_MESSAGE })
-    expect(frameWindow.postMessage).toHaveBeenCalledTimes(2)
+    expect(frameWindow.postMessage).toHaveBeenCalledTimes(3)
   })
 
   test('waits while the chat is closed', () => {

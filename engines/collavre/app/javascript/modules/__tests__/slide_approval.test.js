@@ -107,20 +107,24 @@ test('a failed toggle reports it and keeps the button usable', async () => {
   expect(csrfFetch).toHaveBeenCalledTimes(1)
 })
 
-test('a broadcast reloads the state; failed loads keep the last one', async () => {
+test('a broadcast reloads the state and the slide view\'s slides; failed loads keep the last one', async () => {
   const root = html()
   await new SlideApproval(root).start()
   const { received } = createSubscription.mock.calls[0][1]
+  const slidesChanged = jest.fn()
+  document.addEventListener('slide-view:slides-changed', slidesChanged)
 
   globalThis.fetch = jest.fn(() => respond({ ...STATE, approved: 0, slides: { 11: false, 12: false } }))
   await received({ approval_changed: true })
   expect($('#slide-approval-rate').textContent).toBe('0/2 approved')
+  expect(slidesChanged).toHaveBeenCalledTimes(1)
 
   globalThis.fetch = jest.fn(() => respond({}, false))
   await received({})
   globalThis.fetch = jest.fn(() => Promise.reject(new Error('offline')))
   await received({})
   expect($('#slide-approval-rate').textContent).toBe('0/2 approved')
+  document.removeEventListener('slide-view:slides-changed', slidesChanged)
 })
 
 test('a deck without slides stays hidden, and nothing renders before the first load', async () => {

@@ -32,6 +32,20 @@ module Collavre
         assert_includes instruction.content, "current description"
       end
 
+      test "a writer starting PDD on a shared creative links the owner's template" do
+        owner = users(:two)
+        shared = Creative.create!(description: "Shared idea", user: owner)
+        CreativeShare.create!(creative: shared, user: @user, permission: :write)
+
+        result = I18n.with_locale(:en) { Starter.new(shared, @user).call }
+
+        assert result.success?
+        template = Template.find(owner)
+        assert_equal [ template.id ], shared.reload.system_context_ids
+        instruction = shared.comments.where(topic: result.topic).order(:id).last
+        assert_includes instruction.content, "PDD template](/creatives/#{template.id})"
+      end
+
       test "posts Korean messages for a Korean user" do
         result = I18n.with_locale(:ko) { Starter.new(@creative, @user).call }
 

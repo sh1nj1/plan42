@@ -19,11 +19,46 @@ function slideTag(depth) {
 }
 
 // Tells the slide chat (modules/slide_chat) which slide is on screen, once its
-// content is in place so the chat can quote it.
-function announceSlide(ids, index) {
-  document.dispatchEvent(new window.CustomEvent('slide-view:changed', {
-    detail: { id: ids[index], index: index, total: ids.length }
-  }));
+// content is in place so the chat can quote it. `moved` marks the slide on
+// screen at a new position with its content untouched (a refetched list).
+function announceSlide(ids, index, moved) {
+  var detail = { id: ids[index], index: index, total: ids.length };
+  if (moved) detail.moved = true;
+  document.dispatchEvent(new window.CustomEvent('slide-view:changed', { detail: detail }));
+}
+
+function updateUrl(idx) {
+  var url = new URL(window.location);
+  url.searchParams.set('slide', idx);
+  history.replaceState(null, '', url);
+}
+
+// The URL, counter and link of the slide on screen.
+function showPosition(counterEl, linkEl, ids, index) {
+  updateUrl(index);
+  if (counterEl) {
+    counterEl.textContent = (index + 1) + ' / ' + ids.length;
+  }
+  if (linkEl) {
+    linkEl.href = '/creatives/' + ids[index];
+  }
+}
+
+// Refetches the slide view's slides into its data attributes (read by
+// modules/slide_chat and slide_reveal too). Resolves to the new slide ids, or
+// null when they could not be loaded or a newer refetch was started since.
+var slideRefetches = 0;
+function refetchSlides(container) {
+  var generation = ++slideRefetches;
+  return fetch('/creatives/' + container.dataset.rootId + '/slide_view.json', { headers: { Accept: 'application/json' } })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(data) {
+      if (generation !== slideRefetches || !data?.slide_ids?.length) return null;
+      container.dataset.slideIds = data.slide_ids.join(',');
+      container.dataset.slideParentIds = data.slide_parent_ids.map(function(id) { return id ?? ''; }).join(',');
+      return data.slide_ids;
+    })
+    .catch(function() { return null; });
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -40,6 +75,10 @@ document.addEventListener('DOMContentLoaded', function() {
   var captionEl = document.getElementById('slide-caption');
   var timerEl = document.getElementById('slide-timer');
   var startX = null;
+  // The slide whose content is on screen; `index` may already point at one
+  // still loading. A nonzero initial index starts on the server-rendered root,
+  // so nothing requested is on screen until load() renders it.
+  var shownId = index > 0 ? null : ids[index];
   var slideSubscription = null;
   var lastScrollLeft = 0;
   var timerStart = null;
@@ -57,28 +96,32 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // The slide chat asks for the current slide again after an agent changed it.
   document.addEventListener('slide-view:reload', function() { load(index, false); });
+  // A deck's slides changed (modules/slide_approval), e.g. the PDD writer
+  // added some after the page loaded: refetch them, staying on this slide.
+  document.addEventListener('slide-view:slides-changed', function() {
+    refetchSlides(container).then(function(newIds) {
+      if (!newIds) return;
+      var kept = newIds.indexOf(ids[index]);
+      ids = newIds;
+      if (kept === -1) return load(Math.min(index, ids.length - 1), false);
+      index = kept;
+      showPosition(counterEl, linkEl, ids, index);
+      // Same slide at a new position: the slide chat labels quotes by index. A
+      // slide still loading announces itself once it is on screen.
+      if (ids[index] === shownId) announceSlide(ids, index, true);
+    });
+  });
   // ← / → typed in the slide chat, whose frame keeps the keys from this window.
   document.addEventListener('slide-view:navigate', function(e) { load(index + e.detail.step, true); });
   // A quote selected in the slide chat goes to its slide (modules/slide_reveal).
   document.addEventListener('slide-view:goto', function(e) { load(e.detail.index, true); });
 
-  function updateUrl(idx) {
-    var url = new URL(window.location);
-    url.searchParams.set('slide', idx);
-    history.replaceState(null, '', url);
-  }
-
   function load(idx, broadcast) {
     if (idx < 0 || idx >= ids.length) return;
     index = idx;
-    updateUrl(index);
-    if (counterEl) {
-      counterEl.textContent = (index + 1) + ' / ' + ids.length;
-    }
-    if (linkEl) {
-      linkEl.href = '/creatives/' + ids[index];
-    }
-    var url = '/creatives/' + ids[index] + '.json';
+    showPosition(counterEl, linkEl, ids, index);
+    var slideId = ids[idx];
+    var url = '/creatives/' + slideId + '.json';
     if (rootId) {
       url += '?root_id=' + rootId;
     }
@@ -86,12 +129,14 @@ document.addEventListener('DOMContentLoaded', function() {
       .then(function(r) { return r.json(); })
       .then(function(data) {
         // Paged on before this slide arrived: the newer request fills the slide.
-        if (idx !== index) return;
+        // Matched by id, since a refetched slide list can move it (refetchSlides).
+        if (ids[index] !== slideId) return;
         contentEl.replaceChildren()
         var el = document.createElement(slideTag(data.depth || 1));
         el.className = 'creative-content';
         el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
         contentEl.appendChild(el);
+        shownId = slideId;
         highlightCodeBlocks(el);
         addTableDownloadButtons(el);
         if (captionEl) {
@@ -163,12 +208,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  if (counterEl) {
-    counterEl.textContent = (index + 1) + ' / ' + ids.length;
-  }
-  if (linkEl) {
-    linkEl.href = '/creatives/' + ids[index];
-  }
+  showPosition(counterEl, linkEl, ids, index);
 
   startTimer();
 

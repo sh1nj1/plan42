@@ -100,6 +100,8 @@ class SlideChat {
   showing(slide) {
     this.slide = slide
     if (String(this.picked?.slide.id) !== String(slide?.id)) this.picked = null
+    // The same slide moved by a refetched slide list: label it at its new place.
+    else if (this.picked) this.picked.slide = slide
     this.revealer.showing(slide)
   }
 
