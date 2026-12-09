@@ -15,6 +15,7 @@ export class SlideApproval {
     this.button = root.querySelector('#slide-approve-toggle')
     this.rate = root.querySelector('#slide-approval-rate')
     this.state = null
+    this.refreshGeneration = 0
     this.slideId = null
   }
 
@@ -27,8 +28,12 @@ export class SlideApproval {
     if (Number(view.dataset.initialIndex) === 0) this.slideId = view.dataset.slideIds.split(',')[0]
     this.doc.addEventListener('slide-view:changed', event => this.showing(event.detail?.id))
     this.button.addEventListener('click', () => this.toggle())
-    this.subscribe({ channel: 'Collavre::PddApprovalChannel', deck_id: this.root.dataset.deckId },
-      { received: () => this.changed() })
+    // Catch up on changes made between the page render and subscription,
+    // including the first slides generated after starting PDD.
+    this.subscribe({ channel: 'Collavre::PddApprovalChannel', deck_id: this.root.dataset.deckId }, {
+      connected: () => this.changed(),
+      received: () => this.changed()
+    })
     return this.refresh()
   }
 
@@ -45,10 +50,13 @@ export class SlideApproval {
   }
 
   async refresh() {
+    const generation = ++this.refreshGeneration
     try {
       const response = await fetch(this.root.dataset.url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
       if (!response.ok) return
-      this.state = await response.json()
+      const state = await response.json()
+      if (generation !== this.refreshGeneration) return
+      this.state = state
       this.render()
     } catch {
       // Keep the last known state; the next change or slide reloads it.
