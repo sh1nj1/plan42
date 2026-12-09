@@ -19,7 +19,8 @@ export function applyPptFormatting(root = document) {
   const parent = root.closest?.('.ppt-slide')
   if (parent) slides.push(parent)
   for (const slide of new Set(slides)) {
-    if (!slide.hasAttribute('data-ppt-format')) continue
+    const formattedElements = [...slide.querySelectorAll('[data-ppt-format]')]
+    if (!slide.hasAttribute('data-ppt-format') && !formattedElements.some(hasSlideGeometry)) continue
     slide.classList.add('ppt-slide--precise')
     const width = Number(slide.dataset.pptWidth)
     const height = Number(slide.dataset.pptHeight)
@@ -28,14 +29,30 @@ export function applyPptFormatting(root = document) {
       // The slide view fits the slide to the screen height with the same ratio.
       slide.style.setProperty('--ppt-ratio', `${width} / ${height}`)
     }
-    for (const element of [slide, ...slide.querySelectorAll('[data-ppt-format]')]) applyElementFormatting(element, slide)
+    for (const element of [slide, ...formattedElements]) applyElementFormatting(element, slide)
   }
 }
 
+function readPptFormat(element) {
+  try {
+    const data = JSON.parse(element.dataset.pptFormat)
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data
+  } catch {
+    return undefined
+  }
+}
+
+function hasSlideGeometry(element) {
+  if (!element.classList.contains('ppt-slide-element')) return false
+
+  const data = readPptFormat(element)
+  return data && finite(data.x, -1000, 1000) && finite(data.y, -1000, 1000) &&
+    finite(data.w, 0, 1000) && finite(data.h, 0, 1000)
+}
+
 function applyElementFormatting(element, slide) {
-  let data
-  try { data = JSON.parse(element.dataset.pptFormat) } catch { return }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return
+  const data = readPptFormat(element)
+  if (!data) return
   if (data.chart) renderPptChart(element, data.chart)
   if (data.connector) renderPptConnector(element, data.connector)
   const style = element.style

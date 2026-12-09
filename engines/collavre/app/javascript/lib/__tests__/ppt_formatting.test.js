@@ -44,6 +44,39 @@ test('ignores malformed data and CSS or out-of-bounds payloads', () => {
   applyPptFormatting()
 })
 
+test('renders positioned elements when slide-level formatting is absent', () => {
+  const { root, element } = slide({ x: 5, y: 12, w: 80, h: 35 })
+  root.removeAttribute('data-ppt-format')
+
+  applyPptFormatting(root)
+
+  expect(root.classList.contains('ppt-slide--precise')).toBe(true)
+  expect(root.style.aspectRatio).toBe('12192000 / 6858000')
+  expect(root.hasAttribute('data-ppt-format')).toBe(false)
+  expect(element.style.position).toBe('absolute')
+  expect(element.style.left).toBe('5%')
+})
+
+test.each([
+  '{"fontSize":2}',
+  'invalid',
+  '{"x":5,"y":12,"w":80}',
+  '{"x":5,"y":12,"w":-80,"h":35}',
+  '{"x":5,"y":12,"w":80,"h":35}',
+])('keeps ordinary slide layout without a positioned slide element (%s)', format => {
+  const { root, element } = slide()
+  root.removeAttribute('data-ppt-format')
+  const paragraph = element.firstElementChild
+  paragraph.dataset.pptFormat = '{"x":5,"y":12,"w":80,"h":35}'
+  element.dataset.pptFormat = format
+  if (format === paragraph.dataset.pptFormat) element.classList.remove('ppt-slide-element')
+
+  applyPptFormatting(root)
+
+  expect(root.classList.contains('ppt-slide--precise')).toBe(false)
+  expect(element.getAttribute('style')).toBeNull()
+})
+
 test('formats streamed descendants and turbo-loaded slides', async () => {
   const { root, element } = slide({fontSize:2})
   await new Promise(resolve=>setTimeout(resolve,0))
