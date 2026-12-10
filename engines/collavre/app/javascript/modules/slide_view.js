@@ -78,6 +78,19 @@ function refetchSlides(container) {
     .catch(function() { return null; });
 }
 
+function installSlideNavigation(turn) {
+  document.getElementById('slide-prev')?.addEventListener('click', function() { turn(-1); });
+  document.getElementById('slide-next')?.addEventListener('click', function() { turn(1); });
+
+  window.addEventListener('keydown', function(e) {
+    // Keys already handled by a focused control (e.g. the chat divider) stay there.
+    var step = e.defaultPrevented ? 0 : ARROW_STEPS[e.key || e.keyCode];
+    if (!step) return;
+    e.preventDefault();
+    turn(step);
+  });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   var container = document.getElementById('slide-view');
   if (!container?.dataset.slideIds) return;
@@ -226,20 +239,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
   showPosition(counterEl, linkEl, ids, index);
 
-  // The chevrons at the two ends of the controls.
-  [['slide-prev', -1], ['slide-next', 1]].forEach(function(nav) {
-    document.getElementById(nav[0])?.addEventListener('click', function() { load(index + nav[1], true); });
-  });
-
+  installSlideNavigation(function(step) { load(index + step, true); });
   startTimer();
-
-  window.addEventListener('keydown', function(e) {
-    // Keys already handled by a focused control (e.g. the chat divider) stay there.
-    var step = e.defaultPrevented ? 0 : ARROW_STEPS[e.key || e.keyCode];
-    if (!step) return;
-    e.preventDefault();
-    load(index + step, true);
-  });
 
   container.addEventListener('scroll', function() {
     if (container.scrollWidth <= container.clientWidth) return;
