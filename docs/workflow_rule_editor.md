@@ -97,15 +97,31 @@ The `jev_bid` arbitration strategy applies when ordinary agent routing reaches
 arbitration for an ambient comment. It filters ineligible candidates and asks
 the Jev routing judge to choose a responder or nobody. A decision above the high
 confidence threshold is applied if the selected agent has the required
-capability. Confidence below the low threshold leaves the comment unanswered.
-Intermediate confidence, an unavailable judge, or a selected agent lacking the
-required capability falls back to heuristic bidding.
+capability and its machine has the required tool or label. Confidence below the
+low threshold leaves the comment unanswered. Intermediate confidence, an
+unavailable judge, or a selected agent lacking either requirement falls back to
+heuristic bidding.
+
+Agents that run through a CLI Proxy gateway are offered to the judge together
+with the machine their gateway reported: OS and architecture, installed tools,
+operator labels and GPUs (the values on the gateway's runtime card; never its
+name or host). The same judge call also answers `required_runtime`: the one
+tool or label the machine must have for the work to be possible, or `none`.
+When a request needs several, the judge names the one hardest to get on another
+machine, for example `xcode` over `docker`. The fallback bid then runs among the
+agents that have both the required capability and the required tool or label,
+and among every candidate when none does, so routing never blocks the work.
+An agent whose gateway has not reported an environment, or that does not use a
+gateway, stays a candidate but counts as lacking any machine requirement. The
+question is omitted when no candidate's machine reported a tool or label.
 
 To try it for one creative, add an arbitration override in **Admin →
 Orchestration** with `scope_type: Creative`, the creative ID as `scope_id`, and
 `strategy: jev_bid` in the configuration. Forced routes such as explicit mentions
 and a pinned primary agent bypass this arbitration. Fresh judgments are recorded
-as `routing_decision` activity entries.
+as `routing_decision` activity entries, including the judged
+`required_capability` and `required_runtime` and, when the pick was corrected,
+the reason `pick_lacks_capability` or `pick_lacks_runtime`.
 
 ## Hook rules
 

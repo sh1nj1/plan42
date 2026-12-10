@@ -26,6 +26,18 @@ module Collavre
         DecisionQuestions.new(with_capability)
       end
 
+      test "required_runtime is asked only when a candidate machine reported tools or labels" do
+        judge = RoutingJudge.new
+
+        assert_not judge.questions(OPTIONS, %w[creative], []).key?(:required_runtime)
+
+        question = judge.questions(OPTIONS, [], %w[docker ios-build xcode]).fetch(:required_runtime)
+        assert_equal :choice, question[:type]
+        assert_equal %w[docker ios-build xcode none], question[:options].keys
+        assert_match(/hardest to get on another machine/, question[:instructions])
+        DecisionQuestions.new(judge.questions(OPTIONS, [], %w[docker ios-build xcode]))
+      end
+
       test "missing Typesafe credentials raise before any client is built" do
         IntegrationSettings::Resolver.stub(:get, nil) do
           AiClient.stub(:new, ->(**) { flunk "no client expected" }) do

@@ -8,7 +8,7 @@ module Collavre
     # judge, so a cache hit does not log the same decision twice.
     RoutingDecision = Data.define(
       :responder_id, :responder_confidence, :responder_probabilities, :needs_agent_action,
-      :required_capability, :difficulty, :urgency, :latency_ms, :error, :fresh
+      :required_capability, :required_runtime, :difficulty, :urgency, :latency_ms, :error, :fresh
     ) do
       def self.option_key(agent_id) = "agent_#{agent_id}"
 
@@ -18,12 +18,14 @@ module Collavre
         answers = result.fetch("answers")
         responder = answers.fetch("responder")
         capability = answers.dig("required_capability", "choice")
+        runtime = answers.dig("required_runtime", "choice")
         new(
           responder_id: agent_ids.find { |id| option_key(id) == responder["choice"] },
           responder_confidence: responder["confidence"],
           responder_probabilities: responder["probabilities"] || {},
           needs_agent_action: answers.dig("needs_agent_action", "probability"),
           required_capability: capability == RoutingJudge::NONE ? nil : capability,
+          required_runtime: runtime == RoutingJudge::NONE ? nil : runtime,
           difficulty: level(answers.dig("difficulty", "score"), RoutingJudge::DIFFICULTY_LEVELS),
           urgency: answers.dig("urgency", "score"),
           latency_ms: latency_ms, error: nil, fresh: true
@@ -32,7 +34,7 @@ module Collavre
 
       def self.failure(error, latency_ms:, fresh: true)
         new(responder_id: nil, responder_confidence: nil, responder_probabilities: {}, needs_agent_action: nil,
-            required_capability: nil, difficulty: nil, urgency: nil, latency_ms: latency_ms,
+            required_capability: nil, required_runtime: nil, difficulty: nil, urgency: nil, latency_ms: latency_ms,
             error: error.to_s.truncate(200), fresh: fresh)
       end
 

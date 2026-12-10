@@ -14,8 +14,10 @@ module Collavre
     #      - from jev_routing_low_confidence up to the high threshold: the
     #        heuristic bid strategy decides;
     #      - below the low threshold: nobody.
-    #      A required tool category narrows the field first: a pick lacking it
-    #      falls back to the heuristic bid among the agents that have it.
+    #      A required tool category, and a tool or label the agent's machine
+    #      must have, narrow the field first: a pick lacking either falls back
+    #      to the heuristic bid among the agents that have both, or among
+    #      everyone when nobody does. Routing never blocks the work.
     #   4. The judge failing (timeout, error, no credentials) fails open to the
     #      heuristic bid.
     #
@@ -66,6 +68,7 @@ module Collavre
         pick = kept.find { |agent| agent.id == decision.responder_id }
         return silent("jev_none") unless pick
         return heuristic(kept, decision, "fallback_heuristic", "pick_lacks_capability") unless capable?(pick, decision)
+        return heuristic(kept, decision, "fallback_heuristic", "pick_lacks_runtime") unless equipped?(pick, decision)
 
         Outcome.new([ pick ], "assigned", "jev_pick")
       end
@@ -75,13 +78,19 @@ module Collavre
       end
 
       def heuristic(kept, decision, name, reason)
-        pool = kept.select { |agent| capable?(agent, decision) }.presence || kept
+        pool = kept.select { |agent| capable?(agent, decision) && equipped?(agent, decision) }.presence || kept
         Outcome.new(@fallback.call(by_difficulty(pool, decision.difficulty)), name, reason)
       end
 
       def capable?(agent, decision)
         decision.required_capability.nil? ||
           RelevanceScorers::Jev.categories_for(agent).include?(decision.required_capability)
+      end
+
+      # An agent whose gateway reported nothing counts as lacking the condition.
+      def equipped?(agent, decision)
+        decision.required_runtime.nil? ||
+          RelevanceScorers::Jev.runtime_features_for(agent).include?(decision.required_runtime)
       end
 
       # Agents whose tier covers the difficulty first, lowest tier first; then
