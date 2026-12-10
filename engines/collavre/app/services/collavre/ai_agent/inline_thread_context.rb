@@ -4,7 +4,8 @@ module Collavre
   module AiAgent
     # Prompt preamble for a message posted in an inline thread
     # (Comment::InlineThread): the message the thread hangs on and the block
-    # it is about. The thread's earlier turns reach the agent as chat history.
+    # it is about. The thread's earlier turns reach the agent as chat history
+    # (or, for a Claude Channel agent, through InlineThreadHistory).
     #
     # A review of the agent's own message already carries the message (see
     # ReviewHandler.prepend_context), so it only gets the block to focus on.

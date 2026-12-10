@@ -46,6 +46,7 @@ en:
         context: "This message was posted in an inline thread attached to one block of an earlier message by %{author}. Answer in the context of that message and block; your reply is shown inside the thread. The message:"
         review_scope: "This review was requested from an inline thread on one block of the message. Change only what the request asks for in that block (and anything that must follow from it), and keep every other part of the message exactly as it is. Your revision is shown as a diff the user applies or rejects."
         block: "The block the thread is attached to: «%{block}»"
+        history: "Earlier messages in this inline thread, oldest first:\n---"
       creative_quote:
         review: "Document review request: the user selected a passage of creative #%{id} (\"%{title}\") and wants it revised. Edit only creative #%{id} or its descendants, using the creative tools — do not just describe the change. Your edit is held as a draft that the user approves or rejects before it is applied, so make one complete revision and briefly summarize what you changed."
         question: "Document question: the user selected a passage of creative #%{id} (\"%{title}\") and is asking about it. Answer only. Do not modify any creative — write tools are disabled for this turn."

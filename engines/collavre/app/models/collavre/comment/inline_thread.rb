@@ -28,10 +28,9 @@ module Collavre
         belongs_to :inline_base_version, class_name: "Collavre::CommentVersion", optional: true
 
         before_validation :adopt_inline_thread_topic
-        before_validation :join_inline_thread_at_anchor, on: :create, if: -> { inline_thread? && inline_root_id.nil? }
         validate :inline_thread_must_be_anchored, if: :inline_thread?
         validate :inline_root_must_be_a_thread_of_the_message, on: :create, if: -> { inline_thread? && inline_root_id }
-        before_create :capture_inline_base_version, if: :inline_review_of_agent_message?
+        before_create :enter_inline_thread, if: :inline_thread?
         after_create :root_inline_thread, if: -> { inline_thread? && inline_root_id.nil? }
       end
 
@@ -101,20 +100,29 @@ module Collavre
         inline_thread? && review_message? && quoted_comment&.user&.ai_user?
       end
 
+      # Everything a new thread comment reads to place itself is read under
+      # its topic's lock, which the rest of the insert then holds.
+      #
+      # The topic comes first: an agent's reply (TaskReplyService) holds the
+      # topic when it locks the message to file its proposal, and taking the
+      # two the other way round here would deadlock with it.
+      def enter_inline_thread
+        lock_destination_topic
+        join_inline_thread_at_anchor if inline_root_id.nil?
+        capture_inline_base_version if inline_review_of_agent_message?
+      end
+
       # A revision is judged against the message as it read when the review
       # was asked for — not as it reads once the agent is done, by when an
       # edit made meanwhile would pass for the text the agent revised.
-      #
-      # The topic is locked first: an agent's reply (TaskReplyService) holds
-      # the topic when it locks the message to file its proposal, and taking
-      # the two the other way round here would deadlock with it.
       def capture_inline_base_version
-        lock_destination_topic
         quoted_comment.with_lock { self.inline_base_version = quoted_comment.current_version! }
       end
 
       # Posted without naming a thread (two people opening one on the same
-      # block at once): join the thread already at that anchor.
+      # block at once): join the thread already at that anchor. Looked up
+      # under the topic lock — before it, both would find none and each root
+      # a thread of its own, splitting what the block shows as one.
       def join_inline_thread_at_anchor
         self.inline_root_id = Comment.inline_threads.where(quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor)
                                      .minimum(:inline_root_id)

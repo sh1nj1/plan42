@@ -133,6 +133,20 @@ module Collavre
         assert_equal [ "- a\n- z", fresh.id ], [ fresh.content, @message.reload.selected_version_id ]
       end
 
+      test "a first comment posted while another opens the same block joins that thread" do
+        late = @creative.comments.build(content: "me too", user: @user, quoted_comment: @message, inline_anchor: ANCHOR,
+                                        review_type: :question, skip_dispatch: true)
+        first = nil
+        # The other request commits after this one validated, before it gets the topic lock.
+        late.define_singleton_method(:lock_destination_topic) { first ||= thread_comment_for_race and super() }
+        test = self
+        late.define_singleton_method(:thread_comment_for_race) { test.send(:thread_comment) }
+        late.save!
+
+        assert_equal [ first.id, first.id ], [ first.reload.inline_root_id, late.reload.inline_root_id ]
+        assert_equal [ first, late ], late.inline_thread_siblings.order(:id).to_a
+      end
+
       test "a review request locks its topic before the message it captures" do
         order = []
         request = @creative.comments.build(content: "tighten b", user: @user, quoted_comment: @message,
