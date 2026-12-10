@@ -41,3 +41,15 @@ for the SMTP and region lookup.
 Set `ORIGIN_SHARED_SECRET` and configure CloudFront to send the same value in
 the `X-Origin-Secret` custom origin header. See the
 [CloudFront public assets guide](dev/cloudfront-public-assets.md).
+
+For Rails behaviors serving signup and login, add the CloudFront-generated
+`CloudFront-Viewer-Address` header to the
+[origin request policy](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/adding-cloudfront-headers.html).
+Keep the existing forwarding rules and custom origin secret. Once CloudFront
+is generating the header on the Rails behaviors, set
+`TRUST_CLOUDFRONT_VIEWER_ADDRESS=true` for the app deployment. The app uses the
+viewer IP after validating the origin secret, and falls back
+to Rails' existing IP resolution when the header is absent or invalid.
+
+After deploying, verify that two clients on different networks get separate
+signup and login rate-limit buckets even when they reach the same edge.
