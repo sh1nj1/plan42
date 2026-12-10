@@ -7,6 +7,7 @@ class CliProxyRuntimePromptTest < ActiveSupport::TestCase
     "schema" => 1,
     "os" => { "family" => "macos", "version" => "15", "arch" => "arm64" },
     "cpuCount" => 10, "memoryGb" => "32-64",
+    "gpus" => [ { "model" => "NVIDIA RTX 4090", "vramMiB" => 24_576 }, { "model" => "Apple M1 Max" } ],
     "engines" => { "claude" => "2.1.3", "codex" => "0.61.0", "gemini" => nil },
     "tools" => { "xcode" => "16.2", "git" => "2.47.1" },
     "labels" => [ "ios-build" ], "slots" => { "active" => 1, "max" => 4 }
@@ -31,6 +32,7 @@ class CliProxyRuntimePromptTest < ActiveSupport::TestCase
 
   test "describes the execution environment from validated values only" do
     assert_equal 'Execution environment: gateway="iOS build Mac"; os=macos 15 arm64; cpus=10; memory_gb=32-64; ' \
+                 "gpus=NVIDIA RTX 4090 (24576 MiB VRAM),Apple M1 Max; " \
                  "engines=claude 2.1.3,codex 0.61.0; tools=xcode 16.2,git 2.47.1; labels=ios-build", line
   end
 

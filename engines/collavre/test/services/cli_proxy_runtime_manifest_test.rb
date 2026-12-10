@@ -21,6 +21,17 @@ class CliProxyRuntimeManifestTest < ActiveSupport::TestCase
     assert_equal FULL, Manifest.normalize(FULL.deep_dup)
   end
 
+  test "keeps bounded GPU facts and strips hardware identifiers and invalid VRAM" do
+    gpu = { "model" => "NVIDIA RTX 4090", "vramMiB" => 24_576, "uuid" => "private" }
+    raw = [ nil, { "model" => "Apple M1 Max", "vramMiB" => -1 }, { "model" => "unsafe;field=1" } ] + [ gpu ] * 16
+
+    assert_equal(
+      [ { "model" => "Apple M1 Max" } ] + [ gpu.except("uuid") ] * 13,
+      Manifest.normalize("gpus" => raw)["gpus"]
+    )
+    assert_empty Manifest.normalize("gpus" => { "model" => "Apple M1 Max" })
+  end
+
   test "anything that is not an object, or carries no facts, is empty" do
     [ nil, "runtime", [ FULL ], 1, {}, { "schema" => 1, "collectedAt" => FULL["collectedAt"] } ].each do |raw|
       assert_equal({}, Manifest.normalize(raw), raw.inspect)

@@ -10,6 +10,16 @@
         <dt><%= t("#{scope}.os") %></dt>
         <dd><%= gateway.runtime_summary || t("#{scope}.unknown") %></dd>
       </div>
+      <% if (gpus = gateway.runtime_gpus).any? %>
+        <div>
+          <dt><%= t("#{scope}.gpus") %></dt>
+          <dd>
+            <% gpus.each do |gpu| %>
+              <span class="gateway-badge"><%= gpu["vramMiB"] ? t("#{scope}.gpu_with_vram", model: gpu["model"], memory: gpu["vramMiB"]) : gpu["model"] %></span>
+            <% end %>
+          </dd>
+        </div>
+      <% end %>
       <div>
         <dt><%= t("#{scope}.engines") %></dt>
         <dd><%= runtime_version_list(gateway.runtime_engines) { |engine| Collavre::ExecutionLocation.engine_name(engine) } %></dd>

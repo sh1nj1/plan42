@@ -55,6 +55,20 @@ class AgentGatewayRuntimeCardTest < ActionDispatch::IntegrationTest
     assert_select ".gateway-runtime dd", "Claude 2.1.3, Codex 0.61.0, Gemini (감지되지 않음)"
   end
 
+  test "the runtime card displays GPU models with optional VRAM" do
+    report_runtime(@direct, {
+      "gpus" => [ { "model" => "NVIDIA RTX 4090", "vramMiB" => 24_576 }, { "model" => "Apple M1 Max" } ]
+    })
+
+    sign_in_as(@owner, password: "password")
+    get collavre.agent_gateways_path
+
+    assert_response :success
+    assert_select ".gateway-runtime dt", "GPU"
+    assert_select ".gateway-runtime .gateway-badge", "NVIDIA RTX 4090 (24576 MiB VRAM)"
+    assert_select ".gateway-runtime .gateway-badge", "Apple M1 Max"
+  end
+
   test "the agent settings page names the gateway its calls run on" do
     agent = users(:ai_bot)
     agent.update!(created_by_id: @owner.id, llm_vendor: "cli_proxy", agent_gateway: @direct)

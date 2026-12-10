@@ -18,6 +18,8 @@ module Collavre
       TOOLS = %w[xcode git node python ruby docker swift java go rust].freeze
       LABEL = /\A[a-z0-9-]{1,32}\z/
       MAX_ENTRIES = 16
+      GPU_MODEL = /\A[A-Za-z0-9][A-Za-z0-9 .()+_-]{0,79}\z/
+      GPU_VRAM_RANGE = (1..1_048_576)
       CPU_RANGE = (1..1024)
       SLOT_LIMIT = 100_000
 
@@ -42,7 +44,7 @@ module Collavre
       def to_h
         facts = {
           "os" => os, "cpuCount" => cpu_count, "memoryGb" => memory, "engines" => engines,
-          "tools" => tools, "labels" => labels, "slots" => slots
+          "gpus" => gpus, "tools" => tools, "labels" => labels, "slots" => slots
         }.compact_blank
         return {} if facts.empty?
 
@@ -82,6 +84,21 @@ module Collavre
       def memory
         value = @raw["memoryGb"]
         value if MEMORY_BUCKETS.include?(value)
+      end
+
+      def gpus
+        value = @raw["gpus"]
+        return [] unless value.is_a?(Array)
+
+        value.first(MAX_ENTRIES).filter_map do |gpu|
+          next unless gpu.is_a?(Hash)
+
+          model = gpu["model"]
+          next unless model.is_a?(String) && model.match?(GPU_MODEL)
+
+          vram = gpu["vramMiB"]
+          { "model" => model, "vramMiB" => (vram if vram.is_a?(Integer) && GPU_VRAM_RANGE.cover?(vram)) }.compact
+        end
       end
 
       # A null version is a fact too: the engine is registered but not usable.

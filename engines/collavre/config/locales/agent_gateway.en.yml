@@ -120,6 +120,8 @@ en:
         title: Execution environment
         title_with_name: "Execution environment · %{name}"
         os: OS
+        gpus: GPU
+        gpu_with_vram: "%{model} (%{memory} MiB VRAM)"
         engines: Engines
         tools: Tools
         labels: Labels
