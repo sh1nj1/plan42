@@ -45,6 +45,7 @@ module CollavreGithub
     # has been received. Persisted in `config` to avoid a schema change for a
     # channel-subtype-specific concern.
     PR_STATES = %w[open merged closed_without_merge].freeze
+    PENDING_WORKFLOW_EVENT = "pending_workflow_event"
 
     def pr_state
       state = config["pr_state"].to_s
@@ -166,8 +167,9 @@ module CollavreGithub
     end
 
     # Both callers hold the channel lock so the message and its GitHub ID commit together.
-    # Returns the comment injected into the topic, or nil when nothing was.
-    def deliver_event!(event:, payload:)
+    # A closing event also records, in the same transaction as the detach, that
+    # +delivery+ still owes this topic's creative its workflow event.
+    def deliver_event!(event:, payload:, delivery: nil)
       definition = PrDiscussionEvent::EVENTS[event]
       external_id = payload.dig(definition.resource, "id") if definition
       key = "#{event}:#{external_id}" if external_id.present?
@@ -180,8 +182,24 @@ module CollavreGithub
       start_discussion_tracking! if definition
       comment = inject_into_topic!(injected)
       update!(config: config.merge("discussion_event_ids" => delivered + [ key ])) if key
-      detach! if event == "pull_request" && payload["action"] == "closed"
-      comment
+      return unless event == "pull_request" && payload["action"] == "closed"
+
+      self.config = config.merge(PENDING_WORKFLOW_EVENT => { "comment_id" => comment.id, "delivery" => delivery })
+      detach!
+    end
+
+    # The closing comment whose workflow event +delivery+ has not dispatched
+    # yet. Only the delivery that closed the channel owns it, so a redelivery
+    # retries the dispatch while any other delivery leaves it alone.
+    def pending_workflow_comment(delivery)
+      pending = config[PENDING_WORKFLOW_EVENT]
+      return unless pending.is_a?(Hash) && pending["delivery"] == delivery
+
+      Collavre::Comment.find_by(id: pending["comment_id"])
+    end
+
+    def workflow_event_dispatched!
+      update!(config: config.except(PENDING_WORKFLOW_EVENT)) if config.key?(PENDING_WORKFLOW_EVENT)
     end
 
     def handle(event:, payload:)

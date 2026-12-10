@@ -89,6 +89,38 @@ module CollavreGithub
       end
     end
 
+    test "a failed workflow dispatch on a monitored topic is retried by a redelivery" do
+      deck_rules = create_rule_container
+      deck = create_workflow_creative(description: "Deck", parent: @creative, data: { "context_ids" => [ deck_rules.id ] })
+      rule = create_workflow_rule(parent: deck_rules, event: "github_pr_merged", handler: { "type" => "none" })
+      topic = deck.topics.create!(name: "Implementation", user: users(:one))
+      channel = GithubPrChannel.create!(topic: topic, config: { "repo_full_name" => "owner/repo", "pr_number" => 42 })
+      executions = Collavre::Workflow::Execution.where(rule_id: rule.id)
+
+      original = PrWorkflowEvent.method(:dispatch_for_channel)
+      PrWorkflowEvent.define_singleton_method(:dispatch_for_channel) { |*, **| raise ActiveRecord::ConnectionFailed, "transient" }
+      begin
+        assert_raises(ActiveRecord::ConnectionFailed) { deliver("closed", merged: true) }
+      ensure
+        PrWorkflowEvent.define_singleton_method(:dispatch_for_channel, original)
+      end
+
+      assert channel.reload.detached?
+      assert channel.pending_workflow_comment("test-closed-true")
+      assert_nil channel.pending_workflow_comment("another-delivery")
+      assert_empty executions
+
+      assert_no_difference -> { topic.comments.count } do
+        deliver("closed", merged: true)
+      end
+
+      assert_equal deck.id, executions.sole.chain.creative_id
+      assert_nil channel.reload.pending_workflow_comment("test-closed-true")
+      assert_no_difference -> { executions.count } do
+        deliver("closed", merged: true)
+      end
+    end
+
     private
 
     def deliver(action, merged: false)

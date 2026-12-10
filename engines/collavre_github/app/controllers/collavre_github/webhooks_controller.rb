@@ -364,8 +364,7 @@ module CollavreGithub
           # arrive concurrently. Without it, both processes read state=active
           # and each inject the closing comment. The query-level .active scope
           # alone does not race-protect the inject+detach window.
-          comment = channel.with_lock { channel.deliver_event!(event: event, payload: payload) if channel.active? }
-          PrWorkflowEvent.dispatch_for_channel(event, payload, comment: comment, links: links, delivery_guid: delivery_guid)
+          channel.with_lock { channel.deliver_event!(event: event, payload: payload, delivery: delivery_guid) if channel.active? }
         rescue => e
           # Isolate per-channel failures so one broken channel does not block
           # sibling channels monitoring the same PR.
@@ -374,6 +373,7 @@ module CollavreGithub
           )
         end
       end
+      PrWorkflowEvent.dispatch_pending(event, payload, links: links, delivery_guid: delivery_guid)
     end
 
     # A channel is in-scope iff its topic's creative — or any ancestor — is

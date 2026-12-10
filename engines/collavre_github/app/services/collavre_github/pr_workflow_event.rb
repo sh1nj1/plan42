@@ -27,16 +27,43 @@ module CollavreGithub
     end
 
     # A PR monitored in a topic raises its event on that topic's creative too,
-    # once the closing comment is committed, so rules linked there run (a PDD
-    # deck's sync rule), not only those reaching the repository's creative.
-    # +links+ are the repository's links; the channel is in scope of one of
-    # them. The delivery id is keyed by creative, so a channel on the
-    # repository's own creative does not run its rule twice.
-    def self.dispatch_for_channel(event, payload, comment:, links:, delivery_guid:)
-      return unless event == "pull_request" && comment.is_a?(Collavre::Comment)
+    # so rules linked there run (a PDD deck's sync rule), not only those
+    # reaching the repository's creative.
+    #
+    # The event runs after the closing comment commits (its agent job must be
+    # able to read the comment), so it cannot share the transaction that
+    # detaches the channel. The channel instead carries the owed event until
+    # the dispatch succeeds. A failure is raised once every channel had its
+    # turn: the delivery then answers 5xx with its claim released, and a
+    # redelivery finds the owed event on the detached channel.
+    def self.dispatch_pending(event, payload, links:, delivery_guid:)
+      return unless event == "pull_request" && payload["action"] == "closed"
 
+      failure = nil
+      repo = payload.dig("repository", "full_name").to_s.downcase
+      channels = GithubPrChannel.where(pr_number: payload.dig("pull_request", "number"))
+      channels.where("LOWER(repo_full_name) = ?", repo).find_each do |channel|
+        comment = channel.pending_workflow_comment(delivery_guid)
+        next unless comment
+
+        dispatch_for_channel(event, payload, comment: comment, links: links, delivery_guid: delivery_guid)
+        channel.workflow_event_dispatched!
+      rescue => e
+        Rails.logger.error("[CollavreGithub] channel #{channel.id} workflow event failed: #{e.class}: #{e.message}")
+        failure ||= e
+      end
+      raise failure if failure
+    end
+
+    # +links+ are the repository's links; the event runs only while the
+    # comment's creative is still in scope of one. The delivery id is keyed by
+    # creative, so a channel on the repository's own creative does not run its
+    # rule twice.
+    def self.dispatch_for_channel(event, payload, comment:, links:, delivery_guid:)
       scope_ids = [ comment.creative_id ] + comment.creative.ancestors.pluck(:id)
       link = links.find { |candidate| scope_ids.include?(candidate.creative_id) }
+      return unless link
+
       dispatch(event, payload, comment: comment, link: link, delivery_guid: delivery_guid, creative_id: comment.creative_id)
     end
 
