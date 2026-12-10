@@ -2,6 +2,8 @@
 
 get :contexts
 patch :update_contexts
+# A person with write access takes a system context (e.g. the PDD template) off.
+delete "system_contexts/:context_id", to: "creatives/system_contexts#destroy", as: :system_context
 post :grant_context_agents, to: "creative_context_agents#create"
 patch :update_metadata
 get :workflow_rule, action: :workflow_rule

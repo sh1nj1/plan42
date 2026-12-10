@@ -109,6 +109,90 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         expect(controller._updateContextIds).not.toHaveBeenCalled()
     })
 
+    describe('removing a system context', () => {
+        const removalEvent = (contextId = '5') => ({ stopPropagation: jest.fn(), currentTarget: { dataset: { contextId } } })
+        const answer = async (selector) => {
+            await Promise.resolve()
+            document.querySelector(`[role="alertdialog"] ${selector}`).click()
+        }
+
+        beforeEach(() => {
+            controller.listTarget.dataset.removeSystemContextLabel = 'Remove system context'
+            controller.listTarget.dataset.removeSystemContextConfirm = 'Remove this system context?'
+            controller.element.dataset.contextUpdateErrorText = 'Could not update contexts.'
+            controller.canManage = false
+            controller.contexts = [
+                { id: 5, description: 'PDD template', system: true, removable: true },
+                { id: 7, description: 'Inherited template', system: true, inherited: true, removable: false }
+            ]
+            controller.renderContexts()
+            controller.loadContexts = jest.fn(() => Promise.resolve(true))
+        })
+
+        test('writers get a remove button only on removable system contexts', () => {
+            const button = controller.listTarget.querySelector('[data-context-id="5"] .delete-context-btn')
+            expect(button.dataset.action).toBe('click->comments--contexts#removeSystemContext')
+            expect(button.title).toBe('Remove system context')
+            expect(controller.listTarget.querySelector('[data-context-id="7"] .delete-context-btn')).toBeNull()
+
+            delete controller.listTarget.dataset.removeSystemContextLabel
+            controller.renderContexts()
+            expect(controller.listTarget.querySelector('[data-context-id="5"] .delete-context-btn').title).toBe('')
+        })
+
+        test('deletes after confirmation and reloads the list', async () => {
+            const changed = jest.fn()
+            controller.element.addEventListener('comments--contexts:changed', changed)
+            const event = removalEvent()
+
+            const removal = controller.removeSystemContext(event)
+            expect(document.querySelector('[role="alertdialog"]').textContent).toContain('Remove this system context?')
+            await answer('.modal-dialog-btn-danger')
+            await removal
+
+            expect(event.stopPropagation).toHaveBeenCalled()
+            expect(global.fetch).toHaveBeenCalledWith('/creatives/42/system_contexts/5', expect.objectContaining({ method: 'DELETE' }))
+            expect(changed).toHaveBeenCalled()
+            expect(controller.loadContexts).toHaveBeenCalled()
+        })
+
+        test('does nothing when cancelled or without a context id', async () => {
+            const removal = controller.removeSystemContext(removalEvent())
+            await answer('.modal-dialog-btn-secondary')
+            await removal
+            await controller.removeSystemContext(removalEvent(''))
+
+            expect(global.fetch).not.toHaveBeenCalled()
+            expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+        })
+
+        test.each([
+            ['a rejected request', () => Promise.resolve({ ok: false })],
+            ['a network error', () => Promise.reject(new Error('offline'))]
+        ])('reports %s without reloading', async (_name, response) => {
+            jest.spyOn(console, 'error').mockImplementation(() => {})
+            global.fetch = jest.fn(response)
+
+            const removal = controller.removeSystemContext(removalEvent())
+            await answer('.modal-dialog-btn-danger')
+            await removal
+
+            expect(document.querySelector('[role="alertdialog"]').textContent).toContain('Could not update contexts.')
+            expect(controller.loadContexts).not.toHaveBeenCalled()
+            document.querySelector('[role="alertdialog"] button').click()
+        })
+
+        test('ignores the result once another creative is shown', async () => {
+            const removal = controller.removeSystemContext(removalEvent())
+            await answer('.modal-dialog-btn-danger')
+            controller.element.dataset.creativeId = '43'
+            await removal
+
+            expect(controller.loadContexts).not.toHaveBeenCalled()
+            expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+        })
+    })
+
     test('builds list items: self first, then contexts with disabled/inherited state', () => {
         controller._selfContextDisabled = true
         controller.contexts = [

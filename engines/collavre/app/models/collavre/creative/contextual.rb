@@ -5,8 +5,10 @@ module Collavre
     #
     # System contexts (data["system_context_ids"]) are registered by features
     # such as PDD rather than by users. They are inherited like ordinary
-    # contexts, always come first, and cannot be removed or reordered through
-    # the context settings; disabling them works like any other context.
+    # contexts, always come first, and cannot be added or reordered through the
+    # context settings; disabling them works like any other context. A person
+    # with write access can take one off the creative that registered it
+    # (remove_system_context).
     module Contextual
       extend ActiveSupport::Concern
 
@@ -44,6 +46,18 @@ module Collavre
         return if context_id == id || system_context_ids.include?(context_id)
 
         self.data = (data.is_a?(Hash) ? data : {}).merge("system_context_ids" => system_context_ids + [ context_id ])
+      end
+
+      # Takes +context_id+ off this creative's own system contexts, under the row
+      # lock like the other context settings. Its saved on/off state goes with
+      # it unless an ancestor still supplies the context. Returns false when
+      # this creative does not register it (e.g. it is inherited).
+      def remove_system_context(context_id)
+        with_lock do
+          next false unless system_context_ids.include?(context_id)
+
+          update(data: data_without_system_context(context_id))
+        end
       end
 
       # Returns the effective context IDs: own + inherited from ancestors (deduplicated).
@@ -131,6 +145,16 @@ module Collavre
         slots = (inherited + own_new).each_with_index.sort_by { |cid, index| [ rank.fetch(cid, order.size), index ] }
         queue = inherited.dup
         slots.map { |cid, _| own_new.include?(cid) ? cid : queue.shift }
+      end
+
+      def data_without_system_context(context_id)
+        new_data = data.merge("system_context_ids" => system_context_ids - [ context_id ])
+        new_data.delete("system_context_ids") if new_data["system_context_ids"].empty?
+        unless context_ids.include?(context_id) || parent&.effective_context_ids&.include?(context_id)
+          new_data["disabled_context_ids"] = disabled_context_ids - [ context_id ]
+          new_data.delete("disabled_context_ids") if new_data["disabled_context_ids"].empty?
+        end
+        new_data
       end
 
       def context_settings_data(settings)

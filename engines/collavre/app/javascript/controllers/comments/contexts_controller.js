@@ -3,7 +3,7 @@ import { entityListPopup, closeEntityListPopup, toggleEntityListPopup } from '..
 import { createDragDropRegistry } from '../../lib/dnd/registry'
 import { getDragKind, readDragData, writeDragData } from '../../lib/dnd/envelope'
 import { previewDrop, horizontalHit } from '../../lib/dnd/preview'
-import { alertDialog } from '../../lib/utils/dialog'
+import { alertDialog, confirmDialog } from '../../lib/utils/dialog'
 import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
@@ -193,6 +193,9 @@ export default class extends Controller {
 
             if (movable) {
                 html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${id}">&times;</button>`
+            } else if (ctx.system && ctx.removable) { // Write access is enough to take a system context off.
+                const label = escapeHtmlAttribute(this.listTarget.dataset.removeSystemContextLabel || '')
+                html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeSystemContext" data-context-id="${id}" title="${label}" aria-label="${label}">&times;</button>`
             }
 
             html += `</span>`
@@ -363,6 +366,38 @@ export default class extends Controller {
             if (!ownIds.includes(contextId)) return null
             return ownIds.filter(id => id !== contextId)
         })
+    }
+
+    // System contexts are not part of `update_contexts` (admin only); a writer
+    // removes one through its own endpoint, after confirming.
+    async removeSystemContext(event) {
+        event.stopPropagation()
+        const creativeId = this.creativeId
+        const contextId = parseInt(event.currentTarget.dataset.contextId)
+        if (!creativeId || !contextId) return
+        if (!await confirmDialog(this.listTarget.dataset.removeSystemContextConfirm, { danger: true })) return
+
+        const removed = await this._deleteSystemContext(creativeId, contextId)
+        if (String(this.creativeId) !== String(creativeId)) return
+        if (!removed) {
+            alertDialog(this._contextUpdateErrorText)
+            return
+        }
+        this.dispatch('changed', { detail: { creativeId } })
+        await this.loadContexts()
+    }
+
+    async _deleteSystemContext(creativeId, contextId) {
+        try {
+            const response = await fetch(`/creatives/${creativeId}/system_contexts/${contextId}`, {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' }
+            })
+            return response.ok
+        } catch (e) {
+            console.error('Error removing system context', e)
+            return false
+        }
     }
 
     addContext() {

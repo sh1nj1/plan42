@@ -26,6 +26,32 @@ module Collavre
       assert_empty @deck.reload.system_context_ids
     end
 
+    test "remove_system_context drops only a context this creative registers" do
+      @deck.update!(data: { "system_context_ids" => [ @guide.id, @spec.id ], "disabled_context_ids" => [ @guide.id, @notes.id ] })
+
+      assert_not @slide.remove_system_context(@guide.id)
+      assert_not @deck.remove_system_context(@notes.id)
+      assert @deck.remove_system_context(@guide.id)
+
+      @deck.reload
+      assert_equal [ @spec.id ], @deck.system_context_ids
+      assert_equal [ @notes.id ], @deck.disabled_context_ids
+    end
+
+    test "remove_system_context keeps the off state while the context stays linked" do
+      @deck.update!(data: { "system_context_ids" => [ @guide.id ] })
+      @slide.update!(data: { "system_context_ids" => [ @guide.id ], "disabled_context_ids" => [ @guide.id ] })
+      @notes.update!(data: { "system_context_ids" => [ @spec.id ], "context_ids" => [ @spec.id ], "disabled_context_ids" => [ @spec.id ] })
+
+      assert @slide.remove_system_context(@guide.id)
+      assert @notes.remove_system_context(@spec.id)
+
+      assert_equal [ @guide.id ], @slide.reload.disabled_context_ids
+      assert_equal [ @guide.id ], @slide.ordered_context_ids
+      assert_equal [ @spec.id ], @notes.reload.disabled_context_ids
+      assert_equal [ @spec.id ], @notes.ordered_context_ids
+    end
+
     test "system contexts are inherited outermost first" do
       @deck.update!(data: { "system_context_ids" => [ @guide.id ] })
       @slide.update!(data: { "system_context_ids" => [ @spec.id, @guide.id ] })
