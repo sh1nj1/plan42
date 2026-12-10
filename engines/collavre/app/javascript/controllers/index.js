@@ -60,6 +60,7 @@ import InboxBadgeController from "./inbox_badge_controller"
 import NoticeBarController from "./notice_bar_controller"
 import LastVisitedCreativeController from "./last_visited_creative_controller"
 import WorkspaceTreeController from "./workspace_tree_controller"
+import GatewayBeaconController from "./gateway_beacon_controller"
 import GatewayCheckController from "./gateway_check_controller"
 import AgentConnectionController from "./agent_connection_controller"
 import AgentVendorController from "./agent_vendor_controller"
@@ -165,6 +166,7 @@ function registerLoopControlControllers(application) {
 // Agent new/edit forms and gateway settings.
 function registerAgentSettingsControllers(application) {
   application.register("gateway-check", GatewayCheckController)
+  application.register("gateway-beacon", GatewayBeaconController)
   application.register("agent-connection", AgentConnectionController)
   application.register("agent-vendor", AgentVendorController)
   application.register("tool-category", ToolCategoryController)

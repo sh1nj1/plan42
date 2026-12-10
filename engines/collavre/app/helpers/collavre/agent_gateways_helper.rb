@@ -27,6 +27,36 @@ module Collavre
       t("collavre.agent_gateways.runtime.slots_value", active: slots.fetch("active", unknown), max: slots.fetch("max", unknown))
     end
 
+    def gateway_beacon(gateway)
+      payload = gateway_beacon_payload(gateway)
+      tag.span(class: "gateway-beacon is-#{payload[:state]}", title: payload[:detail],
+               data: { gateway_beacon_target: "beacon", gateway_id: gateway.id, state: payload[:state] }) do
+        tag.span(class: "gateway-beacon__dot", aria: { hidden: true }) +
+          tag.span(payload[:label], class: "gateway-beacon__label")
+      end
+    end
+
+    # One gateway's row in the list poll; also what the beacon renders from.
+    def gateway_beacon_payload(gateway)
+      state = gateway.connection_state
+      {
+        id: gateway.id,
+        state: state,
+        label: t("collavre.agent_gateways.beacon.#{state}"),
+        detail: gateway_beacon_detail(gateway, state),
+        tunnel_status: (tunnel_status_text(gateway) if gateway.reverse?)
+      }
+    end
+
+    # Why it is offline, for the tooltip. Only a fresh verdict has a reason
+    # worth showing; a dropped tunnel is already spelled out under the name.
+    def gateway_beacon_detail(gateway, state)
+      return unless state == :offline && gateway.health_fresh?
+
+      checked = t("collavre.agent_gateways.beacon.checked_ago", time: time_ago_in_words(gateway.health_checked_at))
+      [ gateway.health_error.presence, checked ].compact.join(" · ")
+    end
+
     def tunnel_status_text(gateway)
       scope = "collavre.agent_gateways.tunnel.status"
       if gateway.tunnel_connected?

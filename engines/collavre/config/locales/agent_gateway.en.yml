@@ -71,6 +71,12 @@ en:
       secret_unchanged: Leave blank to keep the current secret
       active: Available to AI agents
       inactive: Inactive
+      beacon:
+        online: Online
+        offline: Offline
+        unknown: Not checked
+        inactive: Inactive
+        checked_ago: "last checked %{time} ago"
       workspace_mode:
         label: Workspace mode
         shared: Shared

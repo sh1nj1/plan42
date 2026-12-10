@@ -71,6 +71,12 @@ ko:
       secret_unchanged: 비워두면 현재 값을 유지합니다
       active: AI Agent에서 사용 가능
       inactive: 비활성
+      beacon:
+        online: 온라인
+        offline: 오프라인
+        unknown: 확인 안 됨
+        inactive: 비활성
+        checked_ago: "마지막 확인 %{time} 전"
       workspace_mode:
         label: 워크스페이스 모드
         shared: 공유

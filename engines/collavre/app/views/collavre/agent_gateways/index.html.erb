@@ -7,7 +7,9 @@
     <%= link_to t("collavre.agent_gateways.add"), collavre.new_agent_gateway_path, class: "btn btn-primary" %>
   </header>
 
-  <div class="gateway-list" data-controller="gateway-check"
+  <div class="gateway-list" data-controller="gateway-check gateway-beacon"
+       data-gateway-beacon-url-value="<%= collavre.agent_gateways_path(format: :json) %>"
+       data-gateway-beacon-unknown-label-value="<%= t('collavre.agent_gateways.beacon.unknown') %>"
        data-gateway-check-checking-value="<%= t('collavre.agent_gateways.checking') %>"
        data-gateway-check-success-value="<%= t('collavre.agent_gateways.connected') %>"
        data-gateway-check-failed-value="<%= t('collavre.agent_gateways.connection_failed') %>">
@@ -15,11 +17,11 @@
       <article class="gateway-card" aria-labelledby="gateway-<%= gateway.id %>-name">
         <div class="gateway-card__heading">
           <h2 id="gateway-<%= gateway.id %>-name"><%= gateway.name %></h2>
-          <% unless gateway.active? %><span class="gateway-badge"><%= t("collavre.agent_gateways.inactive") %></span><% end %>
           <% if gateway.reverse? %><span class="gateway-badge"><%= t("collavre.agent_gateways.connection_mode.reverse") %></span><% end %>
+          <%= gateway_beacon(gateway) %>
         </div>
         <% if gateway.reverse? %>
-          <p class="gateway-card__url" role="status"><%= tunnel_status_text(gateway) %></p>
+          <p class="gateway-card__url" role="status" data-gateway-beacon-target="tunnelStatus" data-gateway-id="<%= gateway.id %>"><%= tunnel_status_text(gateway) %></p>
         <% else %>
           <code class="gateway-card__url"><%= gateway.base_url %></code>
         <% end %>
