@@ -32,6 +32,23 @@ already presents it.
    rate. See [Approval](#approval) for how slides are approved and what happens
    when the deck reaches 100%.
 
+## Slide layout
+
+The slide view lays every creative out the same way (`modules/slide_layout.js`,
+`slide_view.css`), so a deck written as plain Markdown still reads as slides:
+
+- **Title**: a leading heading, or the first line of the first paragraph. A
+  slide that is only a title (plus at most one more line) is shown as a cover.
+- **Body**: regular weight. Lines of one paragraph (Markdown line breaks) are
+  spaced like list items, and a bold-only line heads the lines after it.
+- **Column**: one centered column of the same width on every slide; Korean
+  wraps between words, and tables wrap inside the column.
+- **Fit**: type follows the room the slide has (the window minus the chat) and
+  shrinks, down to half size, until the slide fits without scrolling. Only a
+  slide still too long at half size scrolls.
+
+`.ppt-slide` HTML slides keep their own layout and are not rearranged.
+
 ## Approval
 
 The slide view (`creatives/:id/slide_view`) of a deck shows the deck's approval

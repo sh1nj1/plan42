@@ -3,6 +3,7 @@ import { highlightCodeBlocks } from '../lib/utils/markdown'
 import { addTableDownloadButtons } from '../lib/utils/table_download'
 import { decorateAttachmentLinks } from '../lib/lexical/attachment_presentation'
 import { sanitizeDescriptionHtml } from '../lib/utils/sanitize_description'
+import { arrangeSlide, installSlideLayout } from './slide_layout'
 
 // Slide steps for the deck's arrow keys (key names, and legacy key codes).
 var ARROW_STEPS = { ArrowRight: 1, 39: 1, ArrowLeft: -1, 37: -1 };
@@ -11,12 +12,24 @@ function decorateInitialSlide(contentEl) {
   decorateAttachmentLinks(contentEl);
   highlightCodeBlocks(contentEl);
   addTableDownloadButtons(contentEl);
+  arrangeSlide(contentEl);
 }
 
-// Top-level slides read as headings, deeper ones as body text.
-function slideTag(depth) {
-  return depth >= 1 && depth <= 3 ? 'h' + depth : 'div';
+// Puts a fetched slide on screen in place of the one shown.
+function renderSlide(contentEl, data) {
+  var el = document.createElement('div');
+  el.className = 'creative-content';
+  el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
+  contentEl.replaceChildren(el);
+  highlightCodeBlocks(el);
+  addTableDownloadButtons(el);
+  arrangeSlide(contentEl);
 }
+
+// Names this window in its page turns: the channel sends them back to every
+// window of the user, this one included, and a late echo must not turn the
+// slide back to where it was.
+var windowId = Math.random().toString(36).slice(2);
 
 // Tells the slide chat (modules/slide_chat) which slide is on screen, once its
 // content is in place so the chat can quote it. `moved` marks the slide on
@@ -83,6 +96,8 @@ document.addEventListener('DOMContentLoaded', function() {
   var lastScrollLeft = 0;
   var timerStart = null;
   var timerInterval = null;
+  // Titles, line spacing and fit-to-screen type (modules/slide_layout).
+  var refit = installSlideLayout(container, contentEl);
 
   if (index > 0) {
     load(index, false);
@@ -91,6 +106,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial slide is server-rendered (static ERB): re-tokenize its code blocks
     // and attach table download buttons, same as the JS-loaded slides below.
     decorateInitialSlide(contentEl);
+    refit();
     announceSlide(ids, index);
   }
 
@@ -131,14 +147,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // Paged on before this slide arrived: the newer request fills the slide.
         // Matched by id, since a refetched slide list can move it (refetchSlides).
         if (ids[index] !== slideId) return;
-        contentEl.replaceChildren()
-        var el = document.createElement(slideTag(data.depth || 1));
-        el.className = 'creative-content';
-        el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
-        contentEl.appendChild(el);
+        renderSlide(contentEl, data);
         shownId = slideId;
-        highlightCodeBlocks(el);
-        addTableDownloadButtons(el);
+        refit();
         if (captionEl) {
           captionEl.textContent = data.prompt || '';
         }
@@ -150,7 +161,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
       });
     if (broadcast && slideSubscription) {
-      slideSubscription.perform('change', { index: index });
+      slideSubscription.perform('change', { index: index, sender: windowId });
     }
   }
 
@@ -179,6 +190,7 @@ document.addEventListener('DOMContentLoaded', function() {
       { channel: 'SlideViewChannel', root_id: rootId },
       {
         received: function(data) {
+          if (data.sender === windowId) return;
           if (typeof data.index === 'number' && data.index !== index) {
             load(data.index, false);
           }
@@ -186,7 +198,7 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     );
     // broadcast initial state
-    slideSubscription.perform('change', { index: index });
+    slideSubscription.perform('change', { index: index, sender: windowId });
   }
 
   if (swipeArea) {
