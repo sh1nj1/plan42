@@ -76,7 +76,11 @@
 }
 
 #slide-content > .creative-content:not(:has(.ppt-slide)) :is(p, ul, ol) {
-  margin: 0 0 0.7em;
+  margin: 0;
+}
+
+#slide-content > .creative-content:not(:has(.ppt-slide)) :is(p, ul, ol):not(:last-child) {
+  margin-bottom: 0.7em;
 }
 
 #slide-content > .creative-content:not(:has(.ppt-slide)) :is(ul, ol) {
