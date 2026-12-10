@@ -51,41 +51,39 @@
 /* ─── Creative slides (modules/slide_layout) ────────────────────────
    One column of the same width on every slide, so the left edge never jumps;
    type follows the room the slide has (cq units: the window minus the chat) and
-   --slide-scale shrinks it when a crowded slide would otherwise scroll. */
+   --slide-scale shrinks it when a crowded slide would otherwise scroll.
+   Presentation slides (.ppt-slide) keep their own layout: every rule here skips them. */
 #slide-view[data-root-id] {
   container-type: size;
 }
 
-#slide-view[data-root-id] #slide-content {
+#slide-view[data-root-id] #slide-content:not(:has(.ppt-slide)) {
   --slide-column: 80rem;
 
   width: min(100%, var(--slide-column));
   font-size: calc(clamp(1.0625rem, min(2.5cqw, 4.4cqh), 2.25rem) * var(--slide-scale, 1));
 }
 
-#slide-view[data-root-id] #slide-content > .creative-content {
+#slide-view[data-root-id] #slide-content > .creative-content:not(:has(.ppt-slide)) {
   max-width: none;
   font-weight: 400;
   line-height: 1.6;
   /* Korean breaks between words, not inside them; long identifiers still wrap. */
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-
-/* Justified descriptions would stretch the few words a slide line holds. */
-#slide-view[data-root-id] #slide-content > .creative-content {
+  /* Justified descriptions would stretch the few words a slide line holds. */
   text-align: start;
 }
 
-#slide-content > .creative-content :is(p, ul, ol) {
+#slide-content > .creative-content:not(:has(.ppt-slide)) :is(p, ul, ol) {
   margin: 0 0 0.7em;
 }
 
-#slide-content > .creative-content :is(ul, ol) {
+#slide-content > .creative-content:not(:has(.ppt-slide)) :is(ul, ol) {
   padding-left: 1.3em;
 }
 
-#slide-content > .creative-content li + li {
+#slide-content > .creative-content:not(:has(.ppt-slide)) li + li {
   margin-top: 0.45em;
 }
 
@@ -131,23 +129,23 @@
 }
 
 /* Tables wrap inside the column instead of running off it. */
-#slide-content > .creative-content .table-download-wrapper {
+#slide-content > .creative-content:not(:has(.ppt-slide)) .table-download-wrapper {
   overflow: visible;
   margin: 0;
 }
 
-#slide-content > .creative-content table {
+#slide-content > .creative-content:not(:has(.ppt-slide)) table {
   font-size: 0.85em;
 }
 
-#slide-content > .creative-content table :is(th, td) {
+#slide-content > .creative-content:not(:has(.ppt-slide)) table :is(th, td) {
   padding: 0.5em 0.8em;
   white-space: normal;
   word-break: keep-all;
   vertical-align: top;
 }
 
-#slide-content > .creative-content .table-download-toolbar {
+#slide-content > .creative-content:not(:has(.ppt-slide)) .table-download-toolbar {
   position: absolute;
   right: 0;
   bottom: 100%;
