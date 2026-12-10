@@ -37,6 +37,10 @@ module Collavre
       runtime.fetch("engines", {})
     end
 
+    def runtime_gpus
+      runtime.fetch("gpus", [])
+    end
+
     def runtime_tools
       runtime.fetch("tools", {})
     end

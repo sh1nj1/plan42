@@ -120,6 +120,8 @@ ko:
         title: 실행 환경
         title_with_name: "실행 환경 · %{name}"
         os: 운영체제
+        gpus: 그래픽 처리 장치(GPU)
+        gpu_with_vram: "%{model} (%{memory} MiB VRAM)"
         engines: 엔진
         tools: 도구
         labels: 라벨

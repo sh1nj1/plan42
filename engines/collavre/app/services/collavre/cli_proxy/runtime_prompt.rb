@@ -38,6 +38,7 @@ module Collavre
         [
           gateway_field,
           field("os", os), field("cpus", @runtime["cpuCount"]), field("memory_gb", @runtime["memoryGb"]),
+          field("gpus", gpus),
           field("engines", pairs(@runtime.fetch("engines", {}).compact)),
           field("tools", pairs(@runtime.fetch("tools", {}))),
           field("labels", @runtime.fetch("labels", []).join(","))
@@ -55,6 +56,13 @@ module Collavre
 
       def os
         @runtime.fetch("os", {}).values_at("family", "version", "arch").compact.join(" ")
+      end
+
+      def gpus
+        @runtime.fetch("gpus", []).map do |gpu|
+          vram = gpu["vramMiB"]
+          [ gpu["model"], ("(#{vram} MiB VRAM)" if vram) ].compact.join(" ")
+        end.join(",")
       end
 
       def pairs(versions)
