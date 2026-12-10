@@ -48,6 +48,112 @@
     line-height: 1.8;
 }
 
+/* ─── Creative slides (modules/slide_layout) ────────────────────────
+   One column of the same width on every slide, so the left edge never jumps;
+   type follows the room the slide has (cq units: the window minus the chat) and
+   --slide-scale shrinks it when a crowded slide would otherwise scroll. */
+#slide-view[data-root-id] {
+  container-type: size;
+}
+
+#slide-view[data-root-id] #slide-content {
+  --slide-column: 80rem;
+
+  width: min(100%, var(--slide-column));
+  font-size: calc(clamp(1.0625rem, min(2.5cqw, 4.4cqh), 2.25rem) * var(--slide-scale, 1));
+}
+
+#slide-view[data-root-id] #slide-content > .creative-content {
+  max-width: none;
+  font-weight: 400;
+  line-height: 1.6;
+  /* Korean breaks between words, not inside them; long identifiers still wrap. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Justified descriptions would stretch the few words a slide line holds. */
+#slide-view[data-root-id] #slide-content > .creative-content {
+  text-align: start;
+}
+
+#slide-content > .creative-content :is(p, ul, ol) {
+  margin: 0 0 0.7em;
+}
+
+#slide-content > .creative-content :is(ul, ol) {
+  padding-left: 1.3em;
+}
+
+#slide-content > .creative-content li + li {
+  margin-top: 0.45em;
+}
+
+#slide-content .slide-title {
+  display: block;
+  margin: 0 0 0.75em;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+#slide-content .slide-cover .slide-title {
+  margin-bottom: 0.4em;
+  font-size: 2em;
+}
+
+#slide-content .slide-cover .slide-line {
+  color: var(--text-muted);
+}
+
+/* Lines of one paragraph (<br> runs) sit apart like list items. */
+#slide-content .slide-line {
+  display: block;
+}
+
+#slide-content .slide-line + br + .slide-line {
+  margin-top: 0.5em;
+}
+
+#slide-content :is(.slide-title, .slide-line) + br {
+  display: none;
+}
+
+/* A bold-only line heads the lines after it. */
+#slide-content .slide-line + br + .slide-label {
+  margin-top: 1em;
+}
+
+#slide-content .slide-label + br + .slide-line:not(.slide-label) {
+  margin-top: 0.15em;
+}
+
+/* Tables wrap inside the column instead of running off it. */
+#slide-content > .creative-content .table-download-wrapper {
+  overflow: visible;
+  margin: 0;
+}
+
+#slide-content > .creative-content table {
+  font-size: 0.85em;
+}
+
+#slide-content > .creative-content table :is(th, td) {
+  padding: 0.5em 0.8em;
+  white-space: normal;
+  word-break: keep-all;
+  vertical-align: top;
+}
+
+#slide-content > .creative-content .table-download-toolbar {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  font-size: 0.875rem;
+}
+
 #slide-controls {
   position: fixed;
   bottom: var(--space-2);
@@ -63,6 +169,11 @@
 #slide-view[data-root-id] + #slide-controls {
   width: max-content;
   max-width: calc(100% - 2 * var(--space-2));
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-bg);
 }
 
 #slide-counter {
@@ -508,7 +619,6 @@ body.slide-chat-open #slide-controls {
     --slide-controls-space: 0px;
 
     margin-right: 0;
-    font-size: 70%;
   }
 
   /* Paging stays reachable above the sheet: the controls sit on its top edge. */

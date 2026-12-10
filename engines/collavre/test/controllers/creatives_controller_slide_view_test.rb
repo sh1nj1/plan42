@@ -33,6 +33,15 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the slide is a plain block the slide layout arranges, whatever its depth" do
+    [ @root, @a, @a1 ].each do |creative|
+      get collavre.slide_view_creative_path(creative)
+      assert_response :success
+      assert_select "#slide-content > div.creative-content", count: 1
+      assert_select "#slide-content > h1, #slide-content > h2, #slide-content > h3", count: 0
+    end
+  end
+
   test "a deck's slide view offers the approval controls" do
     get collavre.slide_view_creative_path(@root)
     assert_select "#slide-approval", count: 0

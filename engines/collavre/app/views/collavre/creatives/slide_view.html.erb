@@ -1,17 +1,10 @@
-<% depth = (@creative.ancestors.count - @root_depth) + 1 %>
-<% tag_name = case depth
-             when 1 then 'h1'
-             when 2 then 'h2'
-             when 3 then 'h3'
-             else 'div'
-             end %>
 <% initial_index = params[:slide].to_i.clamp(0, @slide_ids.length - 1) %>
 <% initial_prompt = @creative.prompt_for(Current.user) %>
 <% can_chat = Current.user.present? && @creative.has_permission?(Current.user, :feedback) %>
 <%# PDD start opens the chat on its kickoff topic (?topic_id=) after reloading. %>
 <% chat_topic_id = params[:topic_id].presence if can_chat %>
 <div id="slide-view" data-slide-ids="<%= @slide_ids.join(',') %>" data-slide-parent-ids="<%= @slide_ids.map { |id| @slide_parent_ids[id] }.join(',') %>" data-initial-index="<%= initial_index %>" data-root-id="<%= @creative.id %>">
-  <div id="slide-content"><%= content_tag(tag_name, embed_youtube_iframe(@creative.effective_description), class: 'creative-content') %></div>
+  <div id="slide-content"><%= content_tag(:div, embed_youtube_iframe(@creative.effective_description), class: 'creative-content') %></div>
 </div>
 <% deck = @creative.effective_origin(Set.new) %>
 <div id="slide-controls">
