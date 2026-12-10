@@ -345,7 +345,8 @@ module CollavreGithub
       # RepositoryLink can be removed or a topic can be moved to a different
       # creative subtree after attachment. Without re-validating here, an
       # orphaned channel would keep receiving cross-tenant PR events.
-      linked_creative_ids = all_repository_links_for(payload).map(&:creative_id)
+      links = all_repository_links_for(payload)
+      linked_creative_ids = links.map(&:creative_id)
 
       # Ruby-level filter for DB portability (SQLite dev/test, Postgres prod).
       # Future optimization: switch to a jsonb-portable query once an established
@@ -363,11 +364,7 @@ module CollavreGithub
           # arrive concurrently. Without it, both processes read state=active
           # and each inject the closing comment. The query-level .active scope
           # alone does not race-protect the inject+detach window.
-          channel.with_lock do
-            next unless channel.active?
-
-            channel.deliver_event!(event: event, payload: payload)
-          end
+          channel.with_lock { channel.deliver_event!(event: event, payload: payload, delivery: delivery_guid) if channel.active? }
         rescue => e
           # Isolate per-channel failures so one broken channel does not block
           # sibling channels monitoring the same PR.
@@ -376,6 +373,7 @@ module CollavreGithub
           )
         end
       end
+      PrWorkflowEvent.dispatch_pending(event, payload, links: links, delivery_guid: delivery_guid)
     end
 
     # A channel is in-scope iff its topic's creative — or any ancestor — is

@@ -11,9 +11,10 @@ module Collavre
     # primary agent, then routing expressions. When ordinary routing yields
     # nobody, the decision stays empty and admission seals the execution as
     # no_eligible_agent, except for a rule on a rule-only event, which then
-    # falls back to a write agent of the event's creative: the new child's
-    # parent for child_added (Drop Trigger's responder), otherwise the event
-    # creative itself (creative_completed, github_pr_*).
+    # falls back to an agent shared on the event's creative: a write agent
+    # of the new child's parent for child_added (Drop Trigger's responder),
+    # otherwise a write agent, then a feedback one, of the event creative
+    # itself (creative_completed, github_pr_*).
     #
     # Rule-only events (child_added, creative_completed, github_pr_*) never
     # fall back to ordinary routing when no rule matches.
@@ -65,8 +66,19 @@ module Collavre
         fallback_id = @context.dig("parent", "id") || @context.dig("creative", "id")
         return agents unless agents.empty? && fallback_id && rule_only_event?
 
-        agent = @records.find(Creative, fallback_id)&.find_ai_agent(:write, capability: :chat)
+        agent = fallback_agent(@records.find(Creative, fallback_id))
         agent && has_creative_permission?(agent) ? [ agent ] : []
+      end
+
+      # A write agent first. child_added stops there: its responder builds
+      # under the parent (Drop Trigger). An event on the creative itself also
+      # accepts an agent with feedback, all ordinary routing asks for, or a
+      # tree whose agents only hold feedback would never run an auto rule.
+      def fallback_agent(creative)
+        return unless creative
+
+        agent = creative.find_ai_agent(:write, capability: :chat)
+        agent || (creative.find_ai_agent(:feedback, capability: :chat) unless @context.key?("parent"))
       end
 
       def workflow_agents(rule)
