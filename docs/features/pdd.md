@@ -107,7 +107,7 @@ PRs are linked to a deck by registering them with `pr_monitor` on one of the
 deck's topics (the Implementation topic, or a slide's). When such a PR is
 merged, the webhook raises `github_pr_merged` on the creative that owns the
 topic as well as on the creative the repository is linked to
-(`WebhooksController#dispatch_channel_workflow_event`), so the rule is found
+(`PrWorkflowEvent.dispatch_for_channel`), so the rule is found
 through the deck's contexts even when the repository is linked further up. The template's **sync rule** (`on: github_pr_merged`, Auto) asks the
 agent to compare the merged change with the deck's slides, revise the slides the
 implementation differs from (setting them back to 0 for re-approval), and report

@@ -67,6 +67,27 @@ module Collavre
       assert message.content.end_with?(I18n.t("collavre.workflow.runtime.creative_completed", link: link))
     end
 
+    test "the approval rule falls back to an agent that only has feedback on the deck" do
+      perform_enqueued_jobs(only: PermissionCacheJob) do
+        CreativeShare.find_by!(creative: @deck, user: @agent).update!(permission: :feedback)
+      end
+      approve_all
+
+      execution = perform
+
+      assert_equal [ @agent.id ], execution.admissions.pluck(:agent_id), execution.reason
+    end
+
+    test "the approval rule is sealed when no agent is shared on the deck" do
+      perform_enqueued_jobs(only: PermissionCacheJob) { CreativeShare.find_by!(creative: @deck, user: @agent).destroy! }
+      approve_all
+
+      execution = perform
+
+      assert_equal "no_eligible_agent", execution.reason
+      assert_empty execution.admissions
+    end
+
     test "a completed slide section does not match the deck's direct approval rule" do
       section = create_workflow_creative(description: "Section", parent: @deck)
       create_workflow_creative(description: "Detail", parent: section, progress: 1.0)

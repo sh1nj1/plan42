@@ -86,8 +86,10 @@ routing finds nobody (for example an event without a topic and no agent with a
 matching routing expression), no instruction is posted and the execution is sealed
 with reason `no_eligible_agent`; the event does not fall through to another rule.
 Rule-only events (`child_added`, `creative_completed`, `github_pr_*`) instead fall
-back to a write agent of the event's creative — the new child's parent for
-`child_added`, otherwise the event creative itself — before sealing.
+back to an agent shared on the event's creative before sealing, the nearest
+share winning: a write agent of the new child's parent for `child_added`;
+otherwise a write agent of the event creative itself, then one with feedback
+(the permission ordinary routing needs to respond).
 
 ### Jev arbitration
 
