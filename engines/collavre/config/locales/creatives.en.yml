@@ -184,6 +184,8 @@ en:
           tree.
       slide_view:
         go_to_creative: Go to Creative
+        previous: "Previous slide"
+        next: "Next slide"
         chat: "Chat about this slide"
         slide_label: "Slide %{number}"
         resize_chat: "Resize chat"

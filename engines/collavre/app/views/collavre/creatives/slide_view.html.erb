@@ -8,6 +8,9 @@
 </div>
 <% deck = @creative.effective_origin(Set.new) %>
 <div id="slide-controls">
+  <%# Paging at the bar's two ends (modules/slide_view); ← / → and swiping still work. %>
+  <button type="button" id="slide-prev" class="slide-nav" <%= 'disabled' if initial_index.zero? %>
+          title="<%= t('collavre.creatives.slide_view.previous') %>" aria-label="<%= t('collavre.creatives.slide_view.previous') %>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
   <div id="slide-counter"><%= initial_index + 1 %> / <%= @slide_ids.length %></div>
   <% if Current.user && deck.deck? %>
     <%# A slide's progress is its approval (modules/slide_approval, Pdd::Approval). %>
@@ -26,6 +29,8 @@
             title="<%= t('collavre.creatives.slide_view.chat') %>" aria-label="<%= t('collavre.creatives.slide_view.chat') %>"><%= svg_tag "comment.svg", class: "comment-icon", width: 20, height: 20 %></button>
   <% end %>
   <%= render_pdd_start_action(@creative, Current.user.present? && @creative.has_permission?(Current.user, :write)) %>
+  <button type="button" id="slide-next" class="slide-nav" <%= 'disabled' if initial_index >= @slide_ids.length - 1 %>
+          title="<%= t('collavre.creatives.slide_view.next') %>" aria-label="<%= t('collavre.creatives.slide_view.next') %>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 </div>
 <% if can_chat %>
   <%# The deck's chat beside the slide (modules/slide_chat); the frame loads on first open. %>

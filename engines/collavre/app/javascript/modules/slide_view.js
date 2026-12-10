@@ -46,9 +46,13 @@ function updateUrl(idx) {
   history.replaceState(null, '', url);
 }
 
-// The URL, counter and link of the slide on screen.
+// The URL, counter, link and paging buttons of the slide on screen.
 function showPosition(counterEl, linkEl, ids, index) {
   updateUrl(index);
+  var prevEl = document.getElementById('slide-prev');
+  var nextEl = document.getElementById('slide-next');
+  if (prevEl) prevEl.disabled = index <= 0;
+  if (nextEl) nextEl.disabled = index >= ids.length - 1;
   if (counterEl) {
     counterEl.textContent = (index + 1) + ' / ' + ids.length;
   }
@@ -221,6 +225,11 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   showPosition(counterEl, linkEl, ids, index);
+
+  // The chevrons at the two ends of the controls.
+  [['slide-prev', -1], ['slide-next', 1]].forEach(function(nav) {
+    document.getElementById(nav[0])?.addEventListener('click', function() { load(index + nav[1], true); });
+  });
 
   startTimer();
 

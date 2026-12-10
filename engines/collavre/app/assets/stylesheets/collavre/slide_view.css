@@ -188,6 +188,32 @@
   text-decoration: none;
 }
 
+/* Previous / next slide, at the two ends of the controls. */
+.slide-nav {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.slide-nav svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.slide-nav:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
 /* PDD slide approval (modules/slide_approval): the toggle and the deck's rate. */
 #slide-approval {
   display: inline-flex;

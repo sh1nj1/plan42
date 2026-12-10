@@ -26,7 +26,7 @@ class PddStartSystemTest < ApplicationSystemTestCase
     visit collavre.slide_view_creative_path(@creative)
     assert_no_selector "#slide-approval", visible: :all
     controls = all("#slide-controls > button", visible: :all).map { |button| button[:id] }
-    assert_equal %w[slide-chat-toggle slide-pdd-start], controls
+    assert_equal %w[slide-prev slide-chat-toggle slide-pdd-start slide-next], controls
     start_pdd
     assert_no_selector "#slide-pdd-start"
     assert_no_current_path(/topic_id=/, wait: 10)
