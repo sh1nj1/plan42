@@ -216,6 +216,42 @@ class InlineThreadsTest < ActionDispatch::IntegrationTest
     assert_equal "- a\n- b", @message.reload.content
   end
 
+  # Each request loads the proposal before it takes the message's lock, so a
+  # decision that lands in between must still be seen.
+  def with_decision_landing_first(decision, &request)
+    build = Collavre::Comments::ProposalsController.method(:new)
+    racing = lambda do
+      build.call.tap do |controller|
+        controller.define_singleton_method(:authorize_decision!) do
+          decision.call
+          super()
+        end
+      end
+    end
+    Collavre::Comments::ProposalsController.stub(:new, racing, &request)
+  end
+
+  test "a reject that lands while an apply is waiting for the lock wins" do
+    proposal = propose
+    reject = -> { Collavre::CommentVersion.where(id: proposal.id).update_all(rejected_at: Time.current) }
+
+    with_decision_landing_first(reject) { post apply_creative_comment_proposal_path(@creative, @message, proposal) }
+
+    assert_response :conflict
+    assert_equal I18n.t("collavre.comments.inline_thread.proposal.rejected"), response.parsed_body["error"]
+    assert_equal "- a\n- b", @message.reload.content
+  end
+
+  test "an apply that lands while a reject is waiting for the lock wins" do
+    proposal = propose
+    apply = -> { Collavre::CommentVersion.where(id: proposal.id).update_all(applied_at: Time.current) }
+
+    with_decision_landing_first(apply) { post reject_creative_comment_proposal_path(@creative, @message, proposal) }
+
+    assert_response :conflict
+    assert_not proposal.reload.rejected?
+  end
+
   test "an applied proposal stays applied: it is neither rejected nor applied again" do
     proposal = propose
     post apply_creative_comment_proposal_path(@creative, @message, proposal)

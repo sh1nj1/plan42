@@ -97,6 +97,22 @@ module Collavre
       assert_includes text, "«b»"
     end
 
+    test "a channel agent asked for a thread review is told to answer with the whole revised message" do
+      review = thread_comment(review_type: nil, content: "make b c")
+      text = I18n.with_locale(:en) { AiAgent::ClaudeChannelAdapter.trigger_content(context_for(review), @agent) }
+
+      assert_includes text, "REPLACE the original message"
+      assert_includes text, "Original message:\n- a\n- b"
+      assert_includes text, "applies or rejects"
+      assert_includes text, "«b»"
+      assert_not_includes text, "your reply is shown inside the thread"
+
+      plain = @creative.comments.create!(content: "shorter", user: @user, topic: @topic, quoted_comment: @message,
+                                         skip_dispatch: true)
+      plain_text = I18n.with_locale(:en) { AiAgent::ClaudeChannelAdapter.trigger_content(context_for(plain), @agent) }
+      assert_not_includes plain_text, "REPLACE the original message"
+    end
+
     test "pre-dispatch hooks judge the thread context the agent receives" do
       comment = thread_comment
       task = Task.create!(name: "Turn", status: "running", agent: @agent, creative: @creative, topic_id: @topic.id,

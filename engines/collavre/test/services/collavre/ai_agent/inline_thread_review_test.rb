@@ -159,13 +159,44 @@ module Collavre
         assert_nil channel_reply(nil).inline_anchor
       end
 
-      def channel_reply(task)
+      test "a channel reply to a thread review becomes a proposal on the message" do
+        review = thread_comment
+        asked_about = review.inline_base_version
+        task = Task.create!(name: "Review", creative: @creative, topic_id: @topic.id, agent: @agent, status: "delegated",
+                            trigger_event_payload: { "comment" => { "id" => review.id } })
+
+        reply = channel_reply(task, text: "- a\n- c")
+
+        proposal = @message.reload.comment_versions.find_by(proposal_comment_id: reply.id)
+        assert_equal [ "- a\n- c", asked_about.id, review.id ], proposal.values_at(:content, :base_version_id, :review_comment_id)
+        assert_equal :pending, proposal.proposal_state
+        assert_equal "- a\n- b", @message.content
+        assert_equal [ @message.id, ANCHOR ], reply.values_at(:quoted_comment_id, :inline_anchor)
+        assert_equal proposal.id, task.task_actions.find_by(action_type: "review_proposed").payload["version_id"]
+      end
+
+      test "a channel reply to a thread question or an ordinary review proposes nothing" do
+        question = thread_comment(review_type: :question)
+        plain_review = @creative.comments.create!(content: "shorter", user: @user, topic: @topic, quoted_comment: @message,
+                                                  skip_dispatch: true)
+
+        [ question, plain_review ].each do |trigger|
+          task = Task.create!(name: "Reply", creative: @creative, topic_id: @topic.id, agent: @agent, status: "delegated",
+                              trigger_event_payload: { "comment" => { "id" => trigger.id } })
+          assert channel_reply(task).persisted?
+        end
+
+        assert_empty @message.reload.comment_versions.proposals
+        assert_equal "- a\n- b", @message.content
+      end
+
+      def channel_reply(task, text: "done")
         claim_service = Object.new
         claim_service.define_singleton_method(:link_reply) { |**| nil }
         claim_service.define_singleton_method(:finalize) { |**| nil }
         Workflow::PostResponseHooks.stub(:enqueue, nil) do
           TaskReplyService.new(
-            topic: @topic, current_user: @user, text: "done", requested_task_id: task&.id,
+            topic: @topic, current_user: @user, text: text, requested_task_id: task&.id,
             agent_resolver: ->(*) { @agent }, task_claimer: ->(*) { task }, claim_service: claim_service
           ).call.comment
         end

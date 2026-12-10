@@ -13,14 +13,14 @@ module Collavre
       before_action :authorize_decision!
 
       def apply
-        outcome = @comment.with_lock { apply_proposal }
+        outcome = decide { apply_proposal }
         return render json: { error: I18n.t("collavre.comments.inline_thread.proposal.#{outcome}") }, status: :conflict unless outcome == :applied
 
         render_message
       end
 
       def reject
-        rejected = @comment.with_lock { !@proposal.applied? && @proposal.update!(rejected_at: Time.current) }
+        rejected = decide { !@proposal.applied? && @proposal.update!(rejected_at: Time.current) }
         return render json: { error: I18n.t("collavre.comments.inline_thread.proposal.already_applied") }, status: :conflict unless rejected
 
         @comment.broadcast_refresh_later
@@ -28,6 +28,16 @@ module Collavre
       end
 
       private
+
+      # Decisions on a message run one at a time, each on the proposal as the
+      # one before left it: the copy loaded for authorization predates the
+      # lock, and an overlapping reject must not be applied over.
+      def decide
+        @comment.with_lock do
+          @proposal.reload
+          yield
+        end
+      end
 
       # The message as it reads now, for the page that made the decision; every
       # other page gets the same render as a broadcast.

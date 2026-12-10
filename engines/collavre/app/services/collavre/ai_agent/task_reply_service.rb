@@ -72,6 +72,7 @@ module Collavre
         return failed_result(comment, task) unless comment.save
 
         claim_service.link_reply(task: task, comment: comment) if task
+        propose_inline_review(agent, task, comment)
         claim_service.finalize(agent: agent, task: task, comment: comment) if task
         handed_off = task ? ClaudeApprovalHandoff.finish!(task, @pending_approval_ids) : []
         Workflow::PostResponseHooks.enqueue(comment, task: task)
@@ -81,8 +82,22 @@ module Collavre
 
       # A reply to an inline-thread message joins that thread.
       def inline_reply_attributes(task)
+        inline_trigger(task)&.inline_reply_attributes || {}
+      end
+
+      # A reply to a review asked in an inline thread is the revision: it waits
+      # in the thread as a proposal the user applies, as an LLM agent's does
+      # (ResponseFinalizer). Any other reply is left as it is.
+      def propose_inline_review(agent, task, comment)
+        trigger = inline_trigger(task)
+        ReviewHandler.new(trigger, agent).propose(text.to_s, task: task, reply_comment: comment) if trigger&.review_message?
+      end
+
+      def inline_trigger(task)
+        return @inline_trigger if defined?(@inline_trigger)
+
         trigger = Comment.find_by(id: task.trigger_comment_id) if task&.trigger_comment_id
-        trigger&.topic_id == topic.id ? trigger.inline_reply_attributes : {}
+        @inline_trigger = (trigger if trigger&.topic_id == topic.id)
       end
 
       def failed_result(comment, task)
