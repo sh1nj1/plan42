@@ -76,6 +76,10 @@ document.addEventListener('DOMContentLoaded', function() {
   // so nothing requested is on screen until load() renders it.
   var shownId = index > 0 ? null : ids[index];
   var slideSubscription = null;
+  // Names this window in its page turns: the channel sends them back to every
+  // window of the user, this one included, and a late echo must not turn the
+  // slide back to where it was.
+  var windowId = Math.random().toString(36).slice(2);
   var lastScrollLeft = 0;
   var timerStart = null;
   var timerInterval = null;
@@ -152,7 +156,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
       });
     if (broadcast && slideSubscription) {
-      slideSubscription.perform('change', { index: index });
+      slideSubscription.perform('change', { index: index, sender: windowId });
     }
   }
 
@@ -181,6 +185,7 @@ document.addEventListener('DOMContentLoaded', function() {
       { channel: 'SlideViewChannel', root_id: rootId },
       {
         received: function(data) {
+          if (data.sender === windowId) return;
           if (typeof data.index === 'number' && data.index !== index) {
             load(data.index, false);
           }
@@ -188,7 +193,7 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     );
     // broadcast initial state
-    slideSubscription.perform('change', { index: index });
+    slideSubscription.perform('change', { index: index, sender: windowId });
   }
 
   if (swipeArea) {

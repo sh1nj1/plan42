@@ -5,7 +5,8 @@ class SlideViewChannel < ApplicationCable::Channel
   end
 
   def change(data)
-    SlideViewChannel.broadcast_to([ current_user.id, params[:root_id] ], index: data["index"])
+    # `sender` lets the window that turned the page ignore its own echo.
+    SlideViewChannel.broadcast_to([ current_user.id, params[:root_id] ], index: data["index"], sender: data["sender"])
   end
 end
 end
