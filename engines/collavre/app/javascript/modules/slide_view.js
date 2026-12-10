@@ -12,7 +12,24 @@ function decorateInitialSlide(contentEl) {
   decorateAttachmentLinks(contentEl);
   highlightCodeBlocks(contentEl);
   addTableDownloadButtons(contentEl);
+  arrangeSlide(contentEl);
 }
+
+// Puts a fetched slide on screen in place of the one shown.
+function renderSlide(contentEl, data) {
+  var el = document.createElement('div');
+  el.className = 'creative-content';
+  el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
+  contentEl.replaceChildren(el);
+  highlightCodeBlocks(el);
+  addTableDownloadButtons(el);
+  arrangeSlide(contentEl);
+}
+
+// Names this window in its page turns: the channel sends them back to every
+// window of the user, this one included, and a late echo must not turn the
+// slide back to where it was.
+var windowId = Math.random().toString(36).slice(2);
 
 // Tells the slide chat (modules/slide_chat) which slide is on screen, once its
 // content is in place so the chat can quote it. `moved` marks the slide on
@@ -76,10 +93,6 @@ document.addEventListener('DOMContentLoaded', function() {
   // so nothing requested is on screen until load() renders it.
   var shownId = index > 0 ? null : ids[index];
   var slideSubscription = null;
-  // Names this window in its page turns: the channel sends them back to every
-  // window of the user, this one included, and a late echo must not turn the
-  // slide back to where it was.
-  var windowId = Math.random().toString(36).slice(2);
   var lastScrollLeft = 0;
   var timerStart = null;
   var timerInterval = null;
@@ -93,7 +106,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial slide is server-rendered (static ERB): re-tokenize its code blocks
     // and attach table download buttons, same as the JS-loaded slides below.
     decorateInitialSlide(contentEl);
-    arrangeSlide(contentEl);
     refit();
     announceSlide(ids, index);
   }
@@ -135,15 +147,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // Paged on before this slide arrived: the newer request fills the slide.
         // Matched by id, since a refetched slide list can move it (refetchSlides).
         if (ids[index] !== slideId) return;
-        contentEl.replaceChildren()
-        var el = document.createElement('div');
-        el.className = 'creative-content';
-        el.innerHTML = sanitizeDescriptionHtml(data.description_embedded_html || data.description);
-        contentEl.appendChild(el);
+        renderSlide(contentEl, data);
         shownId = slideId;
-        highlightCodeBlocks(el);
-        addTableDownloadButtons(el);
-        arrangeSlide(contentEl);
         refit();
         if (captionEl) {
           captionEl.textContent = data.prompt || '';
