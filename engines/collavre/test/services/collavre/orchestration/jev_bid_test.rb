@@ -14,8 +14,8 @@ module Collavre
           @calls = []
         end
 
-        def judge(input, options:, categories: [])
-          @calls << { input: input, options: options, categories: categories }
+        def judge(input, options:, categories: [], runtime_features: [])
+          @calls << { input: input, options: options, categories: categories, runtime_features: runtime_features }
           result = @answer.call(options)
           raise result if result.is_a?(Exception)
 
@@ -135,6 +135,128 @@ module Collavre
         assert_equal [ @writer ], run_arbiter(judge, [ @helper, @writer ])
       end
 
+      test "machine environments reach the judge as profile fields and required_runtime options" do
+        on_machine(@writer, tools: { "xcode" => "16.2", "git" => "2.47.1" }, labels: %w[ios-build])
+        on_machine(@helper, tools: { "docker" => "27.4.0", "git" => "2.47.1" })
+        judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: 0.95, runtime: "xcode") }
+
+        assert_equal [ @writer ], run_arbiter(judge, [ @helper, @writer ])
+
+        call = judge.calls.sole
+        assert_equal %w[docker git ios-build xcode], call[:runtime_features]
+        assert_equal [ "xcode 16.2", "git 2.47.1" ], call[:options][key(@writer)].dig("machine", "tools")
+        log = routing_logs.sole.log
+        assert_equal "xcode", log.dig("jev", "required_runtime")
+        assert_equal %w[assigned jev_pick], log.values_at("outcome", "reason")
+      end
+
+      test "a confident pick on a machine lacking the required tool is corrected to one that has it" do
+        on_machine(@writer, tools: { "xcode" => "16.2" })
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "xcode") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        log = routing_logs.sole.log
+        assert_equal %w[fallback_heuristic pick_lacks_runtime], log.values_at("outcome", "reason")
+        assert_equal "xcode", log.dig("jev", "required_runtime")
+        assert_equal [ @writer.id ], log["selected"]
+      end
+
+      test "an operator label counts as a machine condition" do
+        on_machine(@writer, labels: %w[ios-build])
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "ios-build") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+      end
+
+      test "a candidate without an environment report counts as lacking the machine condition" do
+        on_machine(@writer, tools: { "xcode" => "16.2" })
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "xcode") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        assert_equal "pick_lacks_runtime", routing_logs.sole.log["reason"]
+      end
+
+      test "medium confidence bids among the machines that have the required tool" do
+        on_machine(@writer, tools: { "xcode" => "16.2" })
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.6, runtime: "xcode") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        assert_equal %w[fallback_heuristic medium_confidence], routing_logs.sole.log.values_at("outcome", "reason")
+      end
+
+      test "the fallback wants both the tool category and the machine condition" do
+        on_machine(@writer, tools: { "xcode" => "16.2" })
+        on_machine(@helper, tools: { "xcode" => "16.2" })
+        judge = fake_judge do |options|
+          answer(options, choice: key(@helper), confidence: 0.95, capability: "creative", runtime: "xcode")
+        end
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        assert_equal "pick_lacks_capability", routing_logs.sole.log["reason"]
+      end
+
+      test "when no machine has the required tool the whole field bids and the work still runs" do
+        on_machine(@writer, tools: { "git" => "2.47.1" })
+        on_machine(@helper, tools: { "git" => "2.47.1" })
+        judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: 0.95, runtime: "xcode") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @helper ], selected
+        assert_equal %w[fallback_heuristic pick_lacks_runtime], routing_logs.sole.log.values_at("outcome", "reason")
+      end
+
+      test "a request without a machine condition routes as before" do
+        on_machine(@writer, tools: { "xcode" => "16.2" })
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95) }
+
+        assert_equal [ @helper ], run_arbiter(judge, [ @helper, @writer ])
+        log = routing_logs.sole.log
+        assert_nil log.dig("jev", "required_runtime")
+        assert_equal %w[assigned jev_pick], log.values_at("outcome", "reason")
+      end
+
+      test "no candidate reporting an environment leaves the judge's questions unchanged" do
+        judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: 0.95) }
+
+        assert_equal [ @writer ], run_arbiter(judge, [ @helper, @writer ])
+
+        call = judge.calls.sole
+        assert_empty call[:runtime_features]
+        assert(call[:options].values.none? { |option| option.key?("machine") })
+        assert_not RoutingJudge.new.questions(call[:options], call[:categories], call[:runtime_features]).key?(:required_runtime)
+      end
+
+      test "a new environment report is used by the next routing decision" do
+        gateway = on_machine(@writer, tools: { "git" => "2.47.1" })
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        first = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95) }
+        run_arbiter(first, [ @helper, @writer ])
+        assert_equal %w[docker git], first.calls.sole[:runtime_features]
+
+        gateway.update_columns(runtime_manifest: { "tools" => { "xcode" => "16.2" } })
+        @comment = Comment.create!(creative: @creative, topic: @topic, user: @owner, content: "Build the iOS app")
+        second = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "xcode") }
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(second, [ @helper.reload, @writer.reload ]) }
+
+        assert_equal %w[docker xcode], second.calls.sole[:runtime_features]
+        assert_equal [ @writer ], selected
+      end
+
       test "an answer without confidence falls back to the heuristic bid" do
         judge = fake_judge { |options| answer(options, choice: key(@writer), confidence: nil) }
 
@@ -233,17 +355,30 @@ module Collavre
         FakeJudge.new(&block)
       end
 
-      def answer(options, choice:, confidence:, difficulty: 0, capability: "none")
+      def answer(options, choice:, confidence:, difficulty: 0, capability: "none", runtime: nil)
         responder = { "choice" => choice }
         unless confidence.nil?
           responder["confidence"] = confidence
           responder["probabilities"] = options.keys.index_with { |k| k == choice ? confidence : 0.0 }.merge("none" => 0.01)
         end
-        { "answers" => {
+        answers = {
           "needs_agent_action" => { "probability" => 0.9 }, "responder" => responder,
           "required_capability" => { "choice" => capability }, "difficulty" => { "score" => difficulty },
           "urgency" => { "score" => 1 }
-        }, "reason" => "", "source" => "judge" }
+        }
+        answers["required_runtime"] = { "choice" => runtime } if runtime
+        { "answers" => answers, "reason" => "", "source" => "judge" }
+      end
+
+      # Connects the agent to its own reachable gateway reporting this machine.
+      def on_machine(agent, tools: {}, labels: [])
+        gateway = AgentGateway.create!(owner: @owner, name: "Machine #{SecureRandom.hex(3)}",
+                                       base_url: "https://proxy.example.com", admin_key: "admin", completion_key: "completion")
+        gateway.update_columns(health_status: AgentGateway.health_statuses.fetch("ok"), health_checked_at: Time.current,
+                               runtime_manifest: { "tools" => tools, "labels" => labels }, runtime_reported_at: Time.current)
+        agent.update_columns(llm_vendor: "cli_proxy", agent_gateway_id: gateway.id)
+        agent.reload
+        gateway
       end
 
       def key(agent) = RoutingDecision.option_key(agent.id)

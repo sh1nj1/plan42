@@ -6,7 +6,8 @@ module Collavre
       # Scores every candidate with one call to the Jev routing judge
       # (RoutingJudge). A candidate's score is the judge's probability that it
       # is the best responder; #decision keeps the whole answer (the "none"
-      # option, needs_agent_action, required capability, difficulty, urgency)
+      # option, needs_agent_action, required capability, required machine
+      # tool or label, difficulty, urgency)
       # for the jev_bid strategy to gate on.
       #
       # Selection can run more than once for the same comment, so the decision
@@ -14,7 +15,7 @@ module Collavre
       # A judge that fails (timeout, error, no credentials) yields a failed
       # decision instead of raising: routing must fail open.
       class Jev < RelevanceScorer
-        CACHE_VERSION = 1
+        CACHE_VERSION = 2
         CACHE_TTL = 10.minutes
         UNOFFERED_CATEGORIES = [ McpToolCategories::CUSTOM, McpToolCategories::OTHER ].map(&:to_s).freeze
 
@@ -33,6 +34,12 @@ module Collavre
         # complete set, not the truncated list shown to the judge.
         def self.categories_for(agent)
           AgentProfile.for(agent).categories - UNOFFERED_CATEGORIES
+        end
+
+        # Tools and operator labels the agent's machine reported; empty when
+        # its gateway reported nothing or it does not run through one.
+        def self.runtime_features_for(agent)
+          AgentProfile.for(agent).runtime_features
         end
 
         private
@@ -54,8 +61,10 @@ module Collavre
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           options = candidates.to_h { |agent| [ RoutingDecision.option_key(agent.id), AgentProfile.for(agent).as_judge_option ] }
           categories = candidates.flat_map { |agent| self.class.categories_for(agent) }.uniq.sort
-          result = RoutingJudge.new(creative: comment.creative, topic_id: comment.topic_id)
-                               .judge(RoutingInput.new(comment).to_h, options: options, categories: categories)
+          runtime_features = candidates.flat_map { |agent| self.class.runtime_features_for(agent) }.uniq.sort
+          result = RoutingJudge.new(creative: comment.creative, topic_id: comment.topic_id).judge(
+            RoutingInput.new(comment).to_h, options: options, categories: categories, runtime_features: runtime_features
+          )
           RoutingDecision.from_judgment(result, agent_ids: candidates.map(&:id), latency_ms: elapsed_ms(started))
         rescue StandardError => e
           Rails.logger.warn("[RelevanceScorers::Jev] judge failed for comment #{comment.id}: #{e.class}: #{e.message}")

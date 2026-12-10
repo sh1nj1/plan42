@@ -182,7 +182,102 @@ module Collavre
         end
       end
 
+      test "an agent without a reporting gateway has no machine environment" do
+        profile = AgentProfile.for(@agent)
+
+        assert_equal({}, profile.runtime)
+        assert_empty profile.runtime_features
+        assert_not profile.as_judge_option.key?("machine")
+      end
+
+      test "a gateway that never reported gives its agent no machine environment" do
+        connect_gateway
+
+        assert_equal({}, AgentProfile.for(@agent).runtime)
+      end
+
+      test "a gateway agent's profile carries its machine environment" do
+        connect_gateway(MANIFEST)
+
+        profile = AgentProfile.for(@agent)
+
+        assert_equal({ os: "macos 15 arm64", tools: { "xcode" => "16.2", "git" => "2.47.1" },
+                       labels: %w[ios-build none], gpus: [ "Apple M1 Max", "RTX 4090 (24564 MiB VRAM)" ] }, profile.runtime)
+        assert_equal %w[git ios-build xcode], profile.runtime_features
+        assert_equal({ "os" => "macos 15 arm64", "tools" => [ "xcode 16.2", "git 2.47.1" ],
+                       "labels" => %w[ios-build none], "gpus" => [ "Apple M1 Max", "RTX 4090 (24564 MiB VRAM)" ] },
+                     profile.as_judge_option["machine"])
+        assert_predicate profile.runtime, :frozen?
+      end
+
+      test "the machine environment leaves out what the gateway did not report" do
+        connect_gateway("tools" => { "docker" => "27.4.0" })
+
+        profile = AgentProfile.for(@agent)
+
+        assert_equal({ tools: { "docker" => "27.4.0" } }, profile.runtime)
+        assert_equal({ "tools" => [ "docker 27.4.0" ] }, profile.as_judge_option["machine"])
+      end
+
+      test "the gateway name and host never reach the profile" do
+        connect_gateway(MANIFEST)
+
+        assert_no_match(/secret-host|proxy\.example/, AgentProfile.for(@agent).as_judge_option.to_json)
+      end
+
+      test "a changed gateway report refreshes the cached snapshot" do
+        gateway = connect_gateway(MANIFEST)
+        assert_includes AgentProfile.for(@agent).runtime_features, "xcode"
+
+        gateway.update_columns(runtime_manifest: { "tools" => { "docker" => "27.4.0" } })
+
+        assert_equal %w[docker], AgentProfile.for(@agent.reload).runtime_features
+      end
+
+      test "a gateway that stops reporting clears the machine environment" do
+        gateway = connect_gateway(MANIFEST)
+        assert_not_empty AgentProfile.for(@agent).runtime
+
+        gateway.update_columns(runtime_manifest: {}, runtime_reported_at: nil)
+
+        assert_equal({}, AgentProfile.for(@agent.reload).runtime)
+      end
+
+      test "slot and timestamp churn does not rebuild the snapshot" do
+        gateway = connect_gateway(MANIFEST)
+        AgentProfile.for(@agent)
+        @agent.update_columns(system_prompt: "Changed without touching updated_at")
+
+        gateway.update_columns(runtime_manifest: MANIFEST.merge("slots" => { "active" => 3, "max" => 4 },
+                                                                "collectedAt" => "2026-12-10T01:02:03Z"))
+
+        assert_equal "You are a bot.", AgentProfile.for(@agent.reload).role_summary
+      end
+
+      test "an agent that left the CLI proxy vendor has no machine environment" do
+        connect_gateway(MANIFEST)
+        @agent.update_columns(llm_vendor: "google")
+
+        assert_equal({}, AgentProfile.for(@agent.reload).runtime)
+      end
+
       private
+
+      MANIFEST = {
+        "os" => { "family" => "macos", "version" => "15", "arch" => "arm64" },
+        "tools" => { "xcode" => "16.2", "git" => "2.47.1" }, "labels" => %w[ios-build none],
+        "gpus" => [ { "model" => "Apple M1 Max" }, { "model" => "RTX 4090", "vramMiB" => 24_564 } ],
+        "engines" => { "claude" => "2.1.3" }, "slots" => { "active" => 1, "max" => 4 }
+      }.freeze
+
+      def connect_gateway(manifest = nil)
+        gateway = AgentGateway.create!(owner: @owner, name: "secret-host #{SecureRandom.hex(3)}",
+                                       base_url: "https://proxy.example.com", admin_key: "admin", completion_key: "completion")
+        gateway.update_columns(runtime_manifest: manifest, runtime_reported_at: Time.current) if manifest
+        @agent.update_columns(llm_vendor: "cli_proxy", agent_gateway_id: gateway.id)
+        @agent.reload
+        gateway
+      end
 
       def insert_custom_tool(name)
         McpTool.insert!({ creative_id: creatives(:tshirt).id, name: name, source_code: "class Foo; end" })

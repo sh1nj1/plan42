@@ -39,6 +39,13 @@ module Collavre
         levels: [ "light: a quick answer or a small edit", "standard: ordinary work",
                   "deep: long reasoning, design or a large change" ]
       }.freeze
+      RUNTIME_INSTRUCTIONS = <<~TEXT.squish.freeze
+        Each agent runs on the machine described in its "machine" field. Which installed tool or
+        operator label must that machine have for the latest message's work to be possible at all?
+        Choose none unless the work cannot be done without it. When several are needed, choose the
+        one that is hardest to get on another machine: for example xcode over docker, because
+        Xcode takes long to install and exists only on macOS.
+      TEXT
       URGENCY = { type: :score, instructions: "How urgent is the request?", levels: [ "can wait", "normal", "urgent" ] }.freeze
 
       # Clients that must answer within the routing budget: one attempt only.
@@ -58,14 +65,15 @@ module Collavre
       # @param input [Hash] RoutingInput#to_h
       # @param options [Hash{String => Hash}] responder option key => AgentProfile#as_judge_option
       # @param categories [Array<String>] capability categories present among the candidates
-      def judge(input, options:, categories: [])
+      # @param runtime_features [Array<String>] tools and labels the candidates' machines reported
+      def judge(input, options:, categories: [], runtime_features: [])
         api_key = IntegrationSettings::Resolver.get(:typesafe_api_key)
         raise MissingCredentialsError, "Routing has no typesafe API key" if api_key.blank?
 
-        client(api_key).judge(input, questions: questions(options, categories))
+        client(api_key).judge(input, questions: questions(options, categories, runtime_features))
       end
 
-      def questions(options, categories)
+      def questions(options, categories, runtime_features = [])
         questions = {
           needs_agent_action: NEEDS_AGENT_ACTION,
           responder: {
@@ -77,6 +85,7 @@ module Collavre
           urgency: URGENCY
         }
         questions[:required_capability] = capability_question(categories) if categories.any?
+        questions[:required_runtime] = runtime_question(runtime_features) if runtime_features.any?
         questions
       end
 
@@ -88,6 +97,16 @@ module Collavre
           instructions: "Which tool category must the responder have to act on the latest message?",
           options: categories.index_with { |category| "Tools in the #{category} category" }
                              .merge(NONE => "No particular tool category")
+        }
+      end
+
+      # One answer only, so the judge names the condition that matters most.
+      def runtime_question(features)
+        {
+          type: :choice,
+          instructions: RUNTIME_INSTRUCTIONS,
+          options: features.index_with { |feature| "The machine has #{feature}" }
+                           .merge(NONE => "No particular tool or label; any machine can do the work")
         }
       end
 

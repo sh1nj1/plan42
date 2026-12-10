@@ -15,8 +15,12 @@ module Collavre
     # (updated_at is in the key) or by AgentProfile.invalidate!, which Task calls
     # when one of the agent's turns finishes, so recent work shows up at the
     # next routing decision. Routing only ever reads.
+    #
+    # A CLI Proxy agent's snapshot also carries the machine its gateway
+    # reported (OS, tools, operator labels, GPUs). A fingerprint of those facts
+    # is in the cache key, so a new report shows up at the next decision too.
     class AgentProfile
-      CACHE_VERSION = 2
+      CACHE_VERSION = 3
       CACHE_TTL = 1.hour
       NAME_LIMIT = 60
       ROLE_SUMMARY_LIMIT = 300
@@ -27,10 +31,28 @@ module Collavre
       PATH_LIMIT = 120
       TASK_NAME_LIMIT = 80
 
-      Snapshot = Data.define(:agent_id, :name, :role_summary, :capabilities, :categories, :tool_stats, :recent_tasks, :tier) do
+      # A label a machine condition can never be: it is the judge's "no condition" answer.
+      RESERVED_FEATURE = "none"
+
+      Snapshot = Data.define(
+        :agent_id, :name, :role_summary, :capabilities, :categories, :tool_stats, :recent_tasks, :tier, :runtime
+      ) do
         # The structure fed to the judge: string keys, plain values, nothing
         # that was not built and truncated by the server.
         def as_judge_option
+          machine.empty? ? base_option : base_option.merge("machine" => machine)
+        end
+        alias_method :to_prompt_hash, :as_judge_option
+
+        # Every tool and operator label the agent's machine reported, by name:
+        # what a judged machine condition is checked against.
+        def runtime_features
+          (runtime.fetch(:tools, {}).keys + runtime.fetch(:labels, []) - [ RESERVED_FEATURE ]).uniq.sort
+        end
+
+        private
+
+        def base_option
           {
             "id" => agent_id,
             "name" => name,
@@ -41,7 +63,12 @@ module Collavre
             "recent_tasks" => recent_tasks.map { |t| { "path" => t[:path], "task" => t[:name] } }
           }
         end
-        alias_method :to_prompt_hash, :as_judge_option
+
+        def machine
+          runtime.to_h do |key, value|
+            [ key.to_s, key == :tools ? value.map { |name, version| "#{name} #{version}" } : value ]
+          end
+        end
       end
 
       class << self
@@ -56,11 +83,37 @@ module Collavre
           Rails.cache.write(generation_key(agent_id), SecureRandom.hex(8))
         end
 
+        # What the agent's machine reported, from the validated manifest only:
+        # no gateway name, host or address. Empty for an agent that does not
+        # run through a gateway or whose gateway has not reported.
+        def runtime_facts(agent)
+          gateway = agent.agent_gateway if agent.cli_proxy_agent?
+          return {} unless gateway&.runtime_reported?
+
+          runtime = gateway.runtime
+          {
+            os: runtime.fetch("os", {}).values_at("family", "version", "arch").compact.join(" "),
+            tools: gateway.runtime_tools, labels: gateway.runtime_labels,
+            gpus: gateway.runtime_gpus.map { |gpu| gpu_label(gpu) }
+          }.compact_blank
+        end
+
         private
+
+        def gpu_label(gpu)
+          vram = gpu["vramMiB"]
+          [ gpu["model"], ("(#{vram} MiB VRAM)" if vram) ].compact.join(" ")
+        end
 
         def cache_key(agent)
           generation = Rails.cache.fetch(generation_key(agent.id)) { "0" }
-          [ "collavre/agent_profile", CACHE_VERSION, agent.id, agent.updated_at&.to_fs(:usec), generation ].join("/")
+          [ "collavre/agent_profile", CACHE_VERSION, agent.id, agent.updated_at&.to_fs(:usec), generation,
+            runtime_fingerprint(agent) ].join("/")
+        end
+
+        def runtime_fingerprint(agent)
+          facts = runtime_facts(agent)
+          facts.empty? ? "-" : Digest::SHA256.hexdigest(facts.to_json).first(16)
         end
 
         def generation_key(agent_id)
@@ -92,7 +145,8 @@ module Collavre
           categories: categories,
           tool_stats: tool_stats,
           recent_tasks: recent_tasks,
-          tier: LlmTier.for(@agent.llm_model)
+          tier: LlmTier.for(@agent.llm_model),
+          runtime: self.class.runtime_facts(@agent)
         }
       end
 
