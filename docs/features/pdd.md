@@ -163,15 +163,24 @@ System contexts are part of the normal context model (`Creative::Contextual`):
 - They are always listed first, outermost ancestor first, before the contexts
   users arrange. They are order-locked.
 - `update_context_settings` ignores them in `context_ids` and `context_order`,
-  so they cannot be removed or reordered. They can be turned off through
-  `disabled_context_ids` like any other context.
+  so that request cannot add, remove or reorder them. They can be turned off
+  through `disabled_context_ids` like any other context.
+- A person with write access (not an agent) can remove one from the creative
+  that registered it: `DELETE /creatives/:id/system_contexts/:context_id`
+  (`Creatives::SystemContextsController`, `Creative#remove_system_context`).
+  Its on/off state goes with it. On a descendant, where it is inherited, it can
+  only be turned off. Removing the PDD template also takes its approval and
+  sync rules off the deck; the deck keeps its type, slides and approvals.
+  Nothing adds it back while the creative stays a deck: an admin can link the
+  template again as an ordinary context.
 - `system_context_ids` is a reserved metadata key, so metadata edits keep it.
 - Automation badges, the `child_added` trigger and workflow rule anchors treat
   them as contexts the deck links itself (`linked_context_ids`).
 
-The chat context bar shows them first with a **System** badge, without a
-remove button, and they cannot be dragged or used as drop targets. The on/off
-toggle works as before.
+The chat context bar shows them first with a **System** badge, and they cannot
+be dragged or used as drop targets. The on/off toggle works as before. Writers
+see a remove button (after a confirmation) on the creative that registered the
+context.
 
 ## Session-backed agents
 

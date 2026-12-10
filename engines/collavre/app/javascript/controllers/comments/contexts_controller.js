@@ -8,7 +8,8 @@ import { Controller } from "@hotwired/stimulus"
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
 import { offerContextAgentAccess } from '../../lib/context_agent_access'
-import { CONTEXT_LINK_ICON, contextChip } from '../../lib/context_chip'
+import { CONTEXT_LINK_ICON, contextChip, removeButton } from '../../lib/context_chip'
+import { removeSystemContext } from '../../lib/system_context_removal'
 import { contextListItems, SELF_CONTEXT_ID } from './context_list_items'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
@@ -191,9 +192,7 @@ export default class extends Controller {
 
             html += `<button class="navigate-context-btn" data-action="click->comments--contexts#navigateToContext" data-context-id="${id}" title="${escapeHtmlAttribute(this.navigateLabel)}">\u2192</button>`
 
-            if (movable) {
-                html += `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${id}">&times;</button>`
-            }
+            html += removeButton(ctx, movable, this.listTarget.dataset)
 
             html += `</span>`
         })
@@ -357,6 +356,7 @@ export default class extends Controller {
         event.stopPropagation()
         const contextId = parseInt(event.currentTarget.dataset.contextId)
         if (!contextId) return Promise.resolve()
+        if (event.currentTarget.dataset.system) return removeSystemContext(this, contextId)
 
         return this._enqueueContextMutation(() => {
             const ownIds = this._ownContextIds()

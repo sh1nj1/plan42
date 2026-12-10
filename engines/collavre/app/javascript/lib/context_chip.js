@@ -1,4 +1,4 @@
-import { escapeHtmlText } from './html_escape.js'
+import { escapeHtmlAttribute, escapeHtmlText } from './html_escape.js'
 
 // Parts of a linked-context chip in the chat context bar. A context that holds
 // workflow rules (the server's `rule_count`) shows ⚡ in place of the link icon.
@@ -33,4 +33,16 @@ export function contextChip(context, labels = {}) {
     ].filter(Boolean).join(' ')
     const badge = context.system ? `<span class="context-system-badge">${escapeHtmlText(contextBadge(context, labels))}</span>` : ''
     return { icon: rules ? RULE_CONTEXT_ICON : CONTEXT_LINK_ICON, title, classes, badge }
+}
+
+// The chip's remove button. +movable+ contexts are the user's own (admins);
+// a system context carries the server's `removable` for writers and is marked
+// so the click goes to its own endpoint (lib/system_context_removal.js).
+export function removeButton(context, movable, labels) {
+    const system = !movable && context.system && context.removable
+    if (!movable && !system) return ''
+
+    const label = escapeHtmlAttribute(labels.removeSystemContextLabel || '')
+    const extra = system ? ` data-system="true" title="${label}" aria-label="${label}"` : ''
+    return `<button class="delete-context-btn" data-action="click->comments--contexts#removeContext" data-context-id="${escapeHtmlAttribute(String(context.id))}"${extra}>&times;</button>`
 }
