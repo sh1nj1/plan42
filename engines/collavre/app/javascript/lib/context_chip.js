@@ -38,7 +38,7 @@ export function contextChip(context, labels = {}) {
 // The chip's remove button. +movable+ contexts are the user's own (admins);
 // a system context carries the server's `removable` for writers and is marked
 // so the click goes to its own endpoint (lib/system_context_removal.js).
-export function removeButton(context, movable, labels = {}) {
+export function removeButton(context, movable, labels) {
     const system = !movable && context.system && context.removable
     if (!movable && !system) return ''
 
