@@ -170,5 +170,20 @@ module Collavre
     ensure
       Current.user = nil
     end
+
+    test "a page snapshot taken before a move leaves the moved threads out" do
+      Current.user = @user
+      comment = thread_comment
+      Comment.where(id: [ @message.id, comment.id ]).update_all(topic_assigned_at: 1.hour.ago)
+      other_topic = @creative.topics.create!(name: "Other", user: @user)
+      snapshot_at = 1.minute.ago
+      CommentMoveService.new(creative: @creative, user: @user).call(comment_ids: [ @message.id ], target_topic_id: other_topic.id)
+
+      assert_equal @message.reload.topic_assigned_at, comment.reload.topic_assigned_at
+      assert_empty Topics::MessageScope.for(other_topic, user: @user, topic_assigned_before: snapshot_at)
+      assert_equal [ @message.id, comment.id ], Topics::MessageScope.for(other_topic, user: @user).order(:id).ids
+    ensure
+      Current.user = nil
+    end
   end
 end

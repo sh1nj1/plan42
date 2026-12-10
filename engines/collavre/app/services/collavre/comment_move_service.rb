@@ -98,11 +98,15 @@ module Collavre
     end
 
     # A message's inline threads travel with it. update_all skips the
-    # creative counter cache, so their share of it is transferred by hand.
+    # creative counter cache, so their share of it is transferred by hand, and
+    # the topic assignment stamp, so they take the message's: a page snapshot
+    # that predates the move must leave them out together with it.
     def move_inline_threads(comment)
       threads = Comment.inline_threads.where(quoted_comment_id: comment.id)
       leaving = threads.where.not(creative_id: comment.creative_id).group(:creative_id).count
-      threads.update_all(creative_id: comment.creative_id, topic_id: comment.topic_id) # rubocop:disable Rails/SkipsModelValidations
+      threads.update_all( # rubocop:disable Rails/SkipsModelValidations
+        creative_id: comment.creative_id, topic_id: comment.topic_id, topic_assigned_at: comment.topic_assigned_at
+      )
       leaving.each { |creative_id, count| Creative.update_counters(creative_id, comments_count: -count) }
       Creative.update_counters(comment.creative_id, comments_count: leaving.values.sum)
     end
