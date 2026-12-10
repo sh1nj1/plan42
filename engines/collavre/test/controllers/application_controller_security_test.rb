@@ -68,7 +68,7 @@ class ApplicationControllerSecurityTest < ActionDispatch::IntegrationTest
     assert_equal I18n.t("errors.rate_limit_exceeded"), flash[:alert]
 
     assert_difference("Collavre::User.count", 1) do
-      post collavre.users_path, params: signup_params,
+      post collavre.users_path, params: signup_params.merge(signup_form_params),
         headers: { "X-Forwarded-For" => "198.51.100.11" }, env: proxy_env
     end
     assert_redirected_to collavre.new_session_path

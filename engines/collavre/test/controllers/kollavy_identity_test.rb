@@ -3,10 +3,10 @@ require "test_helper"
 class KollavyIdentityControllerTest < ActionDispatch::IntegrationTest
   test "signup cannot claim the reserved email by supplying the system marker" do
     assert_no_difference("Collavre::User.count") do
-      post collavre.users_path, params: { user: {
+      post collavre.users_path, params: signup_form_params.merge(user: {
         email: " KOLLAVY@COLLAVRE.LOCAL ", name: "Impostor", password: "password-123",
         password_confirmation: "password-123", system_agent: true
-      } }
+      })
     end
     assert_response :unprocessable_entity
   end

@@ -80,15 +80,13 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
     invitation = Invitation.create!(inviter: inviter, creative: creative, permission: :write)
     token = invitation.generate_token_for(:invite)
 
-    get new_user_path(invite_token: token)
-
-    assert_response :success
+    signup = signup_form_params(invite_token: token)
     assert_select 'input[name="user[email]"]', count: 1 do |inputs|
       refute inputs.first.key?("readonly")
     end
 
     assert_difference("User.count", 1) do
-      post users_path, params: {
+      post users_path, params: signup.merge(
         invite_token: token,
         user: {
           name: "Public Invitee",
@@ -96,7 +94,7 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
           password: TEST_PASSWORD,
           password_confirmation: TEST_PASSWORD
         }
-      }
+      )
     end
 
     invitee = User.find_by!(email: "public-invitee@example.com")
@@ -116,13 +114,11 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
     )
     token = invitation.generate_token_for(:invite)
 
-    get new_user_path(invite_token: token)
-
-    assert_response :success
+    signup = signup_form_params(invite_token: token)
     assert_select 'input[name="user[email]"][readonly="readonly"][value="intended-invitee@example.com"]', count: 1
 
     assert_difference("User.count", 1) do
-      post users_path, params: {
+      post users_path, params: signup.merge(
         invite_token: token,
         user: {
           name: "Intended Invitee",
@@ -130,7 +126,7 @@ class InvitationFlowTest < ActionDispatch::IntegrationTest
           password: TEST_PASSWORD,
           password_confirmation: TEST_PASSWORD
         }
-      }
+      )
     end
 
     assert User.exists?(email: "intended-invitee@example.com")

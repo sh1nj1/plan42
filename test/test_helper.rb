@@ -89,6 +89,17 @@ class ActionDispatch::IntegrationTest
   include IntegrationAuthHelper
   include Collavre::Engine.routes.url_helpers
 
+  def signup_form_params(**query)
+    travel(-2.seconds) { get new_user_path(**query) }
+    assert_response :success
+    signup_form_fields
+  end
+
+  def signup_form_fields
+    token = css_select("input[name='signup_form_token']").first["value"]
+    { signup_form_token: token, company_website: "" }
+  end
+
   # CollavrePlan engine routes — mounted at "/", paths are /plans, /creative_plan etc.
   def collavre_plan_engine
     CollavrePlan::Engine.routes.url_helpers
