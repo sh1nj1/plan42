@@ -4,7 +4,7 @@ module CollavreGithub
   module PrWorkflowEvent
     SOURCE = "github_webhook"
 
-    def self.dispatch(event, payload, comment:, link:, delivery_guid:)
+    def self.dispatch(event, payload, comment:, link:, delivery_guid:, creative_id: link.creative_id)
       return unless event == "pull_request" && comment
 
       pr = payload["pull_request"]
@@ -17,7 +17,7 @@ module CollavreGithub
       return unless name
 
       context = comment.dispatch_payload.except(:chat).merge(
-        workspace_user_id: workspace_user_id(link),
+        workspace_user_id: workspace_user_id(link, creative_id),
         pull_request: pr.slice("number", "title", "html_url", "merged").merge(
           "repository" => payload.dig("repository", "full_name")
         )
@@ -26,10 +26,12 @@ module CollavreGithub
       Collavre::SystemEvents::Dispatcher.dispatch_with_outcome(name, context, source: SOURCE, invocation: invocation)
     end
 
-    def self.workspace_user_id(link)
+    # The repository account's user speaks for the event only while admin of
+    # the creative it runs on: the linked creative, or a monitored topic's.
+    def self.workspace_user_id(link, creative_id)
       user = link.github_account.user
       return unless user && !user.ai_user?
-      return unless Collavre::Creatives::PermissionChecker.current_allowed?(link.creative_id, user, :admin)
+      return unless Collavre::Creatives::PermissionChecker.current_allowed?(creative_id, user, :admin)
 
       user.id
     end

@@ -260,7 +260,8 @@ module CollavreGithub
       # topic and have subsequent PR comments injected there. Only auto-attach
       # when the topic's creative — or any of its ancestors — is linked to this
       # repo (RepositoryLink applies to the whole subtree).
-      linked_creative_ids = all_repository_links_for(payload).map(&:creative_id)
+      links = all_repository_links_for(payload)
+      linked_creative_ids = links.map(&:creative_id)
       creative = topic.creative
       repository_id, = repository_identity(payload)
       return unless creative_in_repo_scope?(
@@ -292,7 +293,8 @@ module CollavreGithub
     # topic link. Mirrors dispatch's scope re-validation so a channel whose
     # creative is no longer linked to this repo is NOT resurrected.
     def reactivate_existing_channels_on_reopen(repo, pr_number, payload)
-      linked_creative_ids = all_repository_links_for(payload).map(&:creative_id)
+      links = all_repository_links_for(payload)
+      linked_creative_ids = links.map(&:creative_id)
       return if linked_creative_ids.empty?
 
       repository_id, = repository_identity(payload)
@@ -345,7 +347,8 @@ module CollavreGithub
       # RepositoryLink can be removed or a topic can be moved to a different
       # creative subtree after attachment. Without re-validating here, an
       # orphaned channel would keep receiving cross-tenant PR events.
-      linked_creative_ids = all_repository_links_for(payload).map(&:creative_id)
+      links = all_repository_links_for(payload)
+      linked_creative_ids = links.map(&:creative_id)
 
       # Ruby-level filter for DB portability (SQLite dev/test, Postgres prod).
       # Future optimization: switch to a jsonb-portable query once an established
@@ -363,11 +366,12 @@ module CollavreGithub
           # arrive concurrently. Without it, both processes read state=active
           # and each inject the closing comment. The query-level .active scope
           # alone does not race-protect the inject+detach window.
-          channel.with_lock do
+          comment = channel.with_lock do
             next unless channel.active?
 
             channel.deliver_event!(event: event, payload: payload)
           end
+          dispatch_channel_workflow_event(event, payload, comment, links)
         rescue => e
           # Isolate per-channel failures so one broken channel does not block
           # sibling channels monitoring the same PR.
@@ -376,6 +380,20 @@ module CollavreGithub
           )
         end
       end
+    end
+
+    # A PR monitored in a topic raises its github_pr_* event on that topic's
+    # creative too, after the closing comment is committed, so rules linked
+    # there run (a PDD deck's sync rule), not only those reaching the
+    # repository's creative. The delivery id is keyed by creative, so a
+    # channel on the repository's creative does not run its rule twice.
+    def dispatch_channel_workflow_event(event, payload, comment, links)
+      return unless event == "pull_request" && comment.is_a?(Collavre::Comment)
+
+      scope_ids = [ comment.creative_id ] + comment.creative.ancestors.pluck(:id)
+      link = links.find { |candidate| scope_ids.include?(candidate.creative_id) }
+      PrWorkflowEvent.dispatch(event, payload, comment: comment, link: link, delivery_guid: delivery_guid,
+                               creative_id: comment.creative_id)
     end
 
     # A channel is in-scope iff its topic's creative — or any ancestor — is

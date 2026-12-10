@@ -59,6 +59,36 @@ module CollavreGithub
       end
     end
 
+    test "a merged PR monitored on a PDD deck topic runs the deck's sync rule" do
+      users(:one).update!(locale: "en")
+      Collavre::Current.user = users(:one)
+      deck = create_workflow_creative(description: "Checkout deck", parent: @creative, data: { "kind" => "deck" })
+      Collavre::Current.reset
+      create_workflow_creative(description: "Problem", parent: deck)
+      topic = deck.topics.create!(name: "Implementation", user: users(:one))
+      GithubPrChannel.create!(topic: topic, config: { "repo_full_name" => "owner/repo", "pr_number" => 42 })
+      sync = Collavre::Pdd::Template.find(users(:one)).children.find { |child| child.data["pdd_rule"] == "sync" }
+
+      deliver("closed", merged: true)
+
+      execution = Collavre::Workflow::Execution.find_by(rule_id: sync.id)
+      assert execution, "the sync rule did not run"
+      assert_equal deck.id, execution.chain.creative_id
+      assert_equal 42, execution.context.dig("pull_request", "number")
+      assert_equal users(:one).id, execution.context.fetch("workspace_user_id")
+      assert_equal "merged", GithubPrChannel.find_by!(topic: topic).pr_state
+    end
+
+    test "a PR monitored on the repository's own creative runs its rule once" do
+      rule = create_workflow_rule(parent: @workflow, event: "github_pr_merged", handler: { "type" => "none" })
+      topic = @creative.topics.create!(name: "Implementation", user: users(:one))
+      GithubPrChannel.create!(topic: topic, config: { "repo_full_name" => "owner/repo", "pr_number" => 42 })
+
+      assert_difference -> { Collavre::Workflow::Execution.where(rule_id: rule.id).count }, 1 do
+        deliver("closed", merged: true)
+      end
+    end
+
     private
 
     def deliver(action, merged: false)

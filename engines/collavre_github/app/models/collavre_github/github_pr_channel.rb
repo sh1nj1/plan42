@@ -166,6 +166,7 @@ module CollavreGithub
     end
 
     # Both callers hold the channel lock so the message and its GitHub ID commit together.
+    # Returns the comment injected into the topic, or nil when nothing was.
     def deliver_event!(event:, payload:)
       definition = PrDiscussionEvent::EVENTS[event]
       external_id = payload.dig(definition.resource, "id") if definition
@@ -177,9 +178,10 @@ module CollavreGithub
       return unless injected
 
       start_discussion_tracking! if definition
-      inject_into_topic!(injected)
+      comment = inject_into_topic!(injected)
       update!(config: config.merge("discussion_event_ids" => delivered + [ key ])) if key
       detach! if event == "pull_request" && payload["action"] == "closed"
+      comment
     end
 
     def handle(event:, payload:)
