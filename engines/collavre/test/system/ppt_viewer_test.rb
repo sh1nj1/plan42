@@ -97,9 +97,13 @@ class PptViewerTest < ApplicationSystemTestCase
   end
 
   test "editor previews uploads immediately and retains the same viewer after save" do
+    resize_window_to
     visit collavre.creatives_path
+    within("#creative-#{@creative.id}") do
+      assert_selector ".ppt-attachment-preview[aria-busy='false']"
+    end
     find("#creative-#{@creative.id}").hover
-    find("#creative-#{@creative.id} .edit-inline-btn").click
+    find("#creative-#{@creative.id} .edit-inline-btn", obscured: false).click
     assert_selector "[data-lexical-editor-root][data-editor-ready='true'] iframe.document-preview-frame"
     editor = find("[data-lexical-editor-root][data-editor-ready='true']")
     assert_preview_fills_container

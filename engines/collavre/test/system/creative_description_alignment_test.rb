@@ -17,7 +17,7 @@ class CreativeDescriptionAlignmentTest < ApplicationSystemTestCase
   end
 
   [ 1200, 390 ].each do |width|
-    test "profile preference controls body alignment while preserving headings at #{width}px" do
+    test "profile preference justifies tree descriptions while slide text stays start-aligned at #{width}px" do
       resize_window_to(width, 800)
 
       [ true, false, true ].each do |enabled|
@@ -48,12 +48,15 @@ class CreativeDescriptionAlignmentTest < ApplicationSystemTestCase
 
   def assert_slide_alignment(enabled)
     visit collavre.slide_view_creative_path(@heading)
-    (1..3).each do |level|
-      assert_alignment "#slide-content h#{level}.creative-content", enabled ? "left" : "start"
+    [ "A long creative heading", "Slide level 2", "Slide level 3" ].each do |title|
+      assert_selector "#slide-content > div.creative-content .slide-title", text: title, style: { "text-align" => "start" }
       find("body").send_keys(:arrow_right)
     end
-    assert_alignment "#slide-content div.creative-content", enabled ? "justify" : "start"
-    assert_nested_alignment "#slide-content div.creative-content", enabled
+    assert_selector "#slide-content > div.creative-content h1.slide-title"
+    (1..6).each do |level|
+      assert_alignment "#slide-content h#{level}", enabled ? "left" : "start"
+    end
+    assert_alignment "#slide-content p", "start"
   end
 
   def assert_nested_alignment(selector, enabled)
