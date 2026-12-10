@@ -17,6 +17,7 @@ jest.unstable_mockModule('../../lib/utils/markdown', () => ({
 
 const { default: InlineThreadsController, resetInlineThreadStates } = await import('../inline_threads_controller')
 const { hashText } = await import('../../lib/inline_thread_blocks')
+const { highlightComment } = await import('../comments/comment_highlight')
 
 const I18N = {
   ask: 'Ask', review: 'Review', ask_hint: 'ask hint', review_hint: 'review hint',
@@ -42,6 +43,7 @@ function threadComment(id, anchor, { content = 'hi **x**', userId = 1, ai = fals
        </div>`
     : `<div class="inline-thread-content">${content}</div>`
   return `<div class="inline-thread-comment" id="comment_${id}" data-inline-threads-target="comment"
+               data-action="inline-thread:reveal->inline-threads#revealLinked"
                data-inline-anchor="${anchor}" ${root ? `data-inline-root="${root}"` : ''} data-comment-id="${id}" data-user-id="${userId}" data-ai-user="${ai}">
             <div class="inline-thread-comment-head">
               <button type="button" class="inline-thread-delete" hidden data-action="inline-threads#deleteComment"
@@ -573,6 +575,75 @@ describe('InlineThreadsController', () => {
       apply().click()
       await settle()
       expect(alertDialog).toHaveBeenCalledWith('not yours')
+    })
+  })
+
+  describe('a link to a thread comment', () => {
+    const navigator = { notifyProgrammaticScroll: jest.fn() }
+    const follow = id => highlightComment.call({ prevMsgNavigator: navigator }, id)
+    const linked = () => document.getElementById('comment_10')
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = jest.fn()
+    })
+
+    afterEach(() => {
+      delete Element.prototype.scrollIntoView
+    })
+
+    test('opens the thread of a message already on the page and shows the comment', async () => {
+      await mount({ comments: threadComment(10, TWO) + threadComment(11, ROW) })
+      expect(panel()).toBeNull()
+
+      jest.useFakeTimers()
+      try {
+        follow(10)
+        expect(navigator.notifyProgrammaticScroll).toHaveBeenCalled()
+        expect(panel().dataset.blockKey).toBe(TWO)
+        expect(panel().contains(linked())).toBe(true)
+        expect(linked().scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'center' })
+        expect(linked().classList).toContain('highlight-flash')
+        expect(linked().dataset.reveal).toBeUndefined()
+        // The message itself is not what the link points at.
+        expect(message().classList).not.toContain('highlight-flash')
+
+        jest.advanceTimersByTime(2000)
+        expect(linked().classList).not.toContain('highlight-flash')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    test('waits for a message that has not rendered yet', async () => {
+      await mount({ rendered: false, comments: threadComment(10, TWO) })
+
+      follow(10)
+      expect(panel()).toBeNull()
+      expect(linked().scrollIntoView).not.toHaveBeenCalled()
+
+      content().dataset.rendered = 'true'
+      content().append(document.createElement('p'))
+      await settle()
+      expect(panel().contains(linked())).toBe(true)
+      expect(linked().scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(linked().classList).toContain('highlight-flash')
+    })
+
+    test('shows a comment whose block is gone among the detached threads', async () => {
+      await mount({ comments: threadComment(10, 'ol9/li9:00000000') })
+
+      follow(10)
+      expect(panel()).toBeNull()
+      expect(message().querySelector('.inline-thread-detached').contains(linked())).toBe(true)
+      expect(linked().scrollIntoView).toHaveBeenCalledTimes(1)
+    })
+
+    test('a link to the message itself is highlighted as before', async () => {
+      await mount({ comments: threadComment(10, TWO) })
+
+      follow(2)
+      expect(message().classList).toContain('highlight-flash')
+      expect(panel()).toBeNull()
     })
   })
 

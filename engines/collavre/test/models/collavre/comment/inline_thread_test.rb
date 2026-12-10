@@ -133,6 +133,19 @@ module Collavre
         assert_equal [ "- a\n- z", fresh.id ], [ fresh.content, @message.reload.selected_version_id ]
       end
 
+      test "a review request locks its topic before the message it captures" do
+        order = []
+        request = @creative.comments.build(content: "tighten b", user: @user, quoted_comment: @message,
+                                           inline_anchor: ANCHOR, skip_dispatch: true)
+        request.define_singleton_method(:lock_destination_topic) { order << :topic and super() }
+        @message.define_singleton_method(:with_lock) { |*args, &block| order << :message and super(*args, &block) }
+        request.save!
+
+        assert_equal :topic, order.first
+        assert_equal [ :message ], order.uniq - [ :topic ]
+        assert request.inline_base_version
+      end
+
       test "deleting the reply that carries an undecided proposal deletes the proposal" do
         request = thread_comment(review_type: nil)
         pending, rejected = Array.new(2) do |index|

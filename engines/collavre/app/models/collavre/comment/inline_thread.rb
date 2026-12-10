@@ -104,7 +104,12 @@ module Collavre
       # A revision is judged against the message as it read when the review
       # was asked for — not as it reads once the agent is done, by when an
       # edit made meanwhile would pass for the text the agent revised.
+      #
+      # The topic is locked first: an agent's reply (TaskReplyService) holds
+      # the topic when it locks the message to file its proposal, and taking
+      # the two the other way round here would deadlock with it.
       def capture_inline_base_version
+        lock_destination_topic
         quoted_comment.with_lock { self.inline_base_version = quoted_comment.current_version! }
       end
 

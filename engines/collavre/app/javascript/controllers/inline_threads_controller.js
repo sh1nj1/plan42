@@ -1,6 +1,7 @@
 import { Controller } from '@hotwired/stimulus'
 import { renderCommentMarkdown } from '../lib/utils/markdown'
 import { installThreadRequests } from '../lib/inline_thread_requests'
+import { installThreadReveal } from '../lib/inline_thread_reveal'
 import { UI_CLASS, byAge, collectBlocks, resolveAnchor, threadAnchors, threadOf } from '../lib/inline_thread_blocks'
 import {
   attach, buildBadge, buildDetached, buildPanel, buildToolbar, hostOf, modesFor, placePanel, setPanelCount, setPanelMode,
@@ -197,6 +198,7 @@ class InlineThreadsController extends Controller {
     })
     this.refreshCounts()
     this.restoreHover()
+    this.revealLinked()
   }
 
   // The toolbar was rebuilt away under a pointer that has not moved.
@@ -381,4 +383,4 @@ class InlineThreadsController extends Controller {
   }
 }
 
-export default installThreadRequests(InlineThreadsController)
+export default installThreadRequests(installThreadReveal(InlineThreadsController))

@@ -226,7 +226,8 @@
     }
 }
 
-.comment-item.highlight-flash {
+.comment-item.highlight-flash,
+.inline-thread-comment.highlight-flash {
     animation: comment-flash 2s ease-out;
 }
 

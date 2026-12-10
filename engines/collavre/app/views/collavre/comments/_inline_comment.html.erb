@@ -5,6 +5,7 @@
 <% timestamp = comment.created_at.in_time_zone %>
 <div class="inline-thread-comment" id="<%= dom_id(comment) %>"
      data-inline-threads-target="comment"
+     data-action="inline-thread:reveal->inline-threads#revealLinked"
      data-inline-anchor="<%= comment.inline_anchor %>"
      data-inline-root="<%= comment.inline_root_id %>"
      data-comment-id="<%= comment.id %>"

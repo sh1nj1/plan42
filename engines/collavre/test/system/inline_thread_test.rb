@@ -52,6 +52,15 @@ class InlineThreadTest < ApplicationSystemTestCase
     assert_selector "#{message} li .inline-thread-badge", text: "1"
   end
 
+  test "a link to a thread comment opens the thread it is in" do
+    propose("Plan:\n\n- first step\n- final step")
+    reply = @creative.comments.inline_threads.last
+    visit collavre.creative_path(@creative, comment_id: reply.id)
+
+    assert_selector "#comment_#{@message.id} li .inline-thread-panel #comment_#{reply.id}", wait: 10
+    assert_selector "#comments-list > .comment-item", count: 1
+  end
+
   test "applying a proposed revision makes it the message's next version, thread still attached" do
     propose("Plan:\n\n- first step\n- final step")
     visit collavre.creatives_path(id: @creative.id, open_comments: true)
