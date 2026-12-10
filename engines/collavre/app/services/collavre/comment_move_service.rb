@@ -97,10 +97,14 @@ module Collavre
       true
     end
 
-    # A message's inline threads travel with it.
+    # A message's inline threads travel with it. update_all skips the
+    # creative counter cache, so their share of it is transferred by hand.
     def move_inline_threads(comment)
-      Comment.inline_threads.where(quoted_comment_id: comment.id)
-             .update_all(creative_id: comment.creative_id, topic_id: comment.topic_id) # rubocop:disable Rails/SkipsModelValidations
+      threads = Comment.inline_threads.where(quoted_comment_id: comment.id)
+      leaving = threads.where.not(creative_id: comment.creative_id).group(:creative_id).count
+      threads.update_all(creative_id: comment.creative_id, topic_id: comment.topic_id) # rubocop:disable Rails/SkipsModelValidations
+      leaving.each { |creative_id, count| Creative.update_counters(creative_id, comments_count: -count) }
+      Creative.update_counters(comment.creative_id, comments_count: leaving.values.sum)
     end
 
     def lock_legacy_source_creative(comments)

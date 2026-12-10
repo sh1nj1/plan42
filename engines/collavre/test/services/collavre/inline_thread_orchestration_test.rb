@@ -159,10 +159,14 @@ module Collavre
       other_topic = @creative.topics.create!(name: "Other", user: @user)
       CommentMoveService.new(creative: @creative, user: @user).call(comment_ids: [ @message.id ], target_topic_id: other_topic.id)
       assert_equal other_topic.id, comment.reload.topic_id
+      assert_equal 2, @creative.reload.comments_count
 
       destination = Creative.create!(user: @user, description: "Elsewhere")
       CommentMoveService.new(creative: @creative, user: @user).call(comment_ids: [ @message.id ], target_creative_id: destination.id)
       assert_equal [ destination.id, @message.reload.topic_id ], comment.reload.values_at(:creative_id, :topic_id)
+      # The threads' share of the comment counter moves with them.
+      assert_equal [ 0, 2 ], [ @creative, destination ].map { |creative| creative.reload.comments_count }
+      assert_equal [ 0, 2 ], [ @creative, destination ].map { |creative| creative.comments.count }
     ensure
       Current.user = nil
     end
