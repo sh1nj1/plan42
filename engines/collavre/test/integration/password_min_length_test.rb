@@ -35,14 +35,14 @@ class PasswordMinLengthTest < ActionDispatch::IntegrationTest
     Rails.cache.clear
 
     assert_no_difference("User.count") do
-      post users_path, params: {
+      post users_path, params: signup_form_params.merge(
         user: {
           email: "newuser@example.com",
           password: "short1234",  # 9 chars, less than 12
           password_confirmation: "short1234",
           name: "New User"
         }
-      }
+      )
     end
 
     assert_response :unprocessable_entity
@@ -53,14 +53,14 @@ class PasswordMinLengthTest < ActionDispatch::IntegrationTest
     Rails.cache.clear
 
     assert_difference("User.count", 1) do
-      post users_path, params: {
+      post users_path, params: signup_form_params.merge(
         user: {
           email: "newuser@example.com",
           password: "validpassword123",  # 16 chars, meets 12 minimum
           password_confirmation: "validpassword123",
           name: "New User"
         }
-      }
+      )
     end
 
     assert_redirected_to new_session_path

@@ -15,6 +15,7 @@ ko:
         confirm_your_password: 비밀번호를 다시 입력하세요
         sign_up: 회원가입
         back_to_sign_in: 로그인 화면으로 돌아가기
+        retry_sign_up: 회원가입을 다시 시도해 주세요.
         success_sign_up: 회원가입이 완료되었습니다. 이메일을 확인해 인증해주세요.
       add_ai_user: AI 에이전트 추가
       new_ai:

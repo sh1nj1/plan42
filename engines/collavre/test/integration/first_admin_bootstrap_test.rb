@@ -17,7 +17,7 @@ class FirstAdminBootstrapTest < ActionDispatch::IntegrationTest
 
   def sign_up(email, remote_addr:)
     post users_path,
-      params: { user: { email: email, password: TEST_PASSWORD, password_confirmation: TEST_PASSWORD, name: email } },
+      params: signup_form_params.merge(user: { email: email, password: TEST_PASSWORD, password_confirmation: TEST_PASSWORD, name: email }),
       env: { "REMOTE_ADDR" => remote_addr }
     Collavre::User.find_by(email: email)
   end
@@ -35,7 +35,7 @@ class FirstAdminBootstrapTest < ActionDispatch::IntegrationTest
 
   test "spoofed X-Forwarded-For loopback from a LAN peer is not elevated" do
     post users_path,
-      params: { user: { email: "spoof@example.com", password: TEST_PASSWORD, password_confirmation: TEST_PASSWORD, name: "spoof" } },
+      params: signup_form_params.merge(user: { email: "spoof@example.com", password: TEST_PASSWORD, password_confirmation: TEST_PASSWORD, name: "spoof" }),
       env: { "REMOTE_ADDR" => "192.168.1.50" },
       headers: { "X-Forwarded-For" => "127.0.0.1" }
     assert_not Collavre::User.find_by(email: "spoof@example.com").system_admin?,

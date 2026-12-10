@@ -3,16 +3,22 @@ module Collavre
     extend ActiveSupport::Concern
     include Collavre::LoopbackRequest
 
+    MINIMUM_SIGNUP_FORM_AGE = 1.second
+
     included do
       allow_unauthenticated_access only: %i[new create]
       before_action -> { enforce_auth_provider!(:email) }, only: [ :new, :create ]
       rate_limit(**Rails.configuration.x.sessions_create_rate_limit,
                  only: :create,
                  with: :redirect_when_signup_limited)
+      before_action :no_store, only: %i[new create]
+      before_action :verify_signup_form, only: :create
     end
 
     def new
       @user = Collavre::User.new
+      session[:signup_form_nonce] ||= SecureRandom.hex
+      @signup_form_token = signup_form_verifier.generate(Time.current.to_f, purpose: session[:signup_form_nonce])
       if params[:invite_token].present?
         @invitation = Collavre::Invitation.find_by_token_for(:invite, params[:invite_token])
         @user.email = @invitation.email if @invitation&.email.present?
@@ -69,7 +75,7 @@ module Collavre
             admin_exists = Collavre::User.where(system_admin: true).arel.exists
             Collavre::User.where(id: @user.id).where(admin_exists.not).update_all(system_admin: true)
           end
-          session.delete(:return_to_after_authenticating)
+          clear_signup_session
           redirect_to new_session_path, notice: I18n.t("collavre.users.new.success_sign_up")
         else
           render :new, status: :unprocessable_entity
@@ -84,9 +90,33 @@ module Collavre
 
     private
 
+    def clear_signup_session
+      session.delete(:signup_form_nonce)
+      session.delete(:return_to_after_authenticating)
+    end
+
+    def signup_form_verifier
+      Rails.application.message_verifier(:email_signup_form)
+    end
+
+    def verify_signup_form
+      @signup_form_token = params[:signup_form_token]
+      nonce = session[:signup_form_nonce]
+      if nonce.present? && @signup_form_token.is_a?(String) && params[:company_website] == ""
+        issued_at = signup_form_verifier.verified(@signup_form_token, purpose: nonce)
+        return if issued_at && issued_at <= MINIMUM_SIGNUP_FORM_AGE.ago.to_f
+      end
+
+      redirect_to new_user_url(invite_token: signup_invite_token),
+                  alert: I18n.t("collavre.users.new.retry_sign_up"), status: :see_other
+    end
+
     def redirect_when_signup_limited
-      invite_token = params.slice(:invite_token).permit(:invite_token)[:invite_token]
-      redirect_to new_user_url(invite_token: invite_token), alert: I18n.t("errors.rate_limit_exceeded")
+      redirect_to new_user_url(invite_token: signup_invite_token), alert: I18n.t("errors.rate_limit_exceeded")
+    end
+
+    def signup_invite_token
+      params.slice(:invite_token).permit(:invite_token)[:invite_token]
     end
 
     def user_params

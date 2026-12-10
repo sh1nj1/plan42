@@ -10,6 +10,10 @@
 <% end %>
 
 <%= form_with model: @user, url: users_path, class: "stacked-form" do |form| %>
+  <%= hidden_field_tag :signup_form_token, @signup_form_token %>
+  <div hidden>
+    <%= text_field_tag :company_website, "", tabindex: -1, autocomplete: "off" %>
+  </div>
   <% if defined?(@invitation) && @invitation.present? %>
     <%= hidden_field_tag :invite_token, params[:invite_token] || params[:token] %>
   <% end %>
