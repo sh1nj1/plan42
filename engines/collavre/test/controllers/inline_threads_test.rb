@@ -1,0 +1,230 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Inline threads end to end at the HTTP boundary: posting into a thread, the
+# main list leaving threads out but carrying them inside their message, and
+# deciding a proposed revision.
+class InlineThreadsTest < ActionDispatch::IntegrationTest
+  ANCHOR = "ul1/li2:0a1b2c3d"
+
+  setup do
+    @user = users(:one)
+    @agent = users(:ai_bot)
+    @creative = Creative.create!(user: @user, description: "Plan")
+    @topic = @creative.topics.create!(name: "Plan", user: @user)
+    @message = @creative.comments.create!(content: "- a\n- b", user: @agent, topic: @topic, skip_dispatch: true)
+    sign_in_as @user, password: "password"
+  end
+
+  def thread_comment(**attributes)
+    @creative.comments.create!({ content: "why b?", user: @user, quoted_comment: @message, inline_anchor: ANCHOR,
+                                 quoted_text: "b", review_type: :question, skip_dispatch: true }.merge(attributes))
+  end
+
+  def propose(content = "- a\n- c", requester: @user)
+    review = thread_comment(review_type: nil, content: "make b c", user: requester)
+    reply = @creative.comments.create!(content: content, user: @agent, skip_dispatch: true, **review.inline_reply_attributes)
+    base = @message.comment_versions.create!(content: @message.content, version_number: @message.next_version_number)
+    @message.update_columns(selected_version_id: base.id)
+    @message.comment_versions.create!(content: content, version_number: @message.next_version_number,
+                                      review_comment: review, base_version: base, proposal_comment: reply)
+  end
+
+  test "posting into a thread renders the thread comment and keeps it off the main stream" do
+    assert_difference -> { @creative.comments.inline_threads.count }, 1 do
+      post creative_comments_path(@creative), params: { comment: {
+        content: "why b?", quoted_comment_id: @message.id, inline_anchor: ANCHOR, quoted_text: "b",
+        review_type: "question"
+      } }
+    end
+
+    assert_response :created
+    comment = @creative.comments.inline_threads.last
+    assert_equal [ @message.id, ANCHOR, @topic.id, "b" ],
+                 [ comment.quoted_comment_id, comment.inline_anchor, comment.topic_id, comment.quoted_text ]
+    assert_select ".inline-thread-comment#comment_#{comment.id}[data-inline-anchor='#{ANCHOR}'][data-inline-threads-target='comment']" do
+      assert_select ".inline-thread-content", text: "why b?"
+      assert_select ".inline-thread-mode", count: 0
+    end
+    assert_select ".comment-item", count: 0
+  end
+
+  test "a malformed anchor is rejected and the anchor cannot be edited afterwards" do
+    post creative_comments_path(@creative), params: { comment: { content: "x", quoted_comment_id: @message.id, inline_anchor: "nope" } }
+    assert_response :unprocessable_entity
+
+    comment = thread_comment
+    patch creative_comment_path(@creative, comment), params: { comment: { content: "edited", inline_anchor: "p1:ffffffff" } }
+    assert_response :success
+    assert_equal [ "edited", ANCHOR ], comment.reload.values_at(:content, :inline_anchor)
+  end
+
+  test "the list leaves thread comments out and carries them inside their message" do
+    question = thread_comment
+    review = thread_comment(review_type: nil, content: "make b c")
+    proposal = propose
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+
+    assert_response :success
+    assert_select ".comment-item", count: 1
+    assert_select "#comment_#{@message.id}[data-controller='comment inline-threads']" do
+      assert_select "#inline_threads_#{@message.id}[hidden][data-inline-threads-target='store'][data-i18n]" do
+        assert_select ".inline-thread-comment", count: 4
+        assert_select "#comment_#{question.id} .inline-thread-delete[data-url='#{creative_comment_path(@creative, question)}']"
+        assert_select "#comment_#{review.id} .inline-thread-mode", text: I18n.t("collavre.comments.review_button")
+        assert_select "#comment_#{proposal.proposal_comment_id} .inline-proposal--pending" do
+          assert_select "del.inline-proposal-row--removed", text: "- b"
+          assert_select "ins.inline-proposal-row--added", text: "- c"
+          assert_select ".inline-proposal-apply[data-url='#{apply_creative_comment_proposal_path(@creative, @message, proposal)}'][data-stale='false']"
+          assert_select ".inline-proposal-reject[data-url='#{reject_creative_comment_proposal_path(@creative, @message, proposal)}']"
+        end
+      end
+    end
+    ui = JSON.parse(css_select("#inline_threads_#{@message.id}").first["data-i18n"])
+    assert_equal I18n.t("collavre.comments.inline_thread.ui.ask"), ui["ask"]
+  end
+
+  test "pagination and deep links work on the main stream" do
+    question = thread_comment
+    later = @creative.comments.create!(content: "later", user: @user, topic: @topic, skip_dispatch: true)
+
+    get creative_comments_path(@creative, topic_id: @topic.id, after_id: @message.id)
+    assert_select ".comment-item", count: 1
+    assert_select "#comment_#{later.id}"
+
+    get creative_comments_path(@creative, around_comment_id: question.id)
+    assert_equal @topic.id.to_s, response.headers["X-Topic-Id"]
+    assert_select "#comment_#{@message.id}.comment-item #comment_#{question.id}.inline-thread-comment"
+  end
+
+  test "system, private and streaming messages carry no thread store" do
+    @creative.comments.create!(content: "note", user: nil, topic: @topic, skip_default_user: true)
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+    assert_select ".comment-item", count: 2
+    assert_select ".inline-thread-store", count: 1
+
+    html = ApplicationController.render(partial: "collavre/comments/comment", locals: { comment: @message, streaming: true })
+    assert_not_includes html, "inline-thread-store"
+    assert_includes html, 'data-controller="comment"'
+  end
+
+  test "applying a proposal selects it as the message" do
+    proposal = propose
+
+    post apply_creative_comment_proposal_path(@creative, @message, proposal)
+
+    assert_response :success
+    # The answer is the message as it reads now: v2, the proposal settled.
+    assert_select ".comment-item#comment_#{@message.id} .comment-version-indicator", text: "v2/2"
+    assert_select ".inline-proposal--applied .inline-proposal-actions", count: 0
+    assert_equal [ "- a\n- c", proposal.id ], @message.reload.values_at(:content, :selected_version_id)
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+    assert_select ".inline-proposal--applied .inline-proposal-actions", count: 0
+    assert_select ".comment-version-indicator", text: "v2/2"
+  end
+
+  test "a stale proposal is applied only when forced" do
+    proposal = propose
+    @message.update_columns(content: "edited meanwhile")
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+    assert_select ".inline-proposal--stale .inline-proposal-warning"
+    assert_select ".inline-proposal-apply[data-stale='true']"
+
+    post apply_creative_comment_proposal_path(@creative, @message, proposal)
+    assert_response :conflict
+    assert_equal I18n.t("collavre.comments.inline_thread.proposal.stale"), response.parsed_body["error"]
+    assert_equal "edited meanwhile", @message.reload.content
+
+    post apply_creative_comment_proposal_path(@creative, @message, proposal), params: { force: "true" }
+    assert_response :success
+    assert_equal "- a\n- c", @message.reload.content
+  end
+
+  test "rejecting sets the proposal aside and blocks a later apply" do
+    proposal = propose
+
+    post reject_creative_comment_proposal_path(@creative, @message, proposal)
+    assert_response :success
+    assert_select ".comment-item#comment_#{@message.id} .inline-proposal--rejected"
+    assert proposal.reload.rejected?
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+    assert_select ".inline-proposal--rejected .inline-proposal-actions", count: 0
+
+    post apply_creative_comment_proposal_path(@creative, @message, proposal), params: { force: "true" }
+    assert_response :conflict
+    assert_equal I18n.t("collavre.comments.inline_thread.proposal.rejected"), response.parsed_body["error"]
+    assert_equal "- a\n- b", @message.reload.content
+  end
+
+  test "an applied proposal stays applied: it is neither rejected nor applied again" do
+    proposal = propose
+    post apply_creative_comment_proposal_path(@creative, @message, proposal)
+    assert proposal.reload.applied?
+
+    post reject_creative_comment_proposal_path(@creative, @message, proposal)
+    assert_response :conflict
+    assert_not proposal.reload.rejected?
+
+    # The message moves on to a later version; the proposal still reads as applied.
+    later = @message.comment_versions.create!(content: "later", version_number: @message.next_version_number)
+    @message.update!(later.comment_attributes)
+    assert_equal :applied, proposal.reload.proposal_state
+
+    post apply_creative_comment_proposal_path(@creative, @message, proposal), params: { force: "true" }
+    assert_response :conflict
+    assert_equal I18n.t("collavre.comments.inline_thread.proposal.already_applied"), response.parsed_body["error"]
+    assert_equal "later", @message.reload.content
+  end
+
+  test "only the requester, the author or an admin decides, and only proposals can be decided" do
+    outsider = users(:two)
+    CreativeShare.create!(creative: @creative, user: outsider, shared_by: @user, permission: :feedback)
+    mine = propose
+    plain = @message.comment_versions.create!(content: "x", version_number: @message.next_version_number)
+
+    post apply_creative_comment_proposal_path(@creative, @message, plain)
+    assert_response :not_found
+
+    sign_in_as outsider, password: "password"
+    post apply_creative_comment_proposal_path(@creative, @message, mine)
+    assert_response :forbidden
+    assert_equal "- a\n- b", @message.reload.content
+
+    theirs = propose("- a\n- d", requester: outsider)
+    post reject_creative_comment_proposal_path(@creative, @message, theirs)
+    assert_response :success
+  end
+
+  test "an identical proposal says there is nothing to change" do
+    propose(@message.content)
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+
+    assert_select ".inline-proposal-empty", text: I18n.t("collavre.comments.inline_thread.proposal.no_changes")
+  end
+
+  test "a long diff is cut to its hunks" do
+    @message.update_columns(content: %w[a b c d e f g].join("\n"))
+    propose(%w[A b c d e f G].join("\n"))
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+
+    assert_select ".inline-proposal-row--gap", count: 1
+    assert_select ".inline-proposal-row:not(.inline-proposal-row--gap):not(del):not(ins)", count: 2
+  end
+
+  test "every string exists in both locales" do
+    keys = I18n.t("collavre.comments.inline_thread", locale: :en)
+    flatten = ->(hash, prefix) { hash.flat_map { |k, v| v.is_a?(Hash) ? flatten.call(v, "#{prefix}.#{k}") : "#{prefix}.#{k}" } }
+    flatten.call(keys, "collavre.comments.inline_thread").each do |key|
+      assert I18n.exists?(key, :ko), "missing ko: #{key}"
+    end
+    assert_equal flatten.call(keys, "x").sort, flatten.call(I18n.t("collavre.comments.inline_thread", locale: :ko), "x").sort
+  end
+end

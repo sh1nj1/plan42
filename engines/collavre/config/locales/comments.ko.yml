@@ -114,6 +114,43 @@ ko:
       private: 비밀
       convert_system_message: 'System: 메세지가 [%{title}](%{url}) 크리에이티브로 변환되었습니다'
       convert_system_message_default_title: 제목 없음
+      inline_thread:
+        delete: 삭제
+        delete_confirm: 이 스레드 메시지를 삭제할까요?
+        ui:
+          ask: 질문
+          review: 리뷰
+          ask_hint: 이 블록에 대해 질문합니다 (수정하지 않음)
+          review_hint: 이 블록의 수정을 요청합니다
+          ask_placeholder: 이 블록에 대해 질문하세요…
+          review_placeholder: 원하는 변경을 설명하세요…
+          send: 보내기
+          close: 스레드 닫기
+          thread_label: "스레드 (%{count})"
+          open_thread: "스레드 열기 (%{count})"
+          applied_mark: 적용됨
+          detached_title: 분리된 스레드
+          detached_hint: 이 스레드가 붙어 있던 블록이 메시지에 더 이상 없습니다.
+          send_failed: 메시지를 보내지 못했습니다.
+          action_failed: 요청에 실패했습니다.
+          applied: 수정안을 메시지에 적용했습니다.
+          rejected: 수정안을 거절했습니다.
+          stale_confirm: 이 수정안이 제안된 뒤 원문이 변경되었습니다. 그래도 적용할까요?
+        proposal:
+          title: "수정 제안 · v%{version}"
+          diff: 변경 내용
+          no_changes: 현재 메시지와 달라진 내용이 없습니다.
+          apply: "적용 → v%{version}"
+          reject: 거절
+          stale_warning: 이 수정안이 제안된 뒤 원문이 변경되었습니다.
+          stale: 이 수정안이 제안된 뒤 원문이 변경되었습니다. 확인 후 적용할 수 있습니다.
+          rejected: 거절된 수정안입니다.
+          already_applied: 이미 적용된 수정안입니다.
+          states:
+            pending: 대기 중
+            stale: 원문 변경됨
+            applied: 적용됨
+            rejected: 거절됨
       system_user: System
       scroll_to_prev: 이전 메시지
       search_button: 검색

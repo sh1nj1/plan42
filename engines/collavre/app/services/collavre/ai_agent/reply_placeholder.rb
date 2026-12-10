@@ -18,7 +18,8 @@ module Collavre
             user: agent,
             topic_id: original_comment.topic_id,
             task: task,
-            skip_dispatch: true  # A2A routing handled by A2aDispatcher after finalization
+            skip_dispatch: true, # A2A routing handled by A2aDispatcher after finalization
+            **original_comment.inline_reply_attributes
           )
         end
         reply

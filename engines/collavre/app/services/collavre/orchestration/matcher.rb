@@ -112,6 +112,9 @@ module Collavre
         mentioned_result = match_by_mention
         return mentioned_result unless mentioned_result.nil?
 
+        thread_result = match_by_inline_thread_author
+        return thread_result unless thread_result.nil?
+
         # Priority 2: Workflow rules, then topic assignment and agent defaults
         match_with_workflow
       end
@@ -143,6 +146,9 @@ module Collavre
         # it is not "the primary answers instead" but a dead Review button.
         return true if matched_comment&.review_message? &&
           matched_comment.quoted_comment&.user_id == agent.id
+
+        # An inline thread on an agent's message is answered by that agent.
+        return true if inline_thread_author&.id == agent.id
 
         SystemEvents::ContextBuilder.mentioned_ids_in(@context).include?(agent.id)
       end
@@ -192,6 +198,23 @@ module Collavre
         return [] unless routable?(author)
 
         [ author ]
+      end
+
+      # An unaddressed message in an inline thread goes to the agent whose
+      # message the thread hangs on — asking about a block of its answer is
+      # asking it. nil (fall through to normal routing) for a human's message.
+      def match_by_inline_thread_author
+        author = inline_thread_author
+        return nil unless author && routable?(author)
+
+        [ author ]
+      end
+
+      def inline_thread_author
+        return unless matched_comment&.inline_thread?
+
+        author = matched_comment.quoted_comment&.user
+        author if author&.ai_user?
       end
 
       # Returns Array of agents if mention found, nil if no mention

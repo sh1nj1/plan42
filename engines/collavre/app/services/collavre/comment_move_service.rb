@@ -82,6 +82,7 @@ module Collavre
 
         preserve_unread_state_for_topic_move(comment, new_topic_id)
         comment.update!(topic_id: new_topic_id)
+        move_inline_threads(comment)
       else
         preserve_unread_state_for_topic_move(
           comment,
@@ -90,9 +91,16 @@ module Collavre
         )
         source_creative = comment.creative
         comment.update!(creative: target_origin, topic_id: new_topic_id)
+        move_inline_threads(comment)
         broadcast_move_removal(comment, source_creative)
       end
       true
+    end
+
+    # A message's inline threads travel with it.
+    def move_inline_threads(comment)
+      Comment.inline_threads.where(quoted_comment_id: comment.id)
+             .update_all(creative_id: comment.creative_id, topic_id: comment.topic_id) # rubocop:disable Rails/SkipsModelValidations
     end
 
     def lock_legacy_source_creative(comments)

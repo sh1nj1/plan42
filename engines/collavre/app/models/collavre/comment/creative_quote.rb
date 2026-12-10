@@ -19,7 +19,11 @@ module Collavre
         # absorb, or be dropped as context of another: a review is bound to the
         # comment it quotes, and a document-mode quote (review or question) is bound
         # to its creative — folding a question would also lose its read-only guard.
-        scope :own_turn_messages, -> { review_messages.or(where.not(quoted_creative_id: nil)) }
+        # An inline-thread message is bound to its thread: its reply goes there,
+        # and it is answered from the thread's context alone.
+        scope :own_turn_messages, -> {
+          review_messages.or(where.not(quoted_creative_id: nil)).or(where.not(inline_anchor: nil))
+        }
       end
 
       class_methods do

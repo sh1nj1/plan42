@@ -251,6 +251,9 @@ module Collavre
                        .where(topic_id: trigger_comment&.topic_id)
                        .where.not(user_id: nil)
                        .includes(:user, :images_attachments)
+        # A thread turn sees its own thread; every other turn sees the main
+        # chat without the threads (what they changed reaches it as a version).
+        scope = trigger_comment&.inline_thread? ? scope.merge(trigger_comment.inline_thread_siblings) : scope.main_stream
 
         # Exclude before limiting, not after. The trigger and the comments folded
         # into it are delivered by append_trigger_message, so leaving them in the
@@ -288,6 +291,7 @@ module Collavre
       def append_trigger_message(messages)
         payload_text = ReviewHandler.prepend_context(trigger_payload_text, @original_comment, @agent)
         payload_text = CreativeQuoteContext.prepend_to(payload_text, @original_comment)
+        payload_text = InlineThreadContext.prepend_to(payload_text, @original_comment, reviewed_by: @agent)
 
         sender_name = @context.dig("sender", "name")
         if sender_name

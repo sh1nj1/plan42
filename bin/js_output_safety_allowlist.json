@@ -92,6 +92,12 @@
       "this.contentTarget.innerHTML = html": 1
     }
   },
+  "engines/collavre/app/javascript/controllers/inline_threads_controller.js": {
+    "reason": "Thread comment bodies pass through the DOMPurify Markdown renderer.",
+    "expressions": {
+      "body.innerHTML = waiting ? DOTS : renderCommentMarkdown(text)": 1
+    }
+  },
   "engines/collavre/app/javascript/controllers/link_creative_controller.js": {
     "reason": "Static chevron SVGs.",
     "expressions": {
@@ -143,6 +149,12 @@
     "reason": "An inert template decodes an existing description for text extraction without connecting its nodes.",
     "expressions": {
       "tmp.innerHTML = descriptionHtml": 1
+    }
+  },
+  "engines/collavre/app/javascript/lib/inline_thread_requests.js": {
+    "reason": "Server-rendered comment partials returned by the app's own comment and proposal endpoints.",
+    "expressions": {
+      "template.innerHTML = html.trim()": 1
     }
   },
   "engines/collavre/app/javascript/lib/utils/markdown.js": {

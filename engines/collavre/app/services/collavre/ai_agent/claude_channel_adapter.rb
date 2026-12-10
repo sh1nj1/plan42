@@ -18,6 +18,7 @@ module Collavre
         comment_id = context.dig("comment", "id")
         comment = Comment.find_by(id: comment_id) if comment_id
         text = CreativeQuoteContext.prepend_to(text, comment)
+        text = InlineThreadContext.prepend_to(text, comment)
         Orchestration::ResumeContext.prepend_to(
           MergedTriggerComments.prepend_to(text, context, agent: agent), context)
       end

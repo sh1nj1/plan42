@@ -66,7 +66,8 @@ module Collavre
       def persist_reply(creative, agent, task)
         comment = creative.comments.build(
           content: text.to_s, topic: topic, user: agent,
-          skip_default_user: true, skip_dispatch: true
+          skip_default_user: true, skip_dispatch: true,
+          **inline_reply_attributes(task)
         )
         return failed_result(comment, task) unless comment.save
 
@@ -76,6 +77,12 @@ module Collavre
         Workflow::PostResponseHooks.enqueue(comment, task: task)
         Result.new(status: :created, body: { comment_id: comment.id, pending_approval_ids: handed_off },
                    comment: comment, agent: agent, task: task)
+      end
+
+      # A reply to an inline-thread message joins that thread.
+      def inline_reply_attributes(task)
+        trigger = Comment.find_by(id: task.trigger_comment_id) if task&.trigger_comment_id
+        trigger&.topic_id == topic.id ? trigger.inline_reply_attributes : {}
       end
 
       def failed_result(comment, task)

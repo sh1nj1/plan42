@@ -25,6 +25,7 @@ module Collavre
         parts = [ I18n.t("collavre.ai_agent.review.context") ]
         quoted_body = original_comment.quoted_comment&.content
         parts << "---\nOriginal message:\n#{quoted_body}\n---" if quoted_body.present?
+        parts << InlineThreadContext.new(original_comment).review_scope if original_comment.inline_thread?
         "#{parts.join("\n\n")}\n\n#{text}"
       end
 
@@ -63,6 +64,46 @@ module Collavre
         )
 
         true
+      end
+
+      # Inline-thread review: keep the revision as an unselected version the
+      # user applies from the thread, instead of replacing the message at once.
+      # Returns true when the response was stored as a proposal.
+      def propose(response_content, task:, reply_comment:)
+        return false unless @original_comment&.inline_thread? && reply_comment && eligible?
+
+        quoted_comment = @original_comment.quoted_comment
+        version = nil
+        quoted_comment.with_lock do
+          base = base_version_for(quoted_comment)
+          version = quoted_comment.comment_versions.create!(
+            content: response_content, agent_run_options: reply_comment.agent_run_options,
+            version_number: quoted_comment.next_version_number, review_comment: @original_comment,
+            base_version: base, proposal_comment: reply_comment
+          )
+        end
+        quoted_comment.broadcast_refresh_later
+
+        task.task_actions.create!(
+          action_type: "review_proposed",
+          payload: { quoted_comment_id: quoted_comment.id, original_comment_id: @original_comment.id,
+                     version_id: version.id },
+          status: "done"
+        )
+        true
+      end
+
+      # The version the message currently shows, selected so that a pending
+      # proposal — a later version — is never mistaken for the current one.
+      private def base_version_for(comment)
+        base = comment.selected_version
+        base = nil unless base&.content == comment.content
+        base ||= comment.comment_versions.create!(
+          content: comment.content, agent_run_options: comment.agent_run_options,
+          version_number: comment.next_version_number
+        )
+        comment.update_columns(selected_version_id: base.id) unless comment.selected_version_id == base.id
+        base
       end
 
       private def save_versions(comment, content, run_options)

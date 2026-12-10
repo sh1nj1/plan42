@@ -1,0 +1,43 @@
+<%# A revision of the message proposed in an inline thread: its diff against
+    the version it was written for, and apply / reject while it is undecided. %>
+<% state = proposal.proposal_state %>
+<% message = proposal.comment %>
+<% rows = Collavre::Comments::LineDiff.call(proposal.base_version&.content || message.content, proposal.content) %>
+<div class="inline-proposal inline-proposal--<%= state %>" data-proposal-state="<%= state %>">
+  <div class="inline-proposal-head">
+    <span>✏️ <%= t('collavre.comments.inline_thread.proposal.title', version: proposal.version_number) %></span>
+    <span class="inline-proposal-state"><%= t("collavre.comments.inline_thread.proposal.states.#{state}") %></span>
+  </div>
+  <div class="inline-proposal-diff" role="group" aria-label="<%= t('collavre.comments.inline_thread.proposal.diff') %>">
+    <% if rows.empty? %>
+      <p class="inline-proposal-empty"><%= t('collavre.comments.inline_thread.proposal.no_changes') %></p>
+    <% end %>
+    <% rows.each do |kind, line| %>
+      <% if kind == :gap %>
+        <div class="inline-proposal-row inline-proposal-row--gap" aria-hidden="true">⋯</div>
+      <% elsif kind == :removed %>
+        <del class="inline-proposal-row inline-proposal-row--removed"><%= line %></del>
+      <% elsif kind == :added %>
+        <ins class="inline-proposal-row inline-proposal-row--added"><%= line %></ins>
+      <% else %>
+        <div class="inline-proposal-row"><%= line %></div>
+      <% end %>
+    <% end %>
+  </div>
+  <% if state == :stale %>
+    <p class="inline-proposal-warning" role="note">⚠️ <%= t('collavre.comments.inline_thread.proposal.stale_warning') %></p>
+  <% end %>
+  <% if state == :pending || state == :stale %>
+    <div class="inline-proposal-actions">
+      <button type="button" class="inline-proposal-reject" data-action="inline-threads#rejectProposal"
+              data-url="<%= collavre.reject_creative_comment_proposal_path(message.creative_id, message, proposal) %>">
+        <%= t('collavre.comments.inline_thread.proposal.reject') %>
+      </button>
+      <button type="button" class="inline-proposal-apply" data-action="inline-threads#applyProposal"
+              data-url="<%= collavre.apply_creative_comment_proposal_path(message.creative_id, message, proposal) %>"
+              data-stale="<%= state == :stale %>">
+        <%= t('collavre.comments.inline_thread.proposal.apply', version: proposal.version_number) %>
+      </button>
+    </div>
+  <% end %>
+</div>

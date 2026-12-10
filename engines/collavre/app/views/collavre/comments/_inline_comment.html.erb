@@ -1,0 +1,33 @@
+<%# A comment of an inline thread (Collavre::Comment::InlineThread). It renders
+    inside its message, where the inline-threads controller files it under the
+    block it is anchored to. %>
+<% proposal = comment.proposed_version %>
+<% timestamp = comment.created_at.in_time_zone %>
+<div class="inline-thread-comment" id="<%= dom_id(comment) %>"
+     data-inline-threads-target="comment"
+     data-inline-anchor="<%= comment.inline_anchor %>"
+     data-comment-id="<%= comment.id %>"
+     data-user-id="<%= comment.user_id %>"
+     data-ai-user="<%= comment.user&.ai_user? || false %>"
+     data-quoted-text="<%= comment.quoted_text.to_s.truncate(80) %>"
+     data-streaming="<%= local_assigns.fetch(:streaming, false) %>">
+  <div class="inline-thread-comment-head">
+    <strong><%= comment.user&.display_name || t('collavre.comments.system_user') %></strong>
+    <% if comment.review_message? %>
+      <span class="inline-thread-mode"><%= t('collavre.comments.review_button') %></span>
+    <% end %>
+    <%= content_tag(:time, t('datetime.ago', time: time_ago_in_words(timestamp)),
+                    title: l(timestamp, format: :chat_timestamp), datetime: timestamp.iso8601) %>
+    <button type="button" class="inline-thread-delete" hidden
+            data-action="inline-threads#deleteComment"
+            data-url="<%= collavre.creative_comment_path(comment.creative_id, comment) %>"
+            data-confirm-message="<%= t('collavre.comments.inline_thread.delete_confirm') %>"
+            title="<%= t('collavre.comments.inline_thread.delete') %>"
+            aria-label="<%= t('collavre.comments.inline_thread.delete') %>">✕</button>
+  </div>
+  <% if proposal %>
+    <%= render "collavre/comments/inline_proposal", proposal: proposal %>
+  <% else %>
+    <div class="inline-thread-content"><%= comment.content %></div>
+  <% end %>
+</div>

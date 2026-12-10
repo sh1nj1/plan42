@@ -28,6 +28,7 @@ module Collavre
       collavre/tables
       collavre/code_highlight
       collavre/comment_versions
+      collavre/inline_threads
       collavre/mention_menu
       collavre/modal_dialog
       collavre/slide_view

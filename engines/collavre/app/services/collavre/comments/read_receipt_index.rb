@@ -125,6 +125,7 @@ module Collavre
                        .select(public_comments[:id].maximum)
                        .where(public_comments[:creative_id].eq(pointer_table[:creative_id]))
                        .where(public_comments[:private].eq(false))
+                       .where(public_comments[:inline_anchor].eq(nil))
                        .where(public_comments[:id].lteq(pointer_table[:last_read_comment_id]))
         return scope if topic_id
 

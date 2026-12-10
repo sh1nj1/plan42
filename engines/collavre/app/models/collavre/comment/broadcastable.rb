@@ -156,7 +156,15 @@ module Collavre
 
       def broadcast_create
         return if private?
+        return broadcast_inline_create if inline_thread?
+
         broadcast_append_later_to([ creative, :comments ], target: "comments-list", partial: "collavre/comments/comment")
+      end
+
+      # A thread comment joins its message, never the main list.
+      def broadcast_inline_create
+        broadcast_append_later_to([ creative, :comments ], target: "inline_threads_#{quoted_comment_id}",
+                                                           partial: "collavre/comments/comment")
       end
 
       def broadcast_update
@@ -173,6 +181,7 @@ module Collavre
 
       def broadcast_badges
         return unless creative
+        return if inline_thread? # threads never count toward unread badges
         return Comment.current_batch_destruction.defer_badges(creative) if destroyed? && Comment.current_batch_destruction
 
         self.class.broadcast_badges_later(creative)

@@ -1,0 +1,10 @@
+<%# The inline threads of a message (Collavre::Comment::InlineThread). Thread
+    comments wait here, hidden, until the inline-threads controller shows them
+    under their block; live ones are appended to this element by id. %>
+<% threads = local_assigns[:inline_threads] ? local_assigns[:inline_threads].fetch(comment.id, []) : comment.inline_thread_comments %>
+<div class="inline-thread-store" id="inline_threads_<%= comment.id %>" hidden
+     data-inline-threads-target="store"
+     data-comments-url="<%= collavre.creative_comments_path(comment.creative_id) %>"
+     data-i18n="<%= t('collavre.comments.inline_thread.ui').to_json %>">
+  <%= render partial: "collavre/comments/inline_comment", collection: threads, as: :comment %>
+</div>

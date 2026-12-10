@@ -117,6 +117,43 @@ en:
       convert_system_message: 'System: Comment was converted to the [%{title}](%{url})
         creative.'
       convert_system_message_default_title: Untitled
+      inline_thread:
+        delete: Delete
+        delete_confirm: Delete this thread message?
+        ui:
+          ask: Ask
+          review: Review
+          ask_hint: Ask about this block without changing it
+          review_hint: Ask for a revision of this block
+          ask_placeholder: Ask about this block…
+          review_placeholder: Describe the change you want…
+          send: Send
+          close: Close thread
+          thread_label: "Thread (%{count})"
+          open_thread: "Open thread (%{count})"
+          applied_mark: Applied
+          detached_title: Detached threads
+          detached_hint: The block these threads were attached to is no longer in the message.
+          send_failed: The message could not be sent.
+          action_failed: The request failed.
+          applied: The revision was applied to the message.
+          rejected: The revision was rejected.
+          stale_confirm: The message changed after this revision was proposed. Apply it anyway?
+        proposal:
+          title: "Proposed revision · v%{version}"
+          diff: Changes
+          no_changes: No changes from the current message.
+          apply: "Apply → v%{version}"
+          reject: Reject
+          stale_warning: The message changed after this revision was proposed.
+          stale: The message changed after this revision was proposed. Confirm to apply it anyway.
+          rejected: This revision was rejected.
+          already_applied: This revision is already applied.
+          states:
+            pending: Pending
+            stale: Original changed
+            applied: Applied
+            rejected: Rejected
       system_user: System
       scroll_to_prev: Previous message
       search_button: Search
