@@ -6,6 +6,12 @@ module Collavre
 
     def index
       @agent_gateways = Current.user.owned_agent_gateways.order(:name)
+
+      respond_to do |format|
+        format.html
+        # The list polls this to keep its connection beacons current.
+        format.json { render json: @agent_gateways.map { |gateway| helpers.gateway_beacon_payload(gateway) } }
+      end
     end
 
     def new

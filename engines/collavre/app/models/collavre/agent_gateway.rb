@@ -81,6 +81,19 @@ module Collavre
       active? && health_fresh? && (health_ok? || health_degraded?)
     end
 
+    # What the owner's gateway list shows. Unlike health_reachable?, it tells
+    # "answered badly" from "nobody asked": only gateways with assigned agents
+    # are probed, so an unprobed one is unknown rather than offline. A live
+    # tunnel heartbeat stands in for the first probe a new proxy has not had.
+    def connection_state
+      return :inactive unless active?
+      return :offline if reverse? && tunnel_registered? && !tunnel_connected?
+      return :online if health_reachable? || (tunnel_connected? && health_unknown?)
+      return :offline if health_fresh? && (health_down? || health_unreachable?)
+
+      :unknown
+    end
+
     def completion_base_url
       "#{proxy_base_url}/v1"
     end

@@ -382,7 +382,11 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
 
     assert_select "article.gateway-card", count: 1 do
       assert_select "h2", text: @gateway.name
-      assert_select ".gateway-badge", text: I18n.t("collavre.agent_gateways.inactive")
+      assert_select ".gateway-badge", count: 0
+      assert_select ".gateway-card__heading .gateway-beacon.is-inactive[data-gateway-beacon-target='beacon'][data-gateway-id='#{@gateway.id}']" do
+        assert_select ".gateway-beacon__dot[aria-hidden='true']"
+        assert_select ".gateway-beacon__label", text: I18n.t("collavre.agent_gateways.beacon.inactive")
+      end
       assert_select ".gateway-actions" do
         assert_select "button[data-action='gateway-check#check']"
         assert_select "[data-gateway-check-target='result'][role='status'][aria-live='polite']"
@@ -391,6 +395,73 @@ class AgentGatewaysControllerTest < ActionDispatch::IntegrationTest
       end
     end
     assert_select "table", count: 0
+  end
+
+  test "gateway list shows a connection beacon and wires the poll" do
+    sign_in_as(@owner, password: "password")
+    get collavre.agent_gateways_path
+
+    assert_select ".gateway-list[data-controller~='gateway-beacon'][data-gateway-beacon-url-value=?]",
+                  collavre.agent_gateways_path(format: :json)
+    assert_select ".gateway-list[data-gateway-beacon-unknown-label-value=?]", I18n.t("collavre.agent_gateways.beacon.unknown")
+    assert_select ".gateway-beacon.is-unknown:not([title])", text: I18n.t("collavre.agent_gateways.beacon.unknown")
+
+    @gateway.update_columns(health_status: 1, health_checked_at: Time.current)
+    get collavre.agent_gateways_path
+    assert_select ".gateway-beacon.is-online:not([title])", text: I18n.t("collavre.agent_gateways.beacon.online")
+  end
+
+  test "an offline beacon explains itself in a tooltip" do
+    sign_in_as(@owner, password: "password")
+    @gateway.update_columns(health_status: 4, health_checked_at: 1.minute.ago, health_error: "connection timed out")
+    get collavre.agent_gateways_path
+
+    assert_select ".gateway-beacon.is-offline", text: I18n.t("collavre.agent_gateways.beacon.offline") do |beacons|
+      assert_equal "connection timed out · #{I18n.t('collavre.agent_gateways.beacon.checked_ago', time: '1 minute')}",
+                   beacons.first["title"]
+    end
+
+    @gateway.update_columns(health_error: nil)
+    get collavre.agent_gateways_path
+    assert_select ".gateway-beacon.is-offline[title=?]", I18n.t("collavre.agent_gateways.beacon.checked_ago", time: "1 minute")
+  end
+
+  test "a dropped tunnel is offline and the tunnel line carries the reason" do
+    sign_in_as(@owner, password: "password")
+    reverse = create_reverse_gateway(owner: @owner)
+    reverse.update_columns(tunnel_last_seen_at: 10.minutes.ago)
+    get collavre.agent_gateways_path
+
+    assert_select ".gateway-beacon.is-offline[data-gateway-id='#{reverse.id}']:not([title])"
+    assert_select "[data-gateway-beacon-target='tunnelStatus'][data-gateway-id='#{reverse.id}']"
+  end
+
+  test "the list poll returns each owned gateway's beacon" do
+    reverse = create_reverse_gateway(owner: @owner, name: "Reverse proxy")
+    Collavre::AgentGateway.create!(owner: @other, name: "Theirs", base_url: "https://other.example.com", admin_key: "admin")
+    @gateway.update_columns(health_status: 3, health_checked_at: Time.current, health_error: "engines down")
+    sign_in_as(@owner, password: "password")
+
+    get collavre.agent_gateways_path(format: :json)
+
+    assert_response :success
+    direct, tunneled = response.parsed_body
+    assert_equal 2, response.parsed_body.size
+    assert_equal({ "id" => @gateway.id, "state" => "offline", "label" => I18n.t("collavre.agent_gateways.beacon.offline"),
+                   "tunnel_status" => nil },
+                 direct.except("detail"))
+    assert_match(/\Aengines down · /, direct["detail"])
+    assert_equal [ reverse.id, "online", nil ], tunneled.values_at("id", "state", "detail")
+    assert_match "office-1", tunneled["tunnel_status"]
+  end
+
+  test "beacon labels are translated in every supported locale" do
+    %i[en ko].each do |locale|
+      %w[online offline unknown inactive].each do |state|
+        assert I18n.exists?("collavre.agent_gateways.beacon.#{state}", locale, fallback: false)
+      end
+      assert_includes I18n.t("collavre.agent_gateways.beacon.checked_ago", locale: locale, time: "X"), "X"
+    end
   end
 
   test "gateway empty state offers an add action" do

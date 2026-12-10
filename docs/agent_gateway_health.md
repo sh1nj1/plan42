@@ -179,6 +179,27 @@ clears or closes the chat, and invalidates the workspace tree.
 Agents for a vendor with no registered checker publish no liveness evidence
 either way and are shown as unknown rather than asserted online or offline.
 
+## Gateway list beacon
+
+The owner's gateway list (`/settings/agent-gateways`) shows one beacon per card
+from `AgentGateway#connection_state`:
+
+| State | Meaning |
+|---|---|
+| `online` | `health_reachable?`, or a connected tunnel whose first probe has not run yet |
+| `offline` | A fresh `down`/`unreachable` verdict, or a registered tunnel that stopped polling |
+| `unknown` | No fresh verdict either way |
+| `inactive` | The gateway is switched off |
+
+`unknown` exists because the sweep only probes gateways with an assigned
+`cli_proxy` agent: a gateway nobody probes has not failed. Agent liveness keeps
+using `health_reachable?`, where no evidence still means not dispatchable.
+
+An offline beacon carries `health_error` and the age of the verdict as its
+tooltip. The list re-reads `GET /settings/agent-gateways.json` every 30 seconds
+while the tab is visible; if that read fails, active beacons fall back to
+`unknown` rather than keep showing a verdict the page can no longer refresh.
+
 ## Routing
 
 Review, mention, workflow, primary-agent, and expression routing all require

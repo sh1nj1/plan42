@@ -84,6 +84,53 @@
   font-size: var(--text-0);
 }
 
+/* Right-aligned so the dots line up down the list. */
+.gateway-beacon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-0);
+  font-weight: var(--weight-6);
+}
+
+.gateway-beacon__dot {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.gateway-beacon.is-online {
+  color: var(--color-success);
+}
+
+.gateway-beacon.is-online .gateway-beacon__dot {
+  background: var(--color-success);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--color-success) 25%, transparent);
+}
+
+.gateway-beacon.is-offline {
+  color: var(--color-danger);
+}
+
+.gateway-beacon.is-offline .gateway-beacon__dot {
+  background: var(--color-danger);
+}
+
+/* Shape, not only colour, separates "not checked" from "inactive". */
+.gateway-beacon.is-unknown .gateway-beacon__dot {
+  background: transparent;
+  border: 2px solid var(--text-muted);
+}
+
+.gateway-beacon.is-inactive .gateway-beacon__dot {
+  opacity: 0.45;
+}
+
 .gateway-actions form {
   margin: 0;
 }
