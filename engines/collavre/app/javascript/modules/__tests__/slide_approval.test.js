@@ -137,6 +137,37 @@ test('a broadcast reloads the state and the slide view\'s slides; failed loads k
   document.removeEventListener('slide-view:slides-changed', slidesChanged)
 })
 
+test('catches up when the first slide is added before the subscription connects', async () => {
+  const root = html(0)
+  globalThis.fetch.mockReturnValueOnce(respond({ ...STATE, approved: 0, total: 0, slides: {} }))
+  await new SlideApproval(root).start()
+  expect(root.hidden).toBe(true)
+
+  const slidesChanged = jest.fn(() => shown(12))
+  document.addEventListener('slide-view:slides-changed', slidesChanged, { once: true })
+  const { connected } = createSubscription.mock.calls[0][1]
+  await connected?.()
+
+  expect(slidesChanged).toHaveBeenCalledTimes(1)
+  expect(root.hidden).toBe(false)
+  expect($('#slide-approve-toggle').hidden).toBe(false)
+})
+
+test('a slow initial response cannot overwrite the state loaded on connection', async () => {
+  const root = html()
+  let resolveInitial
+  globalThis.fetch.mockReturnValueOnce(new Promise(resolve => { resolveInitial = resolve }))
+  const initial = new SlideApproval(root).start()
+  const { connected } = createSubscription.mock.calls[0][1]
+  await connected()
+
+  resolveInitial(respond({ ...STATE, approved: 0, total: 0, slides: {} }))
+  await initial
+
+  expect(root.hidden).toBe(false)
+  expect($('#slide-approval-rate').textContent).toBe('1/2 approved')
+})
+
 test('a deck without slides stays hidden, and nothing renders before the first load', async () => {
   const root = html()
   const approval = new SlideApproval(root)
