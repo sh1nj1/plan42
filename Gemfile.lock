@@ -340,7 +340,7 @@ GEM
     http_parser.rb (0.8.1)
     i18n (1.15.2)
       concurrent-ruby (~> 1.0)
-    image_processing (2.2.2)
+    image_processing (2.3.1)
     io-console (0.9.5)
     irb (1.19.0)
       pp (>= 0.6.0)
@@ -763,7 +763,7 @@ DEPENDENCIES
   google-apis-calendar_v3
   google-apis-fcm_v1
   googleauth
-  image_processing (~> 2.2)
+  image_processing (~> 2.3)
   jsbundling-rails
   kamal
   liquid
