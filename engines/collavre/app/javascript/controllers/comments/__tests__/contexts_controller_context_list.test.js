@@ -110,7 +110,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
     })
 
     describe('removing a system context', () => {
-        const removalEvent = (contextId = '5') => ({ stopPropagation: jest.fn(), currentTarget: { dataset: { contextId } } })
+        const removalEvent = (contextId = '5') => ({ stopPropagation: jest.fn(), currentTarget: { dataset: { contextId, system: 'true' } } })
         const answer = async (selector) => {
             await Promise.resolve()
             document.querySelector(`[role="alertdialog"] ${selector}`).click()
@@ -131,7 +131,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
 
         test('writers get a remove button only on removable system contexts', () => {
             const button = controller.listTarget.querySelector('[data-context-id="5"] .delete-context-btn')
-            expect(button.dataset.action).toBe('click->comments--contexts#removeSystemContext')
+            expect(button.dataset.system).toBe('true')
             expect(button.title).toBe('Remove system context')
             expect(controller.listTarget.querySelector('[data-context-id="7"] .delete-context-btn')).toBeNull()
 
@@ -145,7 +145,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
             controller.element.addEventListener('comments--contexts:changed', changed)
             const event = removalEvent()
 
-            const removal = controller.removeSystemContext(event)
+            const removal = controller.removeContext(event)
             expect(document.querySelector('[role="alertdialog"]').textContent).toContain('Remove this system context?')
             await answer('.modal-dialog-btn-danger')
             await removal
@@ -157,10 +157,11 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         })
 
         test('does nothing when cancelled or without a context id', async () => {
-            const removal = controller.removeSystemContext(removalEvent())
+            const removal = controller.removeContext(removalEvent())
             await answer('.modal-dialog-btn-secondary')
             await removal
-            await controller.removeSystemContext(removalEvent(''))
+            controller.element.dataset.creativeId = ''
+            await controller.removeContext(removalEvent())
 
             expect(global.fetch).not.toHaveBeenCalled()
             expect(document.querySelector('[role="alertdialog"]')).toBeNull()
@@ -173,7 +174,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
             jest.spyOn(console, 'error').mockImplementation(() => {})
             global.fetch = jest.fn(response)
 
-            const removal = controller.removeSystemContext(removalEvent())
+            const removal = controller.removeContext(removalEvent())
             await answer('.modal-dialog-btn-danger')
             await removal
 
@@ -183,7 +184,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
         })
 
         test('ignores the result once another creative is shown', async () => {
-            const removal = controller.removeSystemContext(removalEvent())
+            const removal = controller.removeContext(removalEvent())
             await answer('.modal-dialog-btn-danger')
             controller.element.dataset.creativeId = '43'
             await removal
