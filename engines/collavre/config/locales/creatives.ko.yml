@@ -172,6 +172,8 @@ ko:
         inline_editor_only_html: 크리에이티브 추가는 트리의 인라인 편집기에서 진행하세요.
       slide_view:
         go_to_creative: 현재 크리에이티브로 이동
+        previous: "이전 슬라이드"
+        next: "다음 슬라이드"
         chat: "이 슬라이드에 대해 대화"
         slide_label: "슬라이드 %{number}"
         resize_chat: "대화창 크기 조절"

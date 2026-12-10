@@ -46,9 +46,13 @@ function updateUrl(idx) {
   history.replaceState(null, '', url);
 }
 
-// The URL, counter and link of the slide on screen.
+// The URL, counter, link and paging buttons of the slide on screen.
 function showPosition(counterEl, linkEl, ids, index) {
   updateUrl(index);
+  var prevEl = document.getElementById('slide-prev');
+  var nextEl = document.getElementById('slide-next');
+  if (prevEl) prevEl.disabled = index <= 0;
+  if (nextEl) nextEl.disabled = index >= ids.length - 1;
   if (counterEl) {
     counterEl.textContent = (index + 1) + ' / ' + ids.length;
   }
@@ -72,6 +76,19 @@ function refetchSlides(container) {
       return data.slide_ids;
     })
     .catch(function() { return null; });
+}
+
+function installSlideNavigation(turn) {
+  document.getElementById('slide-prev')?.addEventListener('click', function() { turn(-1); });
+  document.getElementById('slide-next')?.addEventListener('click', function() { turn(1); });
+
+  window.addEventListener('keydown', function(e) {
+    // Keys already handled by a focused control (e.g. the chat divider) stay there.
+    var step = e.defaultPrevented ? 0 : ARROW_STEPS[e.key || e.keyCode];
+    if (!step) return;
+    e.preventDefault();
+    turn(step);
+  });
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -222,15 +239,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
   showPosition(counterEl, linkEl, ids, index);
 
+  installSlideNavigation(function(step) { load(index + step, true); });
   startTimer();
-
-  window.addEventListener('keydown', function(e) {
-    // Keys already handled by a focused control (e.g. the chat divider) stay there.
-    var step = e.defaultPrevented ? 0 : ARROW_STEPS[e.key || e.keyCode];
-    if (!step) return;
-    e.preventDefault();
-    load(index + step, true);
-  });
 
   container.addEventListener('scroll', function() {
     if (container.scrollWidth <= container.clientWidth) return;

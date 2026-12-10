@@ -54,10 +54,24 @@ class CreativesControllerSlideViewTest < ActionDispatch::IntegrationTest
     assert_select "#slide-approval[data-rate-label=?]", "%{approved}/%{total} approved"
   end
 
+  test "chevron paging buttons sit at the two ends of the slide view controls" do
+    get collavre.slide_view_creative_path(@root)
+    controls = Nokogiri::HTML.fragment(response.body).css("#slide-controls > *")
+    assert_equal "slide-prev", controls.first["id"]
+    assert_equal "slide-next", controls.last["id"]
+    assert_select "button#slide-prev.slide-nav[disabled][aria-label=?] svg", "Previous slide"
+    assert_select "button#slide-next.slide-nav[aria-label=?] svg", "Next slide"
+
+    last = Nokogiri::HTML.fragment(response.body).at_css("#slide-view")["data-slide-ids"].split(",").length - 1
+    get collavre.slide_view_creative_path(@root, slide: last)
+    assert_select "#slide-next[disabled]"
+    assert_select "#slide-prev[disabled]", count: last.zero? ? 1 : 0
+  end
+
   test "the PDD button sits in the slide view controls, right after the chat button" do
     get collavre.slide_view_creative_path(@root)
     controls = Nokogiri::HTML.fragment(response.body).css("#slide-controls > button").map { |button| button["id"] }
-    assert_equal %w[slide-chat-toggle slide-pdd-start], controls
+    assert_equal %w[slide-prev slide-chat-toggle slide-pdd-start slide-next], controls
     assert_select "#slide-pdd-start[data-creatives--pdd-start-url-value=?]", collavre.pdd_start_creative_path(@root)
 
     # The creative list itself carries no PDD button.
