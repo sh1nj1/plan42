@@ -108,8 +108,21 @@ module Collavre
       # two the other way round here would deadlock with it.
       def enter_inline_thread
         lock_destination_topic
+        confirm_message_location
         join_inline_thread_at_anchor if inline_root_id.nil?
         capture_inline_base_version if inline_review_of_agent_message?
+      end
+
+      # The message can move between validation and the lock. A move sweeps
+      # the threads it finds, so a comment inserted after it into the place
+      # the message left would stay behind, out of its own thread's history.
+      # A legacy message without a topic has its threads in the main topic.
+      def confirm_message_location
+        creative, topic = Comment.where(id: quoted_comment_id).pick(:creative_id, :topic_id)
+        return if creative == creative_id && [ nil, topic_id ].include?(topic)
+
+        errors.add(:quoted_comment, :invalid)
+        throw :abort
       end
 
       # A revision is judged against the message as it read when the review

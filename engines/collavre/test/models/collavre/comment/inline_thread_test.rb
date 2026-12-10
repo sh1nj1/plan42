@@ -147,6 +147,40 @@ module Collavre
         assert_equal [ first, late ], late.inline_thread_siblings.order(:id).to_a
       end
 
+      test "a comment posted while its message moves away is rejected" do
+        elsewhere = @creative.topics.create!(name: "Elsewhere", user: @user)
+        late = @creative.comments.build(content: "why b?", user: @user, quoted_comment: @message, inline_anchor: ANCHOR,
+                                        review_type: :question, skip_dispatch: true)
+        message = @message
+        # The move commits after this comment validated, before it gets the topic lock.
+        late.define_singleton_method(:lock_destination_topic) do
+          Comment.find(message.id).update!(topic: elsewhere)
+          super()
+        end
+
+        assert_no_difference -> { Comment.count } do
+          assert_not late.save
+        end
+        assert late.errors.of_kind?(:quoted_comment, :invalid)
+      end
+
+      test "a thread on a legacy message without a topic is posted to the main topic" do
+        @message.update_columns(topic_id: nil)
+
+        assert_equal @creative.main_topic.id, thread_comment.topic_id
+      end
+
+      test "branching the main topic leaves inline threads behind" do
+        main = @creative.main_topic(fallback_user: @user)
+        message = @creative.comments.create!(content: "- a\n- b", user: @agent, topic: main, skip_dispatch: true)
+        thread_comment(quoted_comment: message)
+
+        branch = TopicBranchService.branch_main(@creative, name: "Branch")
+
+        assert_equal [ "- a\n- b" ], branch.comments.pluck(:content)
+        assert_empty branch.comments.inline_threads
+      end
+
       test "a review request locks its topic before the message it captures" do
         order = []
         request = @creative.comments.build(content: "tighten b", user: @user, quoted_comment: @message,

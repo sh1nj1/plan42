@@ -7,10 +7,12 @@ module Collavre
     # Creates topic +name+ seeded with every Main message the creative's owner
     # can see, like selecting all of Main and pressing "branch" (Drop Trigger
     # and rule topic_seed: branch_main). An empty Main yields an empty topic.
+    # Inline threads are not Main messages: copied, they would lose their
+    # anchor and turn an unaccepted revision into an ordinary answer.
     def self.branch_main(creative, name:)
       main = creative.main_topic(fallback_user: creative.user)
       # enforce_limit: false bypasses the UI's 100-comment selection cap.
-      ids = main.comments.visible_to(creative.user).without_approval_action.order(:created_at).pluck(:id)
+      ids = main.comments.main_stream.visible_to(creative.user).without_approval_action.order(:created_at).pluck(:id)
       return creative.topics.create!(name: name, user: creative.user) if ids.empty?
 
       # auto_select: false keeps the owner's current topic selection.
