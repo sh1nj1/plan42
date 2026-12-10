@@ -59,16 +59,22 @@ module Collavre
 
         def ask(comment, candidates)
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          options = candidates.to_h { |agent| [ RoutingDecision.option_key(agent.id), AgentProfile.for(agent).as_judge_option ] }
-          categories = candidates.flat_map { |agent| self.class.categories_for(agent) }.uniq.sort
-          runtime_features = candidates.flat_map { |agent| self.class.runtime_features_for(agent) }.uniq.sort
-          result = RoutingJudge.new(creative: comment.creative, topic_id: comment.topic_id).judge(
-            RoutingInput.new(comment).to_h, options: options, categories: categories, runtime_features: runtime_features
-          )
+          result = RoutingJudge.new(creative: comment.creative, topic_id: comment.topic_id)
+                               .judge(RoutingInput.new(comment).to_h, **choices(candidates))
           RoutingDecision.from_judgment(result, agent_ids: candidates.map(&:id), latency_ms: elapsed_ms(started))
         rescue StandardError => e
           Rails.logger.warn("[RelevanceScorers::Jev] judge failed for comment #{comment.id}: #{e.class}: #{e.message}")
           RoutingDecision.failure("#{e.class}: #{e.message}", latency_ms: elapsed_ms(started))
+        end
+
+        # What the judge may choose from: the candidates, and the tool
+        # categories and machine tools or labels found among them.
+        def choices(candidates)
+          {
+            options: candidates.to_h { |agent| [ RoutingDecision.option_key(agent.id), AgentProfile.for(agent).as_judge_option ] },
+            categories: candidates.flat_map { |agent| self.class.categories_for(agent) }.uniq.sort,
+            runtime_features: candidates.flat_map { |agent| self.class.runtime_features_for(agent) }.uniq.sort
+          }
         end
 
         def triggering_comment
