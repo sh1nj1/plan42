@@ -82,7 +82,7 @@ module Collavre
       end
 
       if @comment.user == Current.user
-        safe_params = comment_params.except(:quoted_comment_id, :quoted_text, :quoted_creative_id, :quote_anchors, :inline_anchor, :agent_run_options)
+        safe_params = comment_params.except(:quoted_comment_id, :quoted_text, :quoted_creative_id, :quote_anchors, :inline_anchor, :inline_root_id, :agent_run_options)
         validate_topic_id!(safe_params[:topic_id]) or return
 
         if update_comment(safe_params)
@@ -264,7 +264,7 @@ module Collavre
 
     def comment_params
       permitted = params.require(:comment).permit(:content, :private, :topic_id, :quoted_comment_id, :quoted_text,
-                                                  :quoted_creative_id, :quote_anchors, :inline_anchor, :review_type, images: [],
+                                                  :quoted_creative_id, :quote_anchors, :inline_anchor, :inline_root_id, :review_type, images: [],
                                                   agent_run_options: CliProxy::RunOptions::MESSAGE_KEYS)
       return permitted unless permitted.key?(:agent_run_options)
 

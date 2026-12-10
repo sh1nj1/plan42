@@ -33,7 +33,7 @@ const key = (path, text) => `${path}:${hashText(text)}`
 const TWO = key('ul1/li2', 'two')
 const ROW = key('table1/tr1', 'ab')
 
-function threadComment(id, anchor, { content = 'hi **x**', userId = 1, ai = false, proposal = null } = {}) {
+function threadComment(id, anchor, { content = 'hi **x**', userId = 1, ai = false, proposal = null, root = null } = {}) {
   const body = proposal
     ? `<div class="inline-proposal" data-proposal-state="${proposal}">
          <button class="inline-proposal-reject" data-action="inline-threads#rejectProposal" data-url="/p/${id}/reject"></button>
@@ -42,7 +42,7 @@ function threadComment(id, anchor, { content = 'hi **x**', userId = 1, ai = fals
        </div>`
     : `<div class="inline-thread-content">${content}</div>`
   return `<div class="inline-thread-comment" id="comment_${id}" data-inline-threads-target="comment"
-               data-inline-anchor="${anchor}" data-comment-id="${id}" data-user-id="${userId}" data-ai-user="${ai}">
+               data-inline-anchor="${anchor}" ${root ? `data-inline-root="${root}"` : ''} data-comment-id="${id}" data-user-id="${userId}" data-ai-user="${ai}">
             <div class="inline-thread-comment-head">
               <button type="button" class="inline-thread-delete" hidden data-action="inline-threads#deleteComment"
                       data-url="/comments/${id}" data-confirm-message="sure?"></button>
@@ -438,6 +438,32 @@ describe('InlineThreadsController', () => {
       await settle()
       expect(panel()).toBeNull()
       expect(message().querySelectorAll('.inline-thread-detached .inline-thread-comment')).toHaveLength(2)
+    })
+
+    test('a follow-up on a re-anchored block continues the thread, which then follows its newest anchor', async () => {
+      await mount({ comments: threadComment(11, TWO, { root: 10 }) + threadComment(10, TWO, { root: 10 }) })
+      content().innerHTML = '<ul><li>one</li><li>two, revised</li></ul>'
+      await settle()
+
+      const moved = key('ul1/li2', 'two, revised')
+      await open(moved)
+      expect(Array.from(panel().querySelectorAll('.inline-thread-comment'), comment => comment.id)).toEqual(['comment_10', 'comment_11'])
+      csrfFetch.mockResolvedValue(response(true, { text: threadComment(20, moved, { root: 10, content: 'and now?' }) }))
+      await send('and now?')
+
+      expect(Object.fromEntries(csrfFetch.mock.calls[0][1].body)).toMatchObject({
+        'comment[inline_anchor]': moved, 'comment[inline_root_id]': '10',
+      })
+
+      // The block moves down. Its first anchor would now point at "one" (same
+      // path); the follow-up's anchor still finds it by its text.
+      content().innerHTML = '<ul><li>zero</li><li>one</li><li>two, revised</li></ul>'
+      await settle()
+
+      const again = key('ul1/li3', 'two, revised')
+      expect(panel().parentElement).toBe(blockOf(again))
+      expect(panel().querySelectorAll('.inline-thread-comment')).toHaveLength(3)
+      expect(message().querySelectorAll('.inline-thread-badge')).toHaveLength(1)
     })
 
     test('an open thread survives the message element being replaced', async () => {

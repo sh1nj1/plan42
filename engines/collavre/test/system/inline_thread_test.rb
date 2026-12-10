@@ -28,10 +28,8 @@ class InlineThreadTest < ApplicationSystemTestCase
                              inline_anchor: "ul1/li2:00000000", quoted_text: "second step", content: "make it final")
     reply = Comment.create!(creative: @creative, user: @agent, content: content, skip_dispatch: true,
                             **review.inline_reply_attributes)
-    base = @message.comment_versions.create!(content: @message.content, version_number: 1)
-    @message.update_columns(selected_version_id: base.id)
-    @message.comment_versions.create!(content: content, version_number: 2, review_comment: review,
-                                      base_version: base, proposal_comment: reply)
+    @message.reload.comment_versions.create!(content: content, version_number: 2, review_comment: review,
+                                             base_version: review.inline_base_version, proposal_comment: reply)
   end
 
   test "asking about a block opens a thread under it and leaves the main chat alone" do

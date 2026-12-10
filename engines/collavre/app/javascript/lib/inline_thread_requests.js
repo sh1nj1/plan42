@@ -35,6 +35,10 @@ class ThreadRequests {
     body.append('comment[content]', content)
     body.append('comment[quoted_comment_id]', this.element.dataset.commentId)
     body.append('comment[inline_anchor]', block.key)
+    // Name the thread being continued: after an edit of the message the
+    // block's key is no longer the one the thread was started with.
+    const thread = this.threadAt(block)
+    if (thread) body.append('comment[inline_root_id]', thread)
     body.append('comment[quoted_text]', block.text.slice(0, MAX_BLOCK_TEXT))
     if (panel.dataset.mode !== 'review') body.append('comment[review_type]', 'question')
     return body

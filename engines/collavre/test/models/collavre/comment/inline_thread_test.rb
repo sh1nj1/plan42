@@ -78,14 +78,74 @@ module Collavre
         comment = thread_comment(review_type: nil)
 
         assert comment.review_message?
-        assert_equal({ quoted_comment_id: @message.id, inline_anchor: ANCHOR, review_type: :question },
-                     comment.inline_reply_attributes)
+        assert_equal({ quoted_comment_id: @message.id, inline_anchor: ANCHOR, inline_root_id: comment.id,
+                       review_type: :question }, comment.inline_reply_attributes)
         assert_equal({}, @message.inline_reply_attributes)
 
         reply = @creative.comments.create!(content: "because", user: @agent, skip_dispatch: true, **comment.inline_reply_attributes)
         assert_not reply.review_message?
         assert_equal [ comment, reply ], comment.inline_thread_siblings.order(:id).to_a
         assert_equal [ comment, reply ], @message.inline_thread_comments.to_a
+      end
+
+      test "a thread is its root, whatever anchor its later comments carry" do
+        first = thread_comment
+        other = thread_comment(inline_anchor: "p1:ffffffff")
+        # The block was edited: the follow-up carries the block's new anchor.
+        moved = thread_comment(inline_anchor: "ul1/li3:99999999", inline_root_id: first.id)
+        unnamed = thread_comment
+
+        assert_equal [ first.id, other.id, first.id, first.id ], [ first, other, moved, unnamed ].map(&:inline_root_id)
+        assert_equal [ first, moved, unnamed ], moved.inline_thread_siblings.order(:id).to_a
+        assert_equal [ other ], other.inline_thread_siblings.to_a
+        assert_equal first.id, moved.inline_reply_attributes[:inline_root_id]
+      end
+
+      test "a comment cannot join a thread of another message or one that does not exist" do
+        elsewhere = @creative.comments.create!(content: "- x", user: @agent, topic: @topic, skip_dispatch: true)
+        foreign = thread_comment(quoted_comment: elsewhere)
+
+        [ foreign.id, @message.id, 0 ].each do |root|
+          comment = @creative.comments.build(content: "?", user: @user, quoted_comment: @message, inline_anchor: ANCHOR,
+                                             inline_root_id: root, skip_dispatch: true)
+          assert_not comment.valid?, "root #{root}"
+          assert comment.errors.of_kind?(:inline_root_id, :invalid)
+        end
+      end
+
+      test "a review request records the version of the agent message it was asked about" do
+        question = thread_comment(review_type: :question)
+        assert_nil question.inline_base_version_id
+        assert_equal 0, @message.comment_versions.count
+
+        human = @creative.comments.create!(content: "mine", user: @user, topic: @topic, skip_dispatch: true)
+        assert_nil thread_comment(quoted_comment: human, review_type: nil).inline_base_version_id
+
+        first = thread_comment(review_type: nil)
+        base = first.inline_base_version
+        assert_equal [ @message.content, base.id ], [ base.content, @message.reload.selected_version_id ]
+        assert_equal base, thread_comment(review_type: nil).inline_base_version
+
+        # Edited by hand since: the selected version no longer says what the message does.
+        @message.update_columns(content: "- a\n- z")
+        fresh = thread_comment(review_type: nil).inline_base_version
+        assert_not_equal base, fresh
+        assert_equal [ "- a\n- z", fresh.id ], [ fresh.content, @message.reload.selected_version_id ]
+      end
+
+      test "deleting the reply that carries an undecided proposal deletes the proposal" do
+        request = thread_comment(review_type: nil)
+        pending, rejected = Array.new(2) do |index|
+          reply = @creative.comments.create!(content: "p", user: @agent, skip_dispatch: true, **request.inline_reply_attributes)
+          @message.comment_versions.create!(content: "p#{index}", version_number: @message.next_version_number,
+                                            base_version: request.inline_base_version, proposal_comment: reply)
+        end
+        rejected.update!(rejected_at: Time.current)
+        assert_not pending.selectable?
+        assert_equal [ request.inline_base_version ], @message.comment_versions.selectable.to_a
+
+        [ pending, rejected ].each { |proposal| proposal.proposal_comment.destroy! }
+        assert_equal [ request.inline_base_version ], @message.comment_versions.reload.to_a
       end
 
       test "inline_threads_for groups the visible thread comments by message" do
@@ -134,9 +194,8 @@ module Collavre
       end
 
       test "proposal state follows the message" do
-        base = @message.comment_versions.create!(content: @message.content, version_number: 1)
-        @message.update_columns(selected_version_id: base.id)
         request = thread_comment(review_type: nil)
+        base = request.inline_base_version
         reply = @creative.comments.create!(content: "- a\n- c", user: @agent, skip_dispatch: true, **request.inline_reply_attributes)
         proposal = @message.comment_versions.create!(content: "- a\n- c", version_number: 2, review_comment: request,
                                                      base_version: base, proposal_comment: reply)
@@ -165,6 +224,7 @@ module Collavre
 
         reply.destroy!
         assert_nil proposal.reload.proposal_comment_id
+        assert proposal.selectable?
       end
     end
   end

@@ -4,6 +4,11 @@ class AddInlineThreadsToComments < ActiveRecord::Migration[8.0]
     # names the message and inline_anchor the block ("ul1/li2:1a2b3c4d" — the
     # block's path in the rendered markdown plus a hash of its text).
     add_column :comments, :inline_anchor, :string
+    # The anchor follows the block as the message is edited, so it cannot name
+    # the thread: inline_root_id (the id of the thread's first comment) does.
+    add_column :comments, :inline_root_id, :integer
+    # On a review request: the version of the message it was asked about.
+    add_column :comments, :inline_base_version_id, :integer
     add_index :comments, [ :quoted_comment_id, :inline_anchor ], name: "index_comments_on_inline_thread"
 
     # A revision proposed in an inline thread stays an unselected version until

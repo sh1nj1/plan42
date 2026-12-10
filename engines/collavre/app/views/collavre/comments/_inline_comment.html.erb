@@ -6,6 +6,7 @@
 <div class="inline-thread-comment" id="<%= dom_id(comment) %>"
      data-inline-threads-target="comment"
      data-inline-anchor="<%= comment.inline_anchor %>"
+     data-inline-root="<%= comment.inline_root_id %>"
      data-comment-id="<%= comment.id %>"
      data-user-id="<%= comment.user_id %>"
      data-ai-user="<%= comment.user&.ai_user? || false %>"

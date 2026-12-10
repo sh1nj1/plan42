@@ -12,6 +12,14 @@ module Collavre
     belongs_to :proposal_comment, class_name: "Collavre::Comment", optional: true
 
     scope :proposals, -> { where.not(proposal_comment_id: nil) }
+    # What the version navigator may show and select: every version but a
+    # proposal that was not applied — that one is decided in its thread, where
+    # rejection and the stale check apply.
+    scope :selectable, -> { where(proposal_comment_id: nil).or(where.not(applied_at: nil)) }
+
+    def selectable?
+      !proposal? || applied?
+    end
 
     def proposal?
       proposal_comment_id.present?

@@ -1,7 +1,7 @@
 import { Controller } from '@hotwired/stimulus'
 import { renderCommentMarkdown } from '../lib/utils/markdown'
 import { installThreadRequests } from '../lib/inline_thread_requests'
-import { UI_CLASS, collectBlocks, resolveAnchor } from '../lib/inline_thread_blocks'
+import { UI_CLASS, byAge, collectBlocks, resolveAnchor, threadAnchors, threadOf } from '../lib/inline_thread_blocks'
 import {
   attach, buildBadge, buildDetached, buildPanel, buildToolbar, hostOf, modesFor, placePanel, setPanelCount, setPanelMode,
 } from '../lib/inline_thread_view'
@@ -109,6 +109,7 @@ class InlineThreadsController extends Controller {
     this.known.add(comment)
     this.unwrap(comment)
     this.prepare(comment)
+    this.anchors = null
     if (!this.blocks) return this.scheduleDecorate()
 
     this.mutate(() => this.file(comment))
@@ -118,6 +119,7 @@ class InlineThreadsController extends Controller {
   commentTargetDisconnected(comment) {
     if (comment.isConnected) return
     this.known.delete(comment)
+    this.anchors = null
     if (this.blocks) this.refreshCounts()
   }
 
@@ -148,7 +150,7 @@ class InlineThreadsController extends Controller {
   file(comment) {
     if (comment.parentElement !== this.storeTarget) return
 
-    const block = this.blockFor(comment.dataset.inlineAnchor)
+    const block = this.blockOf(comment)
     const target = block ? this.panels.get(block.key) : this.detached
     target?.querySelector('.inline-thread-panel-body').append(comment)
   }
@@ -158,8 +160,21 @@ class InlineThreadsController extends Controller {
     return this.resolved.get(anchor)
   }
 
+  // A thread sits where its newest comment is anchored (see threadAnchors).
+  blockOf(comment) {
+    this.anchors ||= threadAnchors(this.commentTargets)
+    return this.blockFor(this.anchors.get(threadOf(comment)))
+  }
+
   commentsOf(block) {
-    return this.commentTargets.filter(comment => this.blockFor(comment.dataset.inlineAnchor) === block)
+    return byAge(this.commentTargets.filter(comment => this.blockOf(comment) === block))
+  }
+
+  // The thread a new comment on this block continues: the one last active
+  // there. undefined starts a thread.
+  threadAt(block) {
+    const last = this.commentsOf(block).pop()
+    return last && threadOf(last)
   }
 
   // ── Decoration ─────────────────────────────────────────────────────
@@ -172,6 +187,7 @@ class InlineThreadsController extends Controller {
       this.clear()
       this.blocks = collectBlocks(this.content)
       this.resolved = new Map()
+      this.anchors = null
       this.blocks.forEach((block) => {
         block.element.dataset.blockKey = block.key
         hostOf(block.element).classList.add('inline-thread-host')
@@ -226,7 +242,7 @@ class InlineThreadsController extends Controller {
   }
 
   renderDetached() {
-    const orphans = this.commentTargets.filter(comment => !this.blockFor(comment.dataset.inlineAnchor))
+    const orphans = byAge(this.commentTargets.filter(comment => !this.blockOf(comment)))
     if (orphans.length === 0) return
 
     this.detached = buildDetached(this.i18n)

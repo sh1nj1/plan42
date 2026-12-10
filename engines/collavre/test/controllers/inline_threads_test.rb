@@ -25,10 +25,9 @@ class InlineThreadsTest < ActionDispatch::IntegrationTest
   def propose(content = "- a\n- c", requester: @user)
     review = thread_comment(review_type: nil, content: "make b c", user: requester)
     reply = @creative.comments.create!(content: content, user: @agent, skip_dispatch: true, **review.inline_reply_attributes)
-    base = @message.comment_versions.create!(content: @message.content, version_number: @message.next_version_number)
-    @message.update_columns(selected_version_id: base.id)
-    @message.comment_versions.create!(content: content, version_number: @message.next_version_number,
-                                      review_comment: review, base_version: base, proposal_comment: reply)
+    @message.reload.comment_versions.create!(content: content, version_number: @message.next_version_number,
+                                             review_comment: review, base_version: review.inline_base_version,
+                                             proposal_comment: reply)
   end
 
   test "posting into a thread renders the thread comment and keeps it off the main stream" do
@@ -109,6 +108,61 @@ class InlineThreadsTest < ActionDispatch::IntegrationTest
     html = ApplicationController.render(partial: "collavre/comments/comment", locals: { comment: @message, streaming: true })
     assert_not_includes html, "inline-thread-store"
     assert_includes html, 'data-controller="comment"'
+  end
+
+  test "a follow-up joins the thread it names, and an edit cannot move it to another" do
+    first = thread_comment
+    other = thread_comment(inline_anchor: "p1:ffffffff")
+
+    post creative_comments_path(@creative), params: { comment: {
+      content: "and now?", quoted_comment_id: @message.id, inline_anchor: "ul1/li3:99999999", inline_root_id: first.id,
+      quoted_text: "b, edited", review_type: "question"
+    } }
+    assert_response :created
+    follow_up = @creative.comments.inline_threads.last
+    assert_equal first.id, follow_up.inline_root_id
+    assert_select ".inline-thread-comment[data-inline-root='#{first.id}'][data-inline-anchor='ul1/li3:99999999']"
+
+    patch creative_comment_path(@creative, follow_up), params: { comment: { content: "edited", inline_root_id: other.id } }
+    assert_equal [ "edited", first.id ], follow_up.reload.values_at(:content, :inline_root_id)
+
+    post creative_comments_path(@creative), params: { comment: {
+      content: "x", quoted_comment_id: @message.id, inline_anchor: ANCHOR, inline_root_id: 0, review_type: "question"
+    } }
+    assert_response :unprocessable_entity
+  end
+
+  test "the version navigator leaves undecided and rejected proposals to their thread" do
+    pending = propose
+    rejected = propose("- a\n- d")
+    rejected.update!(rejected_at: Time.current)
+    base = pending.base_version
+    versions_path = creative_comment_versions_path(@creative, @message)
+
+    get versions_path, headers: { "Accept" => "application/json" }
+    assert_equal [ [ base.id ], 1 ], [ response.parsed_body["versions"].pluck("id"), response.parsed_body["total"] ]
+
+    [ pending, rejected ].each do |proposal|
+      post select_creative_comment_version_path(@creative, @message, proposal)
+      assert_response :not_found
+      delete creative_comment_version_path(@creative, @message, proposal)
+      assert_response :not_found
+    end
+    assert_equal [ "- a\n- b", base.id ], @message.reload.values_at(:content, :selected_version_id)
+    assert_equal :pending, pending.reload.proposal_state
+
+    # One selectable version is nothing to navigate.
+    get creative_comments_path(@creative, topic_id: @topic.id)
+    assert_select ".inline-proposal--pending"
+    assert_select ".comment-version-navigator", count: 0
+
+    post apply_creative_comment_proposal_path(@creative, @message, pending)
+    get versions_path, headers: { "Accept" => "application/json" }
+    assert_equal [ base.id, pending.id ], response.parsed_body["versions"].pluck("id")
+
+    # Deleting the selected version falls back to a selectable one, never the rejected proposal.
+    delete creative_comment_version_path(@creative, @message, pending)
+    assert_equal [ base.id, 1 ], response.parsed_body.values_at("selected_version_id", "total")
   end
 
   test "applying a proposal selects it as the message" do

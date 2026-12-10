@@ -109,3 +109,21 @@ export function resolveAnchor(anchor, blocks) {
 
   return blocks.find(block => block.path === path) || null
 }
+
+// A thread is the comments sharing a root (the id of its first comment).
+export function threadOf(comment) {
+  return comment.dataset.inlineRoot || comment.dataset.commentId
+}
+
+export function byAge(comments) {
+  return comments.slice().sort((a, b) => Number(a.dataset.commentId) - Number(b.dataset.commentId))
+}
+
+// thread → the anchor of its newest comment. After an edit of the message a
+// follow-up carries the block's new key while the earlier comments keep the
+// old one; the newest is the one that still finds the block.
+export function threadAnchors(comments) {
+  const anchors = new Map()
+  byAge(comments).forEach(comment => anchors.set(threadOf(comment), comment.dataset.inlineAnchor))
+  return anchors
+}

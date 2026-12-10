@@ -355,6 +355,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_000000) do
     t.datetime "deleting_at"
     t.json "quote_anchors"
     t.string "inline_anchor"
+    t.integer "inline_base_version_id"
+    t.integer "inline_root_id"
     t.index ["action_executed_by_id"], name: "index_comments_on_action_executed_by_id"
     t.index ["approver_id"], name: "index_comments_on_approver_id"
     t.index ["async_approval_recovery_pending"], name: "index_comments_on_pending_async_approval"

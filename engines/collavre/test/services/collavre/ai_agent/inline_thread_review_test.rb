@@ -60,15 +60,42 @@ module Collavre
         assert_equal proposal.id, @task.task_actions.find_by(action_type: "review_proposed").payload["version_id"]
       end
 
-      test "a second proposal is written against the version the message shows" do
-        handler = ReviewHandler.new(thread_comment, @agent)
-        first = placeholder_for(thread_comment)
-        second = placeholder_for(thread_comment)
+      test "a message edited while the agent was writing leaves the proposal stale" do
+        review = thread_comment
+        reply = placeholder_for(review)
+        asked_about = review.inline_base_version
+        @message.update!(content: "- a\n- b\n- added meanwhile")
 
-        assert handler.propose("- a\n- c", task: @task, reply_comment: first)
+        assert_equal reply, finalize(review, reply, "- a\n- c").finalize
+
+        proposal = @message.comment_versions.find_by(proposal_comment_id: reply.id)
+        assert_equal asked_about.id, proposal.base_version_id
+        assert_equal "- a\n- b", proposal.base_version.content
+        assert_equal :stale, proposal.proposal_state
+        assert_equal "- a\n- b\n- added meanwhile", @message.reload.content
+      end
+
+      test "a proposal whose base version is gone is stale" do
+        review = thread_comment
+        other = @message.comment_versions.create!(content: "- z", version_number: @message.next_version_number)
+        @message.update!(other.comment_attributes)
+        review.inline_base_version.destroy!
+        reply = placeholder_for(review)
+
+        assert ReviewHandler.new(review.reload, @agent).propose("- a\n- c", task: @task, reply_comment: reply)
+        assert_equal :stale, @message.comment_versions.find_by(proposal_comment_id: reply.id).proposal_state
+      end
+
+      test "a second proposal is written against the version the message showed when it was asked for" do
+        request = thread_comment
+        first = placeholder_for(request)
+        assert ReviewHandler.new(request, @agent).propose("- a\n- c", task: @task, reply_comment: first)
         applied = @message.comment_versions.find_by(proposal_comment_id: first.id)
         @message.update!(applied.comment_attributes)
-        assert handler.propose("- a\n- d", task: @task, reply_comment: second)
+
+        again = thread_comment
+        second = placeholder_for(again)
+        assert ReviewHandler.new(again, @agent).propose("- a\n- d", task: @task, reply_comment: second)
 
         latest = @message.comment_versions.find_by(proposal_comment_id: second.id)
         assert_equal applied.id, latest.base_version_id
@@ -97,7 +124,7 @@ module Collavre
         assert_not ReviewHandler.new(review, @agent).propose("x", task: @task, reply_comment: nil)
         assert_not ReviewHandler.new(review, users(:two)).propose("x", task: @task, reply_comment: reply)
         assert_not ReviewHandler.new(nil, @agent).propose("x", task: @task, reply_comment: reply)
-        assert_equal 0, @message.comment_versions.count
+        assert_empty @message.comment_versions.proposals
       end
 
       test "an ordinary review still replaces the message in place" do

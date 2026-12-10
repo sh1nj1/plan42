@@ -7,7 +7,9 @@ module Collavre
     # A thread comment names the message in quoted_comment_id and the block in
     # inline_anchor. The anchor is opaque here: the client derives it from the
     # rendered markdown ("<block path>:<text hash>") and re-finds the block when
-    # the message changes.
+    # the message changes — so later comments of a thread may carry a newer
+    # anchor than its first. What makes them one thread is inline_root_id, the
+    # id of the thread's first comment.
     module InlineThread
       extend ActiveSupport::Concern
 
@@ -18,11 +20,19 @@ module Collavre
         scope :main_stream, -> { where(inline_anchor: nil) }
         scope :inline_threads, -> { where.not(inline_anchor: nil) }
 
+        # Before the nullify below: an undecided proposal must not outlive its
+        # card as an ordinary, selectable version.
+        before_destroy :discard_undecided_proposal
         has_one :proposed_version, class_name: "Collavre::CommentVersion",
                                    foreign_key: :proposal_comment_id, dependent: :nullify
+        belongs_to :inline_base_version, class_name: "Collavre::CommentVersion", optional: true
 
         before_validation :adopt_inline_thread_topic
+        before_validation :join_inline_thread_at_anchor, on: :create, if: -> { inline_thread? && inline_root_id.nil? }
         validate :inline_thread_must_be_anchored, if: :inline_thread?
+        validate :inline_root_must_be_a_thread_of_the_message, on: :create, if: -> { inline_thread? && inline_root_id }
+        before_create :capture_inline_base_version, if: :inline_review_of_agent_message?
+        after_create :root_inline_thread, if: -> { inline_thread? && inline_root_id.nil? }
       end
 
       class_methods do
@@ -52,9 +62,9 @@ module Collavre
                .includes(:user, :proposed_version).order(:id)
       end
 
-      # The other comments of the thread this comment belongs to.
+      # The comments of the thread this comment belongs to, itself included.
       def inline_thread_siblings
-        Comment.public_only.where(quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor)
+        Comment.public_only.where(quoted_comment_id: quoted_comment_id, inline_root_id: inline_root_id)
       end
 
       # What a reply to this comment inherits so it lands in the same thread.
@@ -62,7 +72,20 @@ module Collavre
       def inline_reply_attributes
         return {} unless inline_thread?
 
-        { quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor, review_type: :question }
+        { quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor, inline_root_id: inline_root_id,
+          review_type: :question }
+      end
+
+      # The version this message shows now, recorded as one if it was not yet
+      # and selected — so a pending proposal, a later version, is never
+      # mistaken for the current one. Call it holding the message's lock.
+      def current_version!
+        current = selected_version
+        current = nil unless current&.content == content
+        current ||= comment_versions.create!(content: content, agent_run_options: agent_run_options,
+                                             version_number: next_version_number)
+        update_columns(selected_version_id: current.id) unless selected_version_id == current.id
+        current
       end
 
       # Re-render the message for everyone watching the chat, threads included.
@@ -73,6 +96,38 @@ module Collavre
       end
 
       private
+
+      def inline_review_of_agent_message?
+        inline_thread? && review_message? && quoted_comment&.user&.ai_user?
+      end
+
+      # A revision is judged against the message as it read when the review
+      # was asked for — not as it reads once the agent is done, by when an
+      # edit made meanwhile would pass for the text the agent revised.
+      def capture_inline_base_version
+        quoted_comment.with_lock { self.inline_base_version = quoted_comment.current_version! }
+      end
+
+      # Posted without naming a thread (two people opening one on the same
+      # block at once): join the thread already at that anchor.
+      def join_inline_thread_at_anchor
+        self.inline_root_id = Comment.inline_threads.where(quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor)
+                                     .minimum(:inline_root_id)
+      end
+
+      def root_inline_thread
+        update_column(:inline_root_id, id) # rubocop:disable Rails/SkipsModelValidations
+      end
+
+      def inline_root_must_be_a_thread_of_the_message
+        return if Comment.inline_threads.exists?(quoted_comment_id: quoted_comment_id, inline_root_id: inline_root_id)
+
+        errors.add(:inline_root_id, :invalid)
+      end
+
+      def discard_undecided_proposal
+        CommentVersion.where(proposal_comment_id: id, applied_at: nil).destroy_all
+      end
 
       # A thread lives in its message's topic, wherever it was posted from.
       def adopt_inline_thread_topic

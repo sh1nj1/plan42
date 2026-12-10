@@ -75,11 +75,13 @@ module Collavre
         quoted_comment = @original_comment.quoted_comment
         version = nil
         quoted_comment.with_lock do
-          base = base_version_for(quoted_comment)
+          # The base is the version the review was asked about (captured when
+          # the request was posted), not what the message reads by now: an edit
+          # made while the agent was writing must leave the proposal stale.
           version = quoted_comment.comment_versions.create!(
             content: response_content, agent_run_options: reply_comment.agent_run_options,
             version_number: quoted_comment.next_version_number, review_comment: @original_comment,
-            base_version: base, proposal_comment: reply_comment
+            base_version: @original_comment.inline_base_version, proposal_comment: reply_comment
           )
         end
         quoted_comment.broadcast_refresh_later
@@ -91,19 +93,6 @@ module Collavre
           status: "done"
         )
         true
-      end
-
-      # The version the message currently shows, selected so that a pending
-      # proposal — a later version — is never mistaken for the current one.
-      private def base_version_for(comment)
-        base = comment.selected_version
-        base = nil unless base&.content == comment.content
-        base ||= comment.comment_versions.create!(
-          content: comment.content, agent_run_options: comment.agent_run_options,
-          version_number: comment.next_version_number
-        )
-        comment.update_columns(selected_version_id: base.id) unless comment.selected_version_id == base.id
-        base
       end
 
       private def save_versions(comment, content, run_options)
