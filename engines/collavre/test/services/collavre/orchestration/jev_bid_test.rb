@@ -174,6 +174,19 @@ module Collavre
         assert_equal [ @writer ], selected
       end
 
+      test "a machine behind a reverse tunnel is matched like a directly connected one" do
+        on_machine(@writer, tools: { "xcode" => "16.2" }, tunnel: true)
+        on_machine(@helper, tools: { "docker" => "27.4.0" })
+        assert_predicate @writer.agent_gateway, :tunnel_connected?
+        judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "xcode") }
+
+        selected = RelevanceScorer.stub(:default, FlatScorer) { run_arbiter(judge, [ @helper, @writer ]) }
+
+        assert_equal [ @writer ], selected
+        assert_equal %w[docker xcode], judge.calls.sole[:runtime_features]
+        assert_equal "pick_lacks_runtime", routing_logs.sole.log["reason"]
+      end
+
       test "a candidate without an environment report counts as lacking the machine condition" do
         on_machine(@writer, tools: { "xcode" => "16.2" })
         judge = fake_judge { |options| answer(options, choice: key(@helper), confidence: 0.95, runtime: "xcode") }
@@ -371,9 +384,13 @@ module Collavre
       end
 
       # Connects the agent to its own reachable gateway reporting this machine.
-      def on_machine(agent, tools: {}, labels: [])
+      def on_machine(agent, tools: {}, labels: [], tunnel: false)
         gateway = AgentGateway.create!(owner: @owner, name: "Machine #{SecureRandom.hex(3)}",
                                        base_url: "https://proxy.example.com", admin_key: "admin", completion_key: "completion")
+        if tunnel
+          gateway.update_columns(connection_mode: AgentGateway.connection_modes.fetch("reverse"),
+                                 tunnel_credential_digest: SecureRandom.hex(32), tunnel_last_seen_at: Time.current)
+        end
         gateway.update_columns(health_status: AgentGateway.health_statuses.fetch("ok"), health_checked_at: Time.current,
                                runtime_manifest: { "tools" => tools, "labels" => labels }, runtime_reported_at: Time.current)
         agent.update_columns(llm_vendor: "cli_proxy", agent_gateway_id: gateway.id)
