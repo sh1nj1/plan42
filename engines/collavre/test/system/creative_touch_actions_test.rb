@@ -96,14 +96,13 @@ class CreativeTouchActionsTest < ApplicationSystemTestCase
   # Dispatch an actual touch sequence, not WebDriver's mouse click.
   def tap(selector, swipe: 0)
     element = find(selector)
-    element.scroll_to(:center)
-    wait_for_touch_frame
-    point = page.evaluate_script(<<~JS, element)
-      ((element) => {
-        const rect = element.getBoundingClientRect();
-        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      })(arguments[0])
-    JS
+    # The row can be replaced while scrolling settles. Let Capybara reload
+    # the target if it goes stale before the touch sequence starts.
+    point = element.synchronize do
+      element.scroll_to(:center)
+      wait_for_touch_frame
+      touch_point(element)
+    end
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: "touchStart", touchPoints: [ point ])
     if swipe.positive?
       point["x"] += swipe
@@ -113,6 +112,15 @@ class CreativeTouchActionsTest < ApplicationSystemTestCase
       wait_for_touch_frame
     end
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: "touchEnd", touchPoints: [])
+  end
+
+  def touch_point(element)
+    page.evaluate_script(<<~JS, element)
+      ((element) => {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })(arguments[0])
+    JS
   end
 
   # The swipe reveals the button immediately, but its tap coordinates
