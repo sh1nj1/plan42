@@ -1,5 +1,6 @@
 module Collavre
   class MarkdownImportBlocks
+    PRESERVED_DESCENDANT_TYPES = %i[code_block taskitem].freeze
     MULTILINE_INLINE_TYPES = %i[link image emph strong strikethrough code].freeze
 
     def self.find(content)
@@ -13,7 +14,7 @@ module Collavre
       return !block.fenced? if block.type == :code_block
       return true if block.type == :html_block
 
-      block.walk.any? { |node| node.type == :taskitem || multiline_inline?(node) }
+      block.walk.any? { |node| PRESERVED_DESCENDANT_TYPES.include?(node.type) || multiline_inline?(node) }
     end
     private_class_method :preserve_block?
 

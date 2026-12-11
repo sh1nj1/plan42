@@ -75,8 +75,13 @@ module Collavre
       end
 
       def single_fenced_code_block?
-        stripped = @text.strip
-        fence_count == 2 && stripped.match?(FENCE_LINE) && stripped.lines.last.to_s.match?(FENCE_LINE)
+        opening, *body = @text.lines.drop_while(&:blank?)
+        marker = opening.to_s[/\A {0,3}(`{3,}|~{3,})/, 1]
+        return false unless marker
+
+        closing_fence = /\A {0,3}#{marker[0]}{#{marker.length},}[ \t]*\n?\z/
+        closing_index = body.index { |line| line.match?(closing_fence) }
+        closing_index && body.drop(closing_index + 1).all?(&:blank?)
       end
 
       # Same recognition as the importer, so a table written without outer

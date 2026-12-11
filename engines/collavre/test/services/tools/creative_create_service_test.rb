@@ -101,6 +101,35 @@ module Collavre
         assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
       end
 
+      test "create preserves a quoted code block in an automatically split body" do
+        code = "if ready\n  first\n  second\nend\n"
+        quote = ("```ruby\n" + code + "```\n").lines.map { |line| "> #{line}" }.join
+        markdown = "Example\n\n#{quote}\nAfter the code."
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = Creative.find(result[:id]).children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("blockquote pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "create preserves a standalone fenced example with shorter inner fences" do
+        code = "```ruby\nif ready\n  first\nend\n```\n"
+        markdown = "````markdown\n#{code}`````\n"
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = Creative.find(result[:id])
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
       test "create preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\n[example]: data:image/png;base64,example\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "    #{line}" }.join
