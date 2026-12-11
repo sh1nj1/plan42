@@ -60,7 +60,9 @@ module CollavreTranslation
 
     test "global login policy permits authenticated readers of public translations" do
       Collavre::SystemSetting.create!(key: "creatives_login_required", value: "true")
-      sign_in_as users(:three), password: "password"
+      reader = users(:three)
+      reader.update!(auto_translation_enabled: true)
+      sign_in_as reader, password: "password"
       [ @creative_url, @comment_url ].each do |url|
         [ :get, :post ].each do |method|
           public_send(method, url, params: { lang: "ko" }, xhr: true)
@@ -69,9 +71,9 @@ module CollavreTranslation
       end
     end
 
-    test "public content follows each author setting even when the reader disables translation" do
+    test "public content follows each author setting when the reader enables translation" do
       reader = users(:three)
-      reader.update!(locale: "ko", auto_translation_enabled: false)
+      reader.update!(locale: "ko", auto_translation_enabled: true)
       sign_in_as reader, password: "password"
       [ @creative_url, @comment_url ].each do |url|
         post url
@@ -91,7 +93,21 @@ module CollavreTranslation
         post @comment_url
         assert_response :forbidden
       end
-      refute reader.reload.auto_translation_enabled?
+      assert reader.reload.auto_translation_enabled?
+    end
+
+    test "signed-in readers who opt out cannot load or request public comment translations" do
+      Translation.request!(@comment, "ko").update!(status: "completed", content: "Cached")
+      reader = users(:three)
+      reader.update!(locale: "ko", auto_translation_enabled: false)
+      sign_in_as reader, password: "password"
+
+      assert_no_enqueued_jobs only: TranslateJob do
+        get @comment_url
+        assert_response :forbidden
+        post @comment_url
+        assert_response :forbidden
+      end
     end
 
     test "public page mounts translation for anonymous and disabled readers" do
@@ -160,14 +176,14 @@ module CollavreTranslation
     test "reader page exposes the reader preference to gated templates" do
       get "/creatives", params: { id: @creative.id }
       follow_redirect! if response.redirect?
-      assert_select '[data-comment-translation-reader-enabled-value="false"]', count: 1
+      assert_select '[data-comment-translation-reader-enabled-value="false"][data-comment-translation-reader-public-only-value="true"]', count: 1
       reader = users(:three)
       [ true, false ].each do |enabled|
         reader.update!(auto_translation_enabled: enabled)
         sign_in_as reader, password: "password"
         get "/creatives", params: { id: @creative.id }
         follow_redirect! if response.redirect?
-        assert_select "[data-comment-translation-reader-enabled-value=\"#{enabled}\"]", count: 1
+        assert_select "[data-comment-translation-reader-enabled-value=\"#{enabled}\"][data-comment-translation-reader-public-only-value=\"false\"]", count: 1
       end
     end
 

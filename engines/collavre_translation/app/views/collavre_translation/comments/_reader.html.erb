@@ -1,5 +1,6 @@
 <% if CollavreTranslation.enabled? %>
   <span data-controller="comment-translation-reader"
         data-comment-translation-reader-enabled-value="<%= CollavreTranslation::CreativeTranslationPolicy.enabled?(Current.user) %>"
+        data-comment-translation-reader-public-only-value="<%= Current.user.nil? %>"
         hidden></span>
 <% end %>

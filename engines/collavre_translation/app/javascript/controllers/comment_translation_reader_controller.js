@@ -2,19 +2,21 @@ import { Controller } from "@hotwired/stimulus"
 
 // Shared broadcasts carry inert templates. Only this request-rendered reader
 // controller can mount them, so the author/background user never sets the policy.
-// Reader-gated templates follow this reader's preference; when it is off they stay
-// inert, because the endpoint would only answer 403 for each visible comment.
+// Signed-in readers can opt out of all comment translations. Anonymous readers
+// can hydrate eligible public comments only.
 export default class extends Controller {
-  static values = { enabled: { type: Boolean, default: true } }
+  static values = { enabled: { type: Boolean, default: true }, publicOnly: Boolean }
 
   connect() {
+    if (!this.enabledValue && !this.publicOnlyValue) return
+
     this.observer = new MutationObserver(() => this.hydrate())
     this.observer.observe(document.body, { childList: true, subtree: true })
     this.hydrate()
   }
 
   disconnect() {
-    this.observer.disconnect()
+    this.observer?.disconnect()
   }
 
   hydrate() {
