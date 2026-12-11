@@ -41,6 +41,14 @@ function localeLabels() {
 // Stack of open dialogs so keyboard handling only targets the topmost one.
 const stack = []
 
+// True while an alert/confirm/prompt from this module is up. The dialog is
+// modal, so a pointer event during that time belongs to the dialog — surfaces
+// that dismiss on an outside click (lib/common_popup.js) use this to stay put
+// instead of reading the dialog's own buttons as "outside".
+export function isDialogOpen() {
+  return stack.length > 0
+}
+
 /**
  * Internal modal builder shared by alert/confirm/prompt.
  *

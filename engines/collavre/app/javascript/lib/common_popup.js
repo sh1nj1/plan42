@@ -1,4 +1,5 @@
 import { escapeHtmlText } from './html_escape'
+import { isDialogOpen } from './utils/dialog'
 import visualViewportRect from './viewport_region'
 
 // `renderItem` returns a *markup* string that setItems() assigns to innerHTML,
@@ -369,6 +370,10 @@ export default class CommonPopup {
 
   handleOutsideClick(event) {
     if (!this.element) return
+    // A confirm raised from inside the popup (e.g. removing a system context
+    // from the context list) is appended to <body>, outside this element.
+    // Answering it is not a click away from the popup.
+    if (isDialogOpen()) return
     if (!this.element.contains(event.target)) {
       this.hide('outside')
     }
