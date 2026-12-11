@@ -229,7 +229,7 @@ module Collavre
         # SessionContextResolver strips history from what it is sent. Building
         # the window anyway would let PromptBudget spend the cap on entries and
         # a notice that never leave, shrinking the context that does.
-        return scope.exists? if @agent.supports_session?
+        return session_history?(scope) if @agent.supports_session?
 
         @history_notice = HistoryNotice.new(topic_id: trigger_comment&.topic_id)
         window = ChatHistoryWindow.new(
@@ -244,6 +244,16 @@ module Collavre
         end
 
         window.picks.any? || window.omitted_ids.any? || scope.exists?
+      end
+
+      # A thread has a session of its own, which starts with the first message
+      # posted in the thread — not with the answer a document quote's thread
+      # opens with, which was written in the main chat's session. That answer
+      # is handed over with the trigger (append_trigger_message).
+      def session_history?(scope)
+        return scope.exists? unless trigger_comment&.inline_thread?
+
+        scope.where.not(user_id: @agent.id).exists?.tap { |asked| @thread_session_start = !asked }
       end
 
       def chat_history_scope(creative_id)
@@ -291,6 +301,7 @@ module Collavre
       def append_trigger_message(messages)
         payload_text = ReviewHandler.prepend_context(trigger_payload_text, @original_comment, @agent)
         payload_text = CreativeQuoteContext.prepend_to(payload_text, @original_comment)
+        payload_text = InlineThreadHistory.prepend_to(payload_text, @original_comment, @context, agent: @agent) if @thread_session_start
         payload_text = InlineThreadContext.prepend_to(payload_text, @original_comment, reviewed_by: @agent)
 
         sender_name = @context.dig("sender", "name")

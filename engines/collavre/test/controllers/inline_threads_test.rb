@@ -49,6 +49,47 @@ class InlineThreadsTest < ActionDispatch::IntegrationTest
     assert_select ".comment-item", count: 0
   end
 
+  test "a thread message keeps the passage it was started from and offers to show it" do
+    anchors = [ { kind: "comment", text: "b", ranges: [ { id: @message.id, start: 2, end: 3, text: "b" } ] } ]
+    post creative_comments_path(@creative), params: { comment: {
+      content: "why b?", quoted_comment_id: @message.id, inline_anchor: ANCHOR, quoted_text: "b",
+      review_type: "question", quote_anchors: anchors.to_json
+    } }
+
+    assert_response :created
+    comment = @creative.comments.inline_threads.last
+    assert_equal anchors.map(&:deep_stringify_keys), comment.quote_anchors
+    assert_select ".inline-thread-comment.comment-has-quote-source#comment_#{comment.id}" do |elements|
+      assert_equal @message.id, JSON.parse(elements.first["data-quote-source"])["commentId"]
+      assert_select "button.comment-quoted-block.inline-thread-quote", text: "b"
+    end
+  end
+
+  test "a message quoting a document hosts a thread; its answer's draft shows inside that thread" do
+    section = Creative.create!(user: @user, description: "<p>Section</p>", parent: @creative)
+    quote = @creative.comments.create!(content: "> Section", user: @user, topic: @topic, quoted_creative: section,
+                                       quoted_text: "Section", skip_dispatch: true)
+    task = Task.create!(agent: @agent, creative: @creative, topic_id: @topic.id, name: "Review", status: "done",
+                        trigger_comment_id: quote.id)
+    answer = @creative.comments.create!(content: "Done", user: @agent, task: task, skip_dispatch: true,
+                                        **quote.inline_reply_attributes)
+    set = Collavre::CreativeChangeSet.create!(actor_kind: "agent", origin: "tool", status: "draft", user: @agent,
+                                              task: task, anchor_creative: @creative)
+    set.creative_changes.create!(creative_id: section.id, operation: "update", position: 0,
+                                 before: { "description" => "a" }, after: { "description" => "b" })
+
+    get creative_comments_path(@creative, topic_id: @topic.id)
+
+    assert_response :success
+    assert_select ".comment-item#comment_#{@message.id}[data-thread-host='false']"
+    assert_select ".comment-item#comment_#{quote.id}[data-thread-host='true']" do
+      assert_select ".inline-thread-store #comment_#{answer.id}[data-inline-anchor='message:00000000']" do
+        assert_select ".creative-quote-review[data-proposal-state='draft']"
+      end
+    end
+    assert_select "#comment_#{answer.id}[data-action~='creative-history:applied->inline-threads#changeDecided']"
+  end
+
   test "a malformed anchor is rejected and the anchor cannot be edited afterwards" do
     post creative_comments_path(@creative), params: { comment: { content: "x", quoted_comment_id: @message.id, inline_anchor: "nope" } }
     assert_response :unprocessable_entity

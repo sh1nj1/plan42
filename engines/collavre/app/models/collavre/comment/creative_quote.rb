@@ -24,6 +24,13 @@ module Collavre
         scope :own_turn_messages, -> {
           review_messages.or(where.not(quoted_creative_id: nil)).or(where.not(inline_anchor: nil))
         }
+
+        # Messages answered as a document-quote turn: the quotes themselves
+        # and what is posted in the thread of one (#creative_quote_source).
+        scope :creative_quote_turns, -> {
+          quotes = unscoped.where.not(quoted_creative_id: nil).select(:id)
+          where.not(quoted_creative_id: nil).or(where.not(inline_anchor: nil).where(quoted_comment_id: quotes))
+        }
       end
 
       class_methods do
@@ -35,8 +42,21 @@ module Collavre
         end
       end
 
+      # The document quote this message speaks for: its own, or the one whose
+      # thread it was posted in — a thread on a quote carries on about the
+      # same passage, so its follow-ups are reviews of and questions about it.
+      def creative_quote_source
+        return self if quoted_creative_id.present?
+
+        quoted_comment if inline_thread? && quoted_comment&.quoted_creative_id.present?
+      end
+
       def creative_quote?
-        quoted_creative_id.present?
+        creative_quote_source.present?
+      end
+
+      def creative_quote_target
+        creative_quote_source&.quoted_creative
       end
 
       def creative_review_message?

@@ -313,6 +313,29 @@ describe('clicking a quote', () => {
     }
   })
 
+  test('the passage a thread message was started from is highlighted in its message', () => {
+    const anchors = [{ kind: 'comment', text: 'hello', ranges: [{ id: 50, start: 11, end: 16, text: 'hello' }] }]
+    const source = document.querySelector('.comment-item[data-comment-id="50"]')
+    source.classList.add('comment-has-quote-source')
+    source.dataset.quoteSource = JSON.stringify({ creativeId: 1, anchors: [] })
+    source.querySelector('.comment-content').insertAdjacentHTML('beforeend', `
+      <div class="inline-thread-ui inline-thread-panel">
+        <div class="inline-thread-comment comment-has-quote-source"
+             data-quote-source='${JSON.stringify({ commentId: 50, text: 'Agent said hello there', anchors })}'>
+          <button type="button" class="comment-quoted-block inline-thread-quote">hello</button>
+          <div class="inline-thread-content"><blockquote>said</blockquote></div>
+        </div>
+      </div>`)
+
+    click(source.querySelector('.inline-thread-quote'))
+    expect(painted()).toEqual(['hello'])
+    expect(source.classList).toContain(SOURCE_CLASS)
+
+    // A blockquote written in the thread is not one of the message's quotes.
+    click(source.querySelector('.inline-thread-content blockquote'))
+    expect(activeQuoteSource().trigger).toBe(source.querySelector('.inline-thread-quote'))
+  })
+
   test('clicking the same quote again clears it', () => {
     click(quote)
     click(quote)

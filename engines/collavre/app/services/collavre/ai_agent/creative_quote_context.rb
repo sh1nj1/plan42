@@ -14,14 +14,16 @@ module Collavre
       MAX_SCAN = 200
 
       def self.prepend_to(text, comment)
-        return text unless comment&.creative_quote? && comment.quoted_creative
+        return text unless comment&.creative_quote_target
 
         "#{new(comment).text}\n\n#{text}"
       end
 
       def initialize(comment)
         @comment = comment
-        @creative = comment.quoted_creative
+        # A follow-up in the quote's thread is about the passage the quote selected.
+        @quote = comment.creative_quote_source
+        @creative = @quote.quoted_creative
       end
 
       def text
@@ -39,7 +41,7 @@ module Collavre
       end
 
       def locate
-        needle = @comment.quoted_text.to_s.squish
+        needle = @quote.quoted_text.to_s.squish
         return if needle.blank?
 
         candidates.each do |creative|

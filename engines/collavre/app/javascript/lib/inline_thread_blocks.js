@@ -8,6 +8,14 @@
 
 export const UI_CLASS = 'inline-thread-ui'
 
+// The anchor of a thread on the message as a whole — the conversation a
+// document quote opens (Comment::InlineThread::MESSAGE_ANCHOR).
+export const MESSAGE_KEY = 'message:00000000'
+
+export function messageBlock(content) {
+  return { element: content, path: 'message', hash: '00000000', text: '', key: MESSAGE_KEY, whole: true }
+}
+
 const SKIPPED = `button, input, select, textarea, .${UI_CLASS}`
 const LISTS = new Set(['ul', 'ol'])
 const SIMPLE_TAG = /^[a-z0-9]+$/

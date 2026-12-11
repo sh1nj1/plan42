@@ -16,7 +16,7 @@ jest.unstable_mockModule('../../lib/utils/markdown', () => ({
 }))
 
 const { default: InlineThreadsController, resetInlineThreadStates } = await import('../inline_threads_controller')
-const { hashText } = await import('../../lib/inline_thread_blocks')
+const { hashText, MESSAGE_KEY } = await import('../../lib/inline_thread_blocks')
 const { highlightComment } = await import('../comments/comment_highlight')
 
 const I18N = {
@@ -25,6 +25,8 @@ const I18N = {
   thread_label: 'Thread (%{count})', open_thread: 'Open thread (%{count})', applied_mark: 'Applied',
   detached_title: 'Detached threads', detached_hint: 'gone', send_failed: 'send failed',
   action_failed: 'action failed', applied: 'applied!', rejected: 'rejected!', stale_confirm: 'stale?',
+  ask_message_placeholder: 'Follow up…', review_message_placeholder: 'Change the document…',
+  selection_label: 'Selected passage', remove_selection: 'Remove passage', start_thread: 'Thread',
 }
 
 const BODY = '<p>Intro</p><ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul>' +
@@ -51,8 +53,9 @@ function threadComment(id, anchor, { content = 'hi **x**', userId = 1, ai = fals
             </div>${body}</div>`
 }
 
-function messageHtml({ body = BODY, comments = '', ai = true, rendered = true, contentClass = '' } = {}) {
-  return `<div class="comment-item" id="comment_2" data-controller="inline-threads" data-comment-id="2" data-ai-user="${ai}">
+function messageHtml({ body = BODY, comments = '', ai = true, rendered = true, contentClass = '', host = false, userId = 7 } = {}) {
+  return `<div class="comment-item" id="comment_2" data-controller="inline-threads" data-comment-id="2" data-ai-user="${ai}"
+               data-thread-host="${host}" data-user-id="${userId}">
       <div class="comment-content ${contentClass}"${rendered ? ' data-rendered="true"' : ''}>${body}</div>
       <div class="inline-thread-store" id="inline_threads_2" hidden data-inline-threads-target="store"
            data-comments-url="/creatives/1/comments" data-i18n='${JSON.stringify(I18N)}'>${comments}</div>
@@ -504,11 +507,26 @@ describe('InlineThreadsController', () => {
       expect(options.body.has('force')).toBe(false)
       expect(confirmDialog).not.toHaveBeenCalled()
       expect(toasts).toEqual([ 'applied!' ])
-      // The message is the new version, and the thread is still open on its block.
+      // The message is the new version; applying ended the thread, which is
+      // folded back into its badge and opens again from it.
       const moved = key('ul1/li2', 'three')
+      expect(panel()).toBeNull()
+      const badge = blockOf(moved).querySelector('.inline-thread-badge')
+      expect(badge.textContent).toBe('💬 1 · ✓ Applied')
+      badge.click()
       expect(panel().parentElement).toBe(blockOf(moved))
       expect(panel().querySelector('[data-proposal-state="applied"]')).not.toBeNull()
-      expect(blockOf(moved).querySelector('.inline-thread-badge').textContent).toBe('💬 1 · ✓ Applied')
+    })
+
+    test('applies a proposal of a thread whose block is gone', async () => {
+      await mount({ comments: threadComment(10, 'ol9/li9:deadbeef', { proposal: 'pending' }) })
+      csrfFetch.mockResolvedValue(response(true, { text: '' }))
+
+      message().querySelector('.inline-thread-detached .inline-proposal-apply').click()
+      await settle()
+
+      expect(toasts).toEqual([ 'applied!' ])
+      expect(message().querySelector('.inline-thread-detached')).not.toBeNull()
     })
 
     test('keeps the page as it is when the answer is not this message', async () => {
@@ -541,6 +559,7 @@ describe('InlineThreadsController', () => {
       expect(csrfFetch.mock.calls[0][1].body.get('force')).toBe('true')
 
       // The page still shows it as pending, the server knows better.
+      await open(TWO)
       apply().dataset.stale = 'false'
       csrfFetch.mockReset()
       csrfFetch.mockResolvedValueOnce(response(false, { status: 409, json: { error: 'changed meanwhile' } }))
@@ -575,6 +594,204 @@ describe('InlineThreadsController', () => {
       apply().click()
       await settle()
       expect(alertDialog).toHaveBeenCalledWith('not yours')
+    })
+  })
+
+  describe('a passage selected in the message', () => {
+    const textOf = anchor => blockOf(anchor).firstChild
+    const quote = (overrides = {}) => ({
+      text: 'tw', ranges: [ { id: 2, start: 14, end: 16, text: 'tw' } ], type: 'question', ...overrides,
+      node: 'node' in overrides ? overrides.node : textOf(TWO),
+    })
+    const chip = () => panel().querySelector('.inline-thread-selection')
+
+    test('opens the thread of its block with the passage attached to the next message', async () => {
+      await mount()
+
+      expect(controller().quoteSelection(quote())).toBe(true)
+
+      expect(panel().parentElement).toBe(blockOf(TWO))
+      expect(panel().dataset.mode).toBe('ask')
+      expect(document.activeElement).toBe(input())
+      expect(chip().querySelector('.inline-thread-selection-text').textContent).toBe('tw')
+      expect(chip().querySelector('.inline-thread-selection-text').title).toBe('Selected passage')
+      expect(chip().nextElementSibling).toBe(panel().querySelector('form'))
+
+      csrfFetch.mockResolvedValue(response(true, { text: '' }))
+      await send('why?')
+
+      const sent = Object.fromEntries(csrfFetch.mock.calls[0][1].body)
+      expect(JSON.parse(sent['comment[quote_anchors]'])).toEqual([
+        { kind: 'comment', text: 'tw', ranges: [ { id: 2, start: 14, end: 16, text: 'tw' } ] },
+      ])
+      expect(sent['comment[quoted_text]']).toBe('two')
+      // Sent once: the next message of the thread is no longer about the passage.
+      expect(chip()).toBeNull()
+      await send('and?')
+      expect(csrfFetch.mock.calls[1][1].body.has('comment[quote_anchors]')).toBe(false)
+    })
+
+    test('asks for a revision when picked as a review, from an element as well', async () => {
+      await mount()
+
+      expect(controller().quoteSelection(quote({ node: blockOf(TWO), type: 'review' }))).toBe(true)
+
+      expect(panel().dataset.mode).toBe('review')
+    })
+
+    test('a newer selection replaces the pending one, and it can be dropped', async () => {
+      await mount()
+      controller().quoteSelection(quote())
+      controller().quoteSelection(quote({ text: 'wo' }))
+
+      expect(message().querySelectorAll('.inline-thread-selection')).toHaveLength(1)
+      expect(chip().textContent).toContain('wo')
+
+      chip().querySelector('.inline-thread-selection-remove').click()
+      expect(chip()).toBeNull()
+      csrfFetch.mockResolvedValue(response(true, { text: '' }))
+      await send('plain')
+      expect(csrfFetch.mock.calls[0][1].body.has('comment[quote_anchors]')).toBe(false)
+    })
+
+    test('stays with its thread when the message is rendered anew', async () => {
+      await mount()
+      controller().quoteSelection(quote())
+
+      content().innerHTML = '<p>Intro</p><ul><li>one</li><li>two!</li></ul>'
+      await settle()
+
+      expect(panel().parentElement).toBe(blockOf(key('ul1/li2', 'two!')))
+      expect(chip().textContent).toContain('tw')
+    })
+
+    test.each([
+      [ 'outside every block', () => message() ],
+      [ 'in thread UI', () => panel() ],
+      [ 'nowhere', () => null ],
+    ])('is left to the caller when it is %s', async (_name, node) => {
+      await mount()
+      await open(TWO)
+
+      expect(controller().quoteSelection(quote({ node: node() }))).toBe(false)
+    })
+
+    test('is left to the caller before the message is decorated', async () => {
+      await mount({ rendered: false })
+
+      expect(controller().quoteSelection(quote({ node: content() }))).toBe(false)
+    })
+  })
+
+  describe('the thread of a document quote', () => {
+    const QUOTE = '<blockquote>the passage</blockquote><p>please shorten</p>'
+    const host = (options = {}) => ({ body: QUOTE, ai: false, host: true, userId: 1, ...options })
+    const badge = () => Array.from(content().children).find(child => child.matches('.inline-thread-badge--message'))
+    const wholePanel = () => Array.from(content().children).find(child => child.dataset.blockKey === MESSAGE_KEY && child.matches('.inline-thread-panel'))
+
+    test('is offered at the end of the message before anyone answered', async () => {
+      await mount(host())
+
+      expect(badge().textContent).toBe('💬 Thread')
+      expect(content().lastElementChild).toBe(badge())
+
+      badge().click()
+      expect(content().lastElementChild).toBe(wholePanel())
+      expect(wholePanel().previousElementSibling).toBe(badge())
+      // A review here revises the document, whoever wrote the quote.
+      expect(Array.from(wholePanel().querySelectorAll('.inline-thread-mode-btn')).map(b => b.dataset.mode)).toEqual([ 'ask', 'review' ])
+      expect(input().placeholder).toBe('Follow up…')
+      wholePanel().querySelector('[data-mode="review"]').click()
+      expect(input().placeholder).toBe('Change the document…')
+      // The blocks of the quote itself only take questions.
+      expect(Array.from(hover(content().querySelector('p')).children).map(b => b.dataset.mode)).toEqual([ 'ask' ])
+    })
+
+    test('posts follow-ups on the message as a whole, continuing its thread', async () => {
+      await mount(host({ comments: threadComment(10, MESSAGE_KEY, { userId: 9, ai: true, root: 10 }) }))
+      badge().click()
+      csrfFetch.mockResolvedValue(response(true, { text: '' }))
+
+      await send('shorter still')
+
+      expect(Object.fromEntries(csrfFetch.mock.calls[0][1].body)).toEqual({
+        'comment[content]': 'shorter still', 'comment[quoted_comment_id]': '2', 'comment[inline_anchor]': MESSAGE_KEY,
+        'comment[inline_root_id]': '10', 'comment[review_type]': 'question',
+      })
+      expect(message().querySelector('.inline-thread-detached')).toBeNull()
+    })
+
+    test('opens for its author when the answer arrives, until they close it', async () => {
+      await mount(host())
+
+      store().insertAdjacentHTML('beforeend', threadComment(10, MESSAGE_KEY, { userId: 9, ai: true, content: '...' }))
+      await settle()
+
+      expect(wholePanel().querySelector('#comment_10')).not.toBeNull()
+      expect(badge().textContent).toBe('💬 1')
+      expect(wholePanel().previousElementSibling).toBe(badge())
+
+      wholePanel().querySelector('.inline-thread-close').click()
+      store().insertAdjacentHTML('beforeend', threadComment(11, MESSAGE_KEY, { userId: 9, ai: true }))
+      await settle()
+      expect(wholePanel()).toBeUndefined()
+      expect(badge().textContent).toBe('💬 2')
+    })
+
+    test.each([
+      [ 'someone else', host({ userId: 5 }), MESSAGE_KEY ],
+      [ 'a message that quotes no document', host({ host: false }), MESSAGE_KEY ],
+      [ 'an answer in a block thread', host(), key('p1', 'please shorten') ],
+    ])('stays folded for %s', async (_name, options, anchor) => {
+      await mount(options)
+
+      store().insertAdjacentHTML('beforeend', threadComment(10, anchor, { userId: 9, ai: true }))
+      await settle()
+
+      expect(message().querySelector('.inline-thread-panel')).toBeNull()
+      expect(message().querySelector('.inline-thread-badge').textContent).toBe('💬 1')
+    })
+
+    test('comes back open when the message is rendered anew', async () => {
+      await mount(host({ comments: threadComment(10, MESSAGE_KEY, { userId: 9, ai: true }) }))
+      badge().click()
+
+      content().innerHTML = QUOTE
+      await settle()
+
+      expect(wholePanel().querySelector('#comment_10')).not.toBeNull()
+    })
+
+    test('folds when its document review is approved, and marks the badge', async () => {
+      const card = '<div class="creative-quote-review" data-proposal-state="draft"><button class="approve"></button></div>'
+      const answer = threadComment(10, MESSAGE_KEY, { userId: 9, ai: true })
+        .replace('inline-thread:reveal->inline-threads#revealLinked', 'creative-history:applied->inline-threads#changeDecided')
+        .replace(/<\/div>$/, `${card}</div>`)
+      await mount(host({ comments: answer }))
+      badge().click()
+      const decide = detail => wholePanel().querySelector('.approve')
+        .dispatchEvent(new CustomEvent('creative-history:applied', { bubbles: true, detail }))
+
+      decide({ status: 'rejected' })
+      expect(wholePanel()).toBeDefined()
+      expect(wholePanel().querySelector('.creative-quote-review').dataset.proposalState).toBe('rejected')
+      expect(badge().textContent).toBe('💬 1')
+
+      decide(undefined)
+      expect(wholePanel().querySelector('.creative-quote-review').dataset.proposalState).toBe('rejected')
+
+      decide({ status: 'applied' })
+      expect(wholePanel()).toBeUndefined()
+      expect(badge().textContent).toBe('💬 1 · ✓ Applied')
+    })
+
+    test('a decision reported from outside a review card only refreshes the badges', async () => {
+      await mount(host({ comments: threadComment(10, MESSAGE_KEY, { userId: 9, ai: true }) }))
+      const comment = document.getElementById('comment_10')
+
+      controller().changeDecided({ detail: { status: 'applied' }, target: comment, currentTarget: comment })
+
+      expect(badge().textContent).toBe('💬 1')
     })
   })
 

@@ -314,6 +314,8 @@ describe('FormController - Review Quote Chips', () => {
     container.querySelector('#comments-popup').appendChild(comment)
     const commentController = Object.create(CommentController.prototype)
     Object.defineProperty(commentController, 'element', { value: comment })
+    // A message without inline threads: its passage is quoted through the composer.
+    Object.defineProperty(commentController, 'application', { value: application })
     commentController.findFormController = () => controller
     const selection = window.getSelection()
     const range = document.createRange()
@@ -367,6 +369,7 @@ describe('FormController - Review Quote Chips', () => {
       popupEl.appendChild(comment)
       commentController = Object.create(CommentController.prototype)
       Object.defineProperty(commentController, 'element', { value: comment })
+      Object.defineProperty(commentController, 'application', { value: application })
       commentController.findFormController = () => controller
       controller.textareaTarget.scrollIntoView = jest.fn()
     })
@@ -453,7 +456,7 @@ describe('FormController - Review Quote Chips', () => {
         commentController.handleMouseUp()
 
         expect(commentController._pendingQuoteText).toBe('Selected message')
-        expect(commentController._pendingQuoteRanges).toEqual([{ id: 42, start: 0, end: 16, text: 'Selected message' }])
+        expect(commentController._pendingQuote.ranges).toEqual([{ id: 42, start: 0, end: 16, text: 'Selected message' }])
         expect(commentController._quotePopup.element.style.display).toBe('block')
       } finally {
         window.getSelection().removeAllRanges()

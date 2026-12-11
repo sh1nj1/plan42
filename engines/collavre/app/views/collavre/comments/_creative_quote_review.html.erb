@@ -3,7 +3,7 @@
 <% scope_creative = review.scope_creative %>
 <% if scope_creative %>
   <% out_of_scope = review.out_of_scope_ids %>
-  <div class="creative-quote-review" data-controller="creative-history comments--creative-quote-review"
+  <div class="creative-quote-review" data-proposal-state="<%= review.change_set.status %>" data-controller="creative-history comments--creative-quote-review"
        data-action="creative-history:applied->comments--creative-quote-review#applied"
        data-comments--creative-quote-review-reject-placeholder-value="<%= t('collavre.comments.creative_quote.reject_reason_placeholder') %>">
     <details class="creative-history-detail" open data-controller="creative-history-detail"
