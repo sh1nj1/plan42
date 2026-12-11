@@ -160,6 +160,25 @@ class MarkdownImporterTest < ActiveSupport::TestCase
     assert_no_match(/data:image\/png;base64/, image_creative.description, "Raw data URI must not survive import")
   end
 
+  test "an unclosed fence preserves literal image definitions without overriding real references" do
+    user = users(:one)
+    parent = Creative.create!(user: user, description: "Parent")
+    png_b64 = Base64.strict_encode64("\x89PNG\r\n\x1A\n" + "x" * 64)
+    markdown = <<~MD
+      ![pic][p]
+
+      [p]: data:image/png;base64,#{png_b64}
+
+      ~~~markdown
+      [p]: data:image/png;base64,AAAA
+    MD
+
+    image, code = MarkdownImporter.import(markdown, parent: parent, user: user)
+
+    assert_match(%r{<img[^>]+/rails/active_storage/}, image.reload.description)
+    assert_equal "[p]: data:image/png;base64,AAAA\n", Nokogiri::HTML.fragment(code.description).at_css("pre > code").text
+  end
+
   test "imports angle-bracket reference-style data-URI image definitions as attachments" do
     user = users(:one)
     parent = Creative.create!(user: user, description: "Parent")

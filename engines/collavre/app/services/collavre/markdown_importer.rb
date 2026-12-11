@@ -3,6 +3,8 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
+    CODE_FENCE_REGEX = /^(\s*)(`{3,}|~{3,})(.*)$/
+
     def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_blocks: false)
       lines = content.to_s.lines
       blocks = preserve_blocks ? MarkdownImportBlocks.find(content) : {}
@@ -45,7 +47,7 @@ module Collavre
         end
 
         # Handle fenced code blocks (``` or ~~~)
-        if (fence_match = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/))
+        if (fence_match = line.match(CODE_FENCE_REGEX))
           code_html, i = fenced_code_block(lines, i, fence_match)
           created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, progress: progress)
           next
@@ -95,21 +97,19 @@ module Collavre
     end
 
     def self.fenced_code_block(lines, index, fence_match)
-      marker = fence_match[2]
-      language = fence_match[3].strip
-      code_lines = []
-      index += 1
-      while index < lines.size
-        line = lines[index]
-        index += 1
-        closing_marker = line[/^\s*(`{3,}|~{3,})\s*$/, 1]
-        break if closing_marker&.start_with?(marker)
-
-        code_lines << line
-      end
-      [ build_code_block_html(code_lines.join, language), index ]
+      closing_index = code_fence_end(lines, index, fence_match[2])
+      code = lines[(index + 1)...closing_index].join
+      [ build_code_block_html(code, fence_match[3].strip), closing_index + 1 ]
     end
     private_class_method :fenced_code_block
+
+    def self.code_fence_end(lines, index, marker)
+      ((index + 1)...lines.size).find do |line_index|
+        closing_marker = lines[line_index][/^\s*(`{3,}|~{3,})\s*$/, 1]
+        closing_marker&.start_with?(marker)
+      end || lines.size
+    end
+    private_class_method :code_fence_end
 
     def self.render_preserved_block(block, lines, index)
       end_line = block.source_position[:end_line]
@@ -129,11 +129,12 @@ module Collavre
       # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
       # images survive the import path and resolve to attachments downstream
       # (mirrors MarkdownConverter#markdown_to_html).
-      indented_blocks = blocks.select { |_, block| block.type == :code_block }
-      code_end = 0
+      literal_end = 0
       lines.each_with_index do |ln, index|
-        code_end = indented_blocks[index].source_position[:end_line] if indented_blocks.key?(index)
-        next if index < code_end
+        next if index < literal_end
+
+        literal_end = literal_block_end(lines, index, blocks[index])
+        next if index < literal_end
 
         if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
           image_refs[$1] = ($2 || $3).strip
@@ -145,6 +146,14 @@ module Collavre
       image_refs
     end
     private_class_method :extract_data_image_references!
+
+    def self.literal_block_end(lines, index, block)
+      return block.source_position[:end_line] if %i[code_block html_block].include?(block&.type)
+
+      fence = lines[index].match(CODE_FENCE_REGEX)
+      fence ? code_fence_end(lines, index, fence[2]) + 1 : index
+    end
+    private_class_method :literal_block_end
 
     def self.render_fragment(fragment, image_refs, reference_definitions)
       source = [ fragment, reference_definitions.presence ].compact.join("\n\n")

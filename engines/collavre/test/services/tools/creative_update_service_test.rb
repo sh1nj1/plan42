@@ -92,6 +92,20 @@ module Collavre
         assert_equal "After the table.", Collavre::HtmlText.plain(children.last.description)
       end
 
+      test "update preserves image definitions inside fenced code in an automatically split body" do
+        code = "[example]: data:image/png;base64,AAAA\n```\n[other]: <data:image/png;base64,BBBB>\n"
+        markdown = "Example\n\n~~~markdown\n# Reference example\n#{code}~~~\n\nAfter the code."
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = @creative.reload.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal "# Reference example\n#{code}", Nokogiri::HTML.fragment(children.first.description).at_css("pre > code.language-markdown").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
       test "update preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
