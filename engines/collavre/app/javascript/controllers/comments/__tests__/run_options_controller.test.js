@@ -148,13 +148,31 @@ describe('comments--run-options', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
   })
 
-  test('closes on outside click and topic change', async () => {
+  test('closes on outside click', async () => {
     toggle().click()
     await tick(30)
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  test('stays open and shows the resolved topic when the chat finishes loading', async () => {
+    localStorage.setItem(`${STORAGE_PREFIX}8:user:1`, JSON.stringify({ reasoning_effort: 'high' }))
+    const panel = popup.querySelector('[data-comments--run-options-target="panel"]')
+    const items = () => Array.from(popup.querySelectorAll('[data-popup-list] li'), (item) => item.textContent)
+
     toggle().click()
+    await tick(30)
+    expect(items()[0]).toBe('✓ Agent default')
+
     switchTopic(8)
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    expect(panel.style.display).toBe('block')
+    expect(items()).toEqual(['Agent default', '✓ high', 'max — Claude only'])
+
+    // A closed panel is left alone until it is opened again.
+    toggle().click()
+    switchTopic(9)
+    expect(panel.style.display).toBe('none')
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
   })
 

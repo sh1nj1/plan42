@@ -43,11 +43,16 @@ export default class extends Controller {
     this.popup.removeEventListener('comments--topics:token-usage-changed', this.handleUsageChange)
   }
 
+  // The topics controller announces a selection whenever one resolves, not
+  // only when the user picks a topic: opening a chat fires it once the topics
+  // and messages have loaded. A panel opened during that load must stay up, so
+  // it is refreshed in place for the new topic instead of being closed. (A
+  // topic the user clicks closes it anyway, as any outside click does.)
   handleTopicChange(event) {
-    this.menu.hide()
     this.topicId = event.detail?.topicId || null
     this.mainTopicId = event.detail?.mainTopicId || null
     this.restore()
+    if (this.menu.isOpen()) this.renderMenu()
     this.refreshUsage()
   }
 
@@ -138,6 +143,14 @@ export default class extends Controller {
       if (sameAnchor) return
     }
     this.anchor = anchor
+    this.renderMenu()
+    this.menu.showAt(elementAnchor(this.anchor))
+    this.anchor.setAttribute('aria-expanded', 'true')
+    this.anchor.focus()
+    this.refreshUsage()
+  }
+
+  renderMenu() {
     const items = Array.from(this.effortTarget.options, (option) => {
       const label = document.createElement('span')
       label.textContent = `${option.selected ? '✓ ' : ''}${option.textContent}`
@@ -145,10 +158,6 @@ export default class extends Controller {
     })
     this.menu.setItems(items)
     this.menu.setActiveIndex(this.effortTarget.selectedIndex)
-    this.menu.showAt(elementAnchor(this.anchor))
-    this.anchor.setAttribute('aria-expanded', 'true')
-    this.anchor.focus()
-    this.refreshUsage()
   }
 
   keepOpen(event) {
