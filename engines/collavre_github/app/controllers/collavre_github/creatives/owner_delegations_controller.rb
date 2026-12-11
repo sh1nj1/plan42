@@ -23,7 +23,7 @@ module CollavreGithub
         end
 
         account.with_lock do
-          link = account.repository_links.where(creative: @origin).find_by!(repository_full_name: repository)
+          link = account.repository_links.where(creative: @origin).lock.find_by!(repository_full_name: repository)
           link.update!(owner_delegation_enabled: enabled)
         end
         render json: { enabled: enabled }

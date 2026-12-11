@@ -361,7 +361,8 @@ module CollavreGithub
         webhook_hook_id: 77,
         markdown_sync_enabled: true,
         markdown_root_creative: @creative.effective_origin,
-        sync_branch: "docs"
+        sync_branch: "docs",
+        owner_delegation_enabled: true
       )
       sign_in_as(@user)
 
@@ -392,6 +393,7 @@ module CollavreGithub
       assert_not existing.markdown_sync_enabled?
       assert_equal @creative.effective_origin, existing.markdown_root_creative
       assert_equal "docs", existing.sync_branch
+      assert existing.owner_delegation_enabled?
     end
 
     test "failed hook refresh rolls a canonical collision merge back" do
@@ -437,7 +439,7 @@ module CollavreGithub
       assert_equal "canonical-secret", canonical.webhook_secret
     end
 
-    test "canonical collision keeps the verified account and anchor secret" do
+    test "canonical collision keeps the verified account and anchor secret and resets delegation" do
       stale = CollavreGithub::RepositoryLink.create!(
         creative: @creative.effective_origin,
         github_account: @account,
@@ -452,7 +454,8 @@ module CollavreGithub
         github_account: other_account,
         repository_full_name: "testuser/repo1",
         repository_id: 101,
-        webhook_secret: "other-secret"
+        webhook_secret: "other-secret",
+        owner_delegation_enabled: true
       )
       sign_in_as(@user)
 
@@ -477,6 +480,7 @@ module CollavreGithub
       assert_not CollavreGithub::RepositoryLink.exists?(stale.id)
       canonical.reload
       assert_equal @account, canonical.github_account
+      assert_not canonical.owner_delegation_enabled?
       assert_equal "active-secret", canonical.webhook_secret
       assert_equal "testuser/repo1", canonical.repository_full_name
     end

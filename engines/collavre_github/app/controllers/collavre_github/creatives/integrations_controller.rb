@@ -207,14 +207,18 @@ module CollavreGithub
                     .first
                 end
 
-                unless link
+                if link
+                  link.lock!
+                  if link.github_account_id != account.id
+                    link.update!(github_account: account, owner_delegation_enabled: false)
+                  end
+                else
                   link = @origin.github_repository_links.create!(
                     github_account: account,
                     repository_full_name: live_identity.full_name,
                     repository_id: live_identity.id
                   )
                 end
-                link.update!(github_account: account) if link.github_account_id != account.id
 
                 if toggle_present
                   enabled = toggle_enabled
