@@ -15,6 +15,13 @@ export function fetchCommentRequest(url, { method, body }) {
   })
 }
 
+export function buildCommentRequest(creativeId, body, editingId) {
+  const collectionUrl = `/creatives/${creativeId}/comments`
+  const url = editingId ? `${collectionUrl}/${editingId}` : collectionUrl
+  const method = editingId ? 'PATCH' : 'POST'
+  return () => fetchCommentRequest(url, { method, body })
+}
+
 // The controller owns the existing retry flag and resets it when its UI settles.
 // Keep refresh effects limited to HEAD; comment responses do not rotate the token.
 export function parseCommentRequestResponse(response, retry, retryState) {

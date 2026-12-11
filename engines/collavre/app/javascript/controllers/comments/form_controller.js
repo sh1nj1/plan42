@@ -3,7 +3,7 @@ import { getDragKind } from '../../lib/dnd/envelope'
 import { Controller } from '@hotwired/stimulus'
 import { renderMarkdownInContainer } from '../../lib/utils/markdown'
 import { wrapHtmlInCodeBlocks } from '../../lib/html_code_block_wrapper'
-import { fetchCommentRequest, parseCommentRequestResponse } from './comment_form_request'
+import { buildCommentRequest, parseCommentRequestResponse } from './comment_form_request'
 import ReviewQuotesStore from './review_quotes_store'
 import FormDraftManager from './form_draft_manager'
 import { appendRunOptions } from './run_options_controller'
@@ -448,15 +448,8 @@ export default class extends Controller {
     }
     this._appendPendingReview(formData)
 
-    let url = `/creatives/${this.creativeId}/comments`
-    let method = 'POST'
-    if (submittedEditingId) {
-      url += `/${submittedEditingId}`
-      method = 'PATCH'
-    }
-
     let settlementUi = Promise.resolve()
-    const doFetch = () => fetchCommentRequest(url, { method, body: formData })
+    const doFetch = buildCommentRequest(this.creativeId, formData, submittedEditingId)
 
     doFetch()
       .then((response) => parseCommentRequestResponse(response, doFetch, this))
@@ -968,8 +961,7 @@ export default class extends Controller {
     const effectiveTopicId = this.currentTopicId || this._mainTopicId
     if (effectiveTopicId) formData.append('comment[topic_id]', effectiveTopicId)
 
-    const url = `/creatives/${this.creativeId}/comments`
-    const doFetch = () => fetchCommentRequest(url, { method: 'POST', body: formData })
+    const doFetch = buildCommentRequest(this.creativeId, formData)
 
     this.focusTextarea({ explicit: true })
     // Returned so the slide chat (review_quote_suspension) can tell when it settles.
