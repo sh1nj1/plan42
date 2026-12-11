@@ -118,6 +118,39 @@ module CollavreOpenclaw
       assert_equal "Topic scoped proactive message", comment.content
     end
 
+    test "a proactive message from a thread session lands in that thread" do
+      topic = Collavre::Topic.create!(creative: @creative, user: @owner, name: "Plan")
+      message = @creative.comments.create!(content: "- a\n- b", user: @user, topic: topic, skip_dispatch: true)
+      root = @creative.comments.create!(content: "why b?", user: @owner, quoted_comment: message,
+                                        inline_anchor: "ul1/li2:0a1b2c3d", review_type: :question, skip_dispatch: true)
+
+      CallbackProcessorJob.perform_now(@user.id, {
+        "type" => "proactive", "creative_id" => @creative.id, "content" => "One more thing about b",
+        "context" => { "creative_id" => @creative.id, "thread_id" => topic.id, "inline_root_id" => root.id }
+      })
+
+      comment = @creative.comments.order(:id).last
+      assert_equal "One more thing about b", comment.content
+      assert_equal [ message.id, root.id, root.inline_anchor ],
+                   [ comment.quoted_comment_id, comment.inline_root_id, comment.inline_anchor ]
+      assert_equal topic, comment.topic
+      assert_not_includes @creative.comments.main_stream, comment
+    end
+
+    test "a proactive message whose thread is gone falls back to the topic" do
+      topic = Collavre::Topic.create!(creative: @creative, user: @owner, name: "Plan")
+
+      CallbackProcessorJob.perform_now(@user.id, {
+        "type" => "proactive", "creative_id" => @creative.id, "content" => "Orphaned thread message",
+        "context" => { "creative_id" => @creative.id, "thread_id" => topic.id, "inline_root_id" => 999_999_999 }
+      })
+
+      comment = @creative.comments.order(:id).last
+      assert_equal "Orphaned thread message", comment.content
+      assert_equal topic, comment.topic
+      assert_nil comment.inline_anchor
+    end
+
     test "creates response comment in topic when context uses topic_id" do
       topic = Collavre::Topic.create!(creative: @creative, user: @owner, name: "Talk to Vrex")
 

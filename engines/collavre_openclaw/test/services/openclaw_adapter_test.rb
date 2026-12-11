@@ -370,6 +370,25 @@ module CollavreOpenclaw
       assert_includes session_key, "topic:789"
     end
 
+    test "an inline thread gets a session of its own, apart from the main chat and other threads" do
+      user = build_test_user(gateway_url: "https://test-gateway.com", email: "bot@example.com")
+      creative = Struct.new(:id).new(100)
+      comment_type = Struct.new(:id, :topic_id, :inline_root_id)
+      key_for = lambda do |comment|
+        OpenclawAdapter.new(user: user, system_prompt: "", context: { creative: creative, comment: comment }).session_key
+      end
+
+      main = key_for.call(comment_type.new(42, 789, nil))
+      thread = key_for.call(comment_type.new(43, 789, 43))
+      follow_up = key_for.call(comment_type.new(44, 789, 43))
+      other_thread = key_for.call(comment_type.new(45, 789, 45))
+
+      assert_equal "agent:bot:collavre:#{user.id}:creative:100:topic:789", main
+      assert_equal "#{main}:inline:43", thread
+      assert_equal thread, follow_up
+      assert_equal "#{main}:inline:45", other_thread
+    end
+
     test "session key does not include topic when comment has no topic_id" do
       user = build_test_user(gateway_url: "https://test-gateway.com", email: "bot@example.com")
 

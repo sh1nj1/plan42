@@ -30,6 +30,14 @@ module CollavreOpenclaw
       assert_equal 200, result[:topic_id]
     end
 
+    test "parse_session_key extracts the inline thread of a thread session" do
+      result = ProactiveMessageHandler.parse_session_key("agent:ai-bot:collavre:42:creative:100:topic:200:inline:300")
+
+      assert_equal 100, result[:creative_id]
+      assert_equal 200, result[:topic_id]
+      assert_equal 300, result[:inline_root_id]
+    end
+
     test "parse_session_key handles missing topic" do
       key = "agent:main:collavre:1:creative:55"
       result = ProactiveMessageHandler.parse_session_key(key)
@@ -120,6 +128,22 @@ module CollavreOpenclaw
 
       # Buffer should be cleaned up
       assert_nil @handler.instance_variable_get(:@buffers)["run-2"]
+    end
+
+    test "a final event from a thread session carries the thread to the job" do
+      enqueued = []
+      CallbackProcessorJob.stub(:perform_later, ->(*args) { enqueued << args }) do
+        @handler.handle(@user, {
+          runId: "run-inline",
+          sessionKey: "agent:bot:collavre:#{@user.id}:creative:100:topic:200:inline:300",
+          state: "final",
+          message: { content: "Thread message" }
+        })
+      end
+
+      context = enqueued.sole.last["context"]
+      assert_equal 300, context["inline_root_id"]
+      assert_equal 200, context["thread_id"]
     end
 
     test "dispatches job on final-only event (no deltas)" do

@@ -77,6 +77,7 @@ module CollavreOpenclaw
 
       context = {
         thread_id: thread_id,
+        inline_root_id: payload.dig(:context, :inline_root_id),
         parent_comment_id: parent_comment_id,
         openclaw_run_id: run_id,
         proactive: true
@@ -143,6 +144,7 @@ module CollavreOpenclaw
         topic = Collavre::Topic.find_by(id: context[:thread_id])
         comment_attrs[:topic] = topic if topic
       end
+      comment_attrs.merge!(inline_thread_attributes(context[:inline_root_id]))
 
       comment = Collavre::Comment.create!(comment_attrs)
 
@@ -160,6 +162,13 @@ module CollavreOpenclaw
     rescue ActiveRecord::RecordInvalid => e
       Rails.logger.error("[CollavreOpenclaw] Failed to create comment: #{e.message}")
       nil
+    end
+
+    # A message the agent sends on its own from an inline thread's session
+    # belongs to that thread, not to the main chat the thread is kept out of.
+    def inline_thread_attributes(root_id)
+      latest = Collavre::Comment.public_only.inline_threads.where(inline_root_id: root_id).order(:id).last if root_id.present?
+      latest ? latest.inline_reply_attributes : {}
     end
 
     def normalize_topic_context!(context)
