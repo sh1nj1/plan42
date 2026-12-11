@@ -39,6 +39,30 @@ class CreativeSharesControllerTest < ActionDispatch::IntegrationTest
     assert_nil @creative.reload.public_id
   end
 
+  test "share modal opened from a linked creative lists the origin's sharing state" do
+    parent = Collavre::Creative.create!(user: @owner, description: "Shared parent", sequence: 901)
+    origin = Collavre::Creative.create!(user: @owner, parent: parent, description: "Shared origin", sequence: 902)
+    inherited_user = users(:two)
+    Collavre::CreativeShare.create!(creative: parent, user: inherited_user, shared_by: @owner, permission: :read)
+    share = Collavre::CreativeShare.create!(creative: origin, user: @target_user, shared_by: @owner, permission: :admin)
+    invitation = Collavre::Invitation.create!(
+      email: "pending-linked@example.com", inviter: @owner, creative: origin, permission: :read
+    )
+    shell = Collavre::Creative.find_by(origin_id: origin.id, user_id: @target_user.id) ||
+            Collavre::Creative.create!(origin: origin, user: @target_user)
+
+    sign_in_as(@target_user, password: "password")
+    get collavre.creative_creative_shares_path(shell)
+
+    assert_response :success
+    assert_select "#share-creative-modal[data-creative-id=?]", origin.id.to_s
+    assert_select "form#share-creative-form[action=?]", collavre.creative_creative_shares_path(origin)
+    assert_select "form[action=?]", collavre.creative_creative_share_path(origin, share)
+    assert_select "form[action=?]", collavre.creative_invitation_path(origin, invitation)
+    assert_includes response.body, invitation.email
+    assert_includes response.body, inherited_user.display_name
+  end
+
   test "granting destination access keeps a moved topic pointer at its destination" do
     source = Collavre::Creative.create!(user: @owner, description: "Pointer source", sequence: 811)
     topic = source.topics.create!(name: "Moved topic", user: @owner)
