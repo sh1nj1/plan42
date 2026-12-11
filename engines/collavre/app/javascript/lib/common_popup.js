@@ -1,5 +1,5 @@
 import { escapeHtmlText } from './html_escape'
-import { isDialogOpen } from './utils/dialog'
+import { isDialogOpen } from './utils/dialog_state'
 import visualViewportRect from './viewport_region'
 
 // `renderItem` returns a *markup* string that setItems() assigns to innerHTML,

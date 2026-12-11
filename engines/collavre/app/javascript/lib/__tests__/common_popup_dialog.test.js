@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 import CommonPopup from '../common_popup'
-import { confirmDialog, isDialogOpen } from '../utils/dialog'
+import { confirmDialog } from '../utils/dialog'
+import { isDialogOpen } from '../utils/dialog_state'
 
 // A confirm raised from inside a popup is appended to <body>, outside the
 // popup element. Answering it must not count as clicking away from the popup.

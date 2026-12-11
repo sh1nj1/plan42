@@ -19,6 +19,8 @@
  * engine that bundles the collavre stylesheet renders these consistently.
  */
 
+import { stack } from './dialog_state'
+
 // Localized default button labels. Dialog *messages* are localized by the
 // caller (server-side strings / data attributes); only the generic OK/Cancel
 // buttons need a locale here. Locale comes from <html lang>, falling back to
@@ -36,17 +38,6 @@ function localeLabels() {
   ).toLowerCase()
   const key = Object.keys(LABELS).find((l) => lang.startsWith(l))
   return LABELS[key] || LABELS.en
-}
-
-// Stack of open dialogs so keyboard handling only targets the topmost one.
-const stack = []
-
-// True while an alert/confirm/prompt from this module is up. The dialog is
-// modal, so a pointer event during that time belongs to the dialog — surfaces
-// that dismiss on an outside click (lib/common_popup.js) use this to stay put
-// instead of reading the dialog's own buttons as "outside".
-export function isDialogOpen() {
-  return stack.length > 0
 }
 
 /**
