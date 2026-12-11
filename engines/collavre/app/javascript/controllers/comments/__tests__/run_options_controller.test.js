@@ -165,15 +165,21 @@ describe('comments--run-options', () => {
          data-default-limit="%{tokens} / %{limit} default (%{percent})"
          data-model-limit="%{tokens} / %{limit} (%{percent})"></p>
       <div data-comments--run-options-target="contextBar" hidden></div>
+      <p data-comments--run-options-target="cumulative" data-unavailable="Unavailable"
+         data-total="%{tokens} tokens (scale %{limit})"></p>
+      <div data-comments--run-options-target="cumulativeBar" hidden></div>
     `)
     const context = popup.querySelector('[data-comments--run-options-target="context"]')
     const bar = popup.querySelector('[data-comments--run-options-target="contextBar"]')
+    const cumulative = popup.querySelector('[data-comments--run-options-target="cumulative"]')
+    const cumulativeBar = popup.querySelector('[data-comments--run-options-target="cumulativeBar"]')
     const originalFetch = global.fetch
     let resolveFirst
     global.fetch = jest.fn()
       .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
       .mockResolvedValueOnce({ ok: true, json: async () => ({
-        context_tokens: 16000, context_limit: 128000, default_context_limit: true
+        context_tokens: 16000, context_limit: 128000, default_context_limit: true,
+        cumulative_tokens: 12000000, cumulative_limit: 10000000
       }) })
     try {
       switchTopic(7)
@@ -185,6 +191,9 @@ describe('comments--run-options', () => {
 
       expect(bar.hidden).toBe(false)
       expect(bar.style.getPropertyValue('--context-progress')).toBe('12.5%')
+      expect(cumulative.textContent).toBe('12,000,000 tokens (scale 10,000,000)')
+      expect(cumulativeBar.hidden).toBe(false)
+      expect(cumulativeBar.style.getPropertyValue('--context-progress')).toBe('100%')
 
       resolveFirst({ ok: true, json: async () => null })
       await tick()
@@ -193,6 +202,8 @@ describe('comments--run-options', () => {
       switchTopic('', null)
       expect(context.textContent).toBe('Unavailable')
       expect(bar.hidden).toBe(true)
+      expect(cumulative.textContent).toBe('Unavailable')
+      expect(cumulativeBar.hidden).toBe(true)
       expect(toggle().style.getPropertyValue('--context-progress')).toBe('')
     } finally {
       global.fetch = originalFetch

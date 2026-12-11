@@ -57,6 +57,8 @@ ko:
         usage:
           context: "현재 세션 컨텍스트"
           unavailable: "확인할 수 없음"
+          cumulative: "토픽 누적 토큰"
+          cumulative_total: "%{tokens} 토큰 · 막대 기준 %{limit}"
           default_limit: "약 %{tokens} 토큰 · 기본 기준 %{limit}의 %{percent}"
           model_limit: "약 %{tokens} / %{limit} 토큰 (%{percent})"
         button_title: CLI Proxy 에이전트 실행 옵션

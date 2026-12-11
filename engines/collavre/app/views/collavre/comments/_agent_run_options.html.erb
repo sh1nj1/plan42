@@ -15,6 +15,13 @@
        data-model-limit="<%= t("#{usage_key}.model_limit", tokens: "%{tokens}", limit: "%{limit}", percent: "%{percent}") %>"><%= t("#{usage_key}.unavailable") %></p>
     <div class="agent-run-options-context-bar" data-comments--run-options-target="contextBar" aria-hidden="true" hidden></div>
   </section>
+  <section class="agent-run-options-usage" aria-live="polite">
+    <strong><%= t("#{usage_key}.cumulative") %></strong>
+    <p data-comments--run-options-target="cumulative"
+       data-unavailable="<%= t("#{usage_key}.unavailable") %>"
+       data-total="<%= t("#{usage_key}.cumulative_total", tokens: "%{tokens}", limit: "%{limit}") %>"><%= t("#{usage_key}.unavailable") %></p>
+    <div class="agent-run-options-context-bar" data-comments--run-options-target="cumulativeBar" aria-hidden="true" hidden></div>
+  </section>
   <ul class="common-popup-list" data-popup-list></ul>
   <details class="agent-run-options-help" data-action="toggle->comments--run-options#reposition keydown.esc->comments--run-options#close">
     <summary><%= t("collavre.comments.agent_run_options.help_summary") %></summary>
