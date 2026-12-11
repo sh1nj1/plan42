@@ -41,3 +41,20 @@ for the SMTP and region lookup.
 Set `ORIGIN_SHARED_SECRET` and configure CloudFront to send the same value in
 the `X-Origin-Secret` custom origin header. See the
 [CloudFront public assets guide](dev/cloudfront-public-assets.md).
+
+## Client IP behind a reverse proxy
+
+Set `TRUSTED_PROXY_CIDRS` to a comma-separated list of trusted proxy IPs or
+CIDRs if Rails selects a public proxy address from `X-Forwarded-For`.
+Rails keeps its default trusted proxy ranges. An empty setting leaves the
+default behavior in place. Restart the app after changing the list.
+
+Before enabling this setting, restrict direct origin access and verify that
+the ingress proxies append the address of their actual peer to the forwarded
+chain. For CloudFront, use the origin-facing ranges for the enabled IP
+families and keep the list current as AWS changes it. CIDRs identify
+infrastructure shared by distributions, so keep origin authentication enabled.
+
+After rollout, compare request logs from two distinct client networks through
+the same proxy and confirm Rails resolves each viewer separately. Check that
+the origin still rejects unauthenticated direct requests.
