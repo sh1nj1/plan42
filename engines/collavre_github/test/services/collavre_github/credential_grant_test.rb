@@ -162,6 +162,60 @@ module CollavreGithub
       assert_equal [ false, "joint" ], [ usage.succeeded, usage.requester_kind ]
     end
 
+    test "channel and unattributed tasks can borrow the consenting agent owner's account" do
+      allow_owner_delegation
+      channel_task = task_for(requester_ids: [ Collavre::Channel.bot_user.id ])
+      unattributed_task = task_for(requester_ids: [], unknown: true)
+
+      assert_equal "gho_owner", grant(task_id: channel_task.id).token
+      assert_equal "gho_owner", grant(task_id: unattributed_task.id).token
+    end
+
+    test "owner delegation requires consent on the owner's linked repository and account" do
+      @agent.update!(creator: @owner)
+      task = task_for(requester_ids: [])
+      assert_refused(:owner_delegation_disabled) { grant(task_id: task.id) }
+
+      link = @account.repository_links.sole
+      other = CollavreGithub::Account.create!(user: users(:two), github_uid: "2002", login: "other",
+                                               token: "gho_other", agent_access_enabled: true)
+      CollavreGithub::RepositoryLink.create!(creative: @task_creative, github_account: other,
+                                             repository_full_name: link.repository_full_name,
+                                             owner_delegation_enabled: true)
+      assert_refused(:owner_delegation_disabled) { grant(task_id: task.id) }
+
+      link.update!(owner_delegation_enabled: true)
+      @account.update!(agent_access_enabled: false)
+      assert_refused(:agent_access_disabled) { grant(task_id: task.id) }
+    end
+
+    test "owner delegation keeps write permission and repository scope checks" do
+      allow_owner_delegation
+      task = task_for(requester_ids: [])
+      assert_refused(:repo_not_linked) { grant(task_id: task.id, repo: "acme/other") }
+
+      @agent.update!(creator: users(:two))
+      assert_refused(:no_write_permission) { grant(task_id: task.id) }
+    end
+
+    test "a known requester without write access cannot use the owner's delegation" do
+      allow_owner_delegation
+      task = task_for(requester_ids: [ users(:two).id, Collavre::Channel.bot_user.id ])
+
+      assert_refused(:no_write_permission) { grant(task_id: task.id) }
+    end
+
+    test "delegated owner grants count against the owner's hourly limit" do
+      allow_owner_delegation
+      task = task_for(requester_ids: [])
+
+      stub_const(CredentialGrant, :HOURLY_LIMIT_PER_REQUESTER, 1) do
+        grant(task_id: task.id)
+        assert_refused(:rate_limited) { grant }
+        assert_refused(:rate_limited) { CredentialGrant.call(user: @owner) }
+      end
+    end
+
     test "the requester must be able to write to the task's creative" do
       outsider = users(:two)
       CollavreGithub::Account.create!(user: outsider, github_uid: "2002", login: "outsider", token: "gho_x",
@@ -220,6 +274,11 @@ module CollavreGithub
     end
 
     private
+
+    def allow_owner_delegation
+      @agent.update!(creator: @owner)
+      @account.repository_links.sole.update!(owner_delegation_enabled: true)
+    end
 
     def stub_reset(status:, body:)
       stub_request(:patch, "https://api.github.com/applications/client-123/token")

@@ -246,3 +246,11 @@ end
 | Webhook returns 401 | Check webhook secret matches the per-repository secret |
 | PR Analyzer not triggering | Verify routing expression matches the system comment format |
 | GitHub Enterprise API errors | Ensure API endpoint is configured for your GHE instance |
+
+## GitHub credentials for channel-triggered agent tasks
+
+In the Creative’s GitHub integration settings, first enable **Allow AI agents to use my GitHub account**. In **Connected repositories**, enable **Allow agent-owner GitHub access when there is no human requester** on the agent owner’s repository link. Repository delegation is off by default.
+
+A task triggered without a human requester, including a Channel notification, can use the agent owner’s connected GitHub account if the owner can write to the task Creative and enabled delegation on the repository link there or on an ancestor. A known human requester still needs their own write permission, connected account, and account opt-in. Ambiguous human attribution is denied.
+
+Turning off the repository option stops subsequent grants through that link. A credential already issued remains subject to its existing lease.

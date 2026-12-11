@@ -53,6 +53,29 @@ module CollavreGithub
         assert_equal @task.id, Collavre::ToolUsage.last.task_id
       end
 
+      test "a channel comment task uses owner delegation only while the link permits it" do
+        @agent.update!(creator: @user)
+        comment = Collavre::Comment.create!(creative: @project, user: Collavre::Channel.bot_user, content: "PR updated")
+        task = Collavre::Task.create!(agent: @agent, creative: @project, name: "Channel event", status: "running",
+                                     trigger_event_payload: { "comment" => { "id" => comment.id } })
+        headers = bearer(@agent).merge("X-Collavre-Task" => task.id.to_s)
+        link = @account.repository_links.sole
+
+        post "/github/api/token", params: { repo: "VReRV/plan42" }, headers: headers
+        assert_response :forbidden
+        assert_equal "owner_delegation_disabled", response.parsed_body["error"]
+
+        link.update!(owner_delegation_enabled: true)
+        post "/github/api/token", params: { repo: "VReRV/plan42" }, headers: headers
+        assert_response :success
+        assert_equal "gho_test_token_abc123", response.parsed_body["token"]
+
+        link.update!(owner_delegation_enabled: false)
+        post "/github/api/token", params: { repo: "VReRV/plan42" }, headers: headers
+        assert_response :forbidden
+        assert_nil response.parsed_body["token"]
+      end
+
       test "treats a workspace callback token as its agent" do
         gateway = Collavre::AgentGateway.create!(owner: @user, name: "Proxy", base_url: "https://proxy.example.com",
           admin_key: "admin", completion_key: "completion", identity_secret: "m" * 32, workspace_mode: :shared)

@@ -17,20 +17,37 @@ export function renderAgentAccess(container, toggle, status) {
  * previous value and reports through `onError`.
  */
 export function bindAgentAccess(toggle, send, onError) {
-  toggle.addEventListener('change', function () {
+  bindAccessToggle(toggle, async requested => {
+    const result = await send('/github/account', 'PATCH', { agent_access_enabled: requested });
+    if (!result.ok) throw new Error('save failed');
+    return Boolean(result.body.agent_access_enabled);
+  }, onError);
+}
+
+export function bindOwnerDelegation(toggle, send, { creativeId, repository, delegation }, onError) {
+  toggle.checked = delegation.get(repository) === true;
+  bindAccessToggle(toggle, async enabled => {
+    const result = await send(`/github/creatives/${creativeId}/integration/owner_delegation`, 'PATCH', {
+      repository,
+      enabled,
+    });
+    if (!result.ok) throw new Error('save failed');
+    delegation.set(repository, result.body.enabled);
+    return result.body.enabled;
+  }, onError);
+}
+
+function bindAccessToggle(toggle, save, onError) {
+  toggle.addEventListener('change', async () => {
     const requested = toggle.checked;
     toggle.disabled = true;
-    return send('/github/account', 'PATCH', { agent_access_enabled: requested })
-      .then(function (result) {
-        if (!result.ok) throw new Error('save failed');
-        toggle.checked = Boolean(result.body.agent_access_enabled);
-      })
-      .catch(function () {
-        toggle.checked = !requested;
-        onError();
-      })
-      .finally(function () {
-        toggle.disabled = false;
-      });
+    try {
+      toggle.checked = await save(requested);
+    } catch {
+      toggle.checked = !requested;
+      onError();
+    } finally {
+      toggle.disabled = false;
+    }
   });
 }

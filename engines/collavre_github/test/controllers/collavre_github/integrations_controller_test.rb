@@ -64,6 +64,55 @@ module CollavreGithub
       assert_includes data["selected_repositories"], "testuser/repo1"
     end
 
+    test "repository owners can enable and revoke delegation for their link" do
+      sign_in_as(@user)
+      link = CollavreGithub::RepositoryLink.create!(creative: @creative, github_account: @account,
+                                                    repository_full_name: "testuser/repo")
+      path = "/github/creatives/#{@creative.id}/integration"
+
+      [ true, false ].each do |enabled|
+        patch "#{path}/owner_delegation", params: { repository: link.repository_full_name, enabled: enabled }, as: :json
+        assert_response :success
+        assert_equal enabled, link.reload.owner_delegation_enabled?
+
+        get path, as: :json
+        assert_response :success
+        assert_equal({ link.repository_full_name => enabled }, response.parsed_body["owner_delegation"])
+      end
+
+      patch "#{path}/owner_delegation", params: { repository: link.repository_full_name, enabled: "true" }, as: :json
+      assert_response :unprocessable_entity
+      assert_not link.reload.owner_delegation_enabled?
+    end
+
+    test "creative admins cannot enable delegation on another account's repository link" do
+      sign_in_as(@user)
+      other = create_user(email: "other-github@example.com", name: "Other")
+      account = CollavreGithub::Account.create!(user: other, github_uid: "other-id", login: "other", token: "gho_other")
+      link = CollavreGithub::RepositoryLink.create!(creative: @creative, github_account: account,
+                                                    repository_full_name: "other/repo")
+
+      patch "/github/creatives/#{@creative.id}/integration/owner_delegation",
+            params: { repository: link.repository_full_name, enabled: true }, as: :json
+
+      assert_response :not_found
+      assert_not link.reload.owner_delegation_enabled?
+    end
+
+    test "delegation requires Creative access and a connected account" do
+      sign_in_as(@user)
+      inaccessible = create_creative(create_user(email: "private-creative@example.com", name: "Private"))
+
+      patch "/github/creatives/#{inaccessible.id}/integration/owner_delegation",
+            params: { repository: "private/repo", enabled: true }, as: :json
+      assert_response :forbidden
+
+      @account.destroy!
+      patch "/github/creatives/#{@creative.id}/integration/owner_delegation",
+            params: { repository: "testuser/repo", enabled: true }, as: :json
+      assert_response :not_found
+    end
+
     # --- Organizations ---
 
     test "organizations returns mocked github orgs" do
@@ -312,7 +361,8 @@ module CollavreGithub
         webhook_hook_id: 77,
         markdown_sync_enabled: true,
         markdown_root_creative: @creative.effective_origin,
-        sync_branch: "docs"
+        sync_branch: "docs",
+        owner_delegation_enabled: true
       )
       sign_in_as(@user)
 
@@ -343,6 +393,7 @@ module CollavreGithub
       assert_not existing.markdown_sync_enabled?
       assert_equal @creative.effective_origin, existing.markdown_root_creative
       assert_equal "docs", existing.sync_branch
+      assert existing.owner_delegation_enabled?
     end
 
     test "failed hook refresh rolls a canonical collision merge back" do
@@ -388,7 +439,7 @@ module CollavreGithub
       assert_equal "canonical-secret", canonical.webhook_secret
     end
 
-    test "canonical collision keeps the verified account and anchor secret" do
+    test "canonical collision keeps the verified account and anchor secret and resets delegation" do
       stale = CollavreGithub::RepositoryLink.create!(
         creative: @creative.effective_origin,
         github_account: @account,
@@ -403,7 +454,8 @@ module CollavreGithub
         github_account: other_account,
         repository_full_name: "testuser/repo1",
         repository_id: 101,
-        webhook_secret: "other-secret"
+        webhook_secret: "other-secret",
+        owner_delegation_enabled: true
       )
       sign_in_as(@user)
 
@@ -428,6 +480,7 @@ module CollavreGithub
       assert_not CollavreGithub::RepositoryLink.exists?(stale.id)
       canonical.reload
       assert_equal @account, canonical.github_account
+      assert_not canonical.owner_delegation_enabled?
       assert_equal "active-secret", canonical.webhook_secret
       assert_equal "testuser/repo1", canonical.repository_full_name
     end

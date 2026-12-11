@@ -1,6 +1,6 @@
 import { csrfToken, showError, clearError, updateStepVisibility, requireCreativeId, resetConnectView, sendJson, appendLabeledInput } from 'collavre/modules/integration_wizard';
 import { alertDialog, confirmDialog } from 'collavre/lib/utils/dialog';
-import { renderAgentAccess, bindAgentAccess } from './github_agent_access.js';
+import { renderAgentAccess, bindAgentAccess, bindOwnerDelegation } from './github_agent_access.js';
 import { deriveConnectState, shouldShowConnectNext } from './github_wizard_state.js';
 
 let githubIntegrationInitialized = false;
@@ -51,6 +51,7 @@ if (!githubIntegrationInitialized) {
     let selectedRepos = new Set();
     let markdownSyncRepos = new Set();
     let webhookDetails = {};
+    let repositoryDelegation = new Map();
 
     let hasExistingIntegration = false;
     // Whether the *current* user has their own connected GitHub account.
@@ -76,6 +77,7 @@ if (!githubIntegrationInitialized) {
       selectedRepos = new Set();
       markdownSyncRepos = new Set();
       webhookDetails = {};
+      repositoryDelegation = new Map();
 
       hasExistingIntegration = false;
       userConnected = false;
@@ -202,6 +204,7 @@ if (!githubIntegrationInitialized) {
           }
           selectedRepos = new Set(data.selected_repositories || []);
           webhookDetails = data.webhooks || {};
+          repositoryDelegation = new Map(Object.entries(data.owner_delegation || {}));
 
           // Rehydrate markdownSyncRepos from existing server state
           markdownSyncRepos = new Set();
@@ -287,7 +290,9 @@ if (!githubIntegrationInitialized) {
 
         label.appendChild(nameSpan);
         li.appendChild(label);
+        if (!readOnly) appendOwnerDelegationToggle(li, fullName);
         existingList.appendChild(li);
+
       });
 
       existingContainer.style.display = 'block';
@@ -300,6 +305,16 @@ if (!githubIntegrationInitialized) {
         resyncBtn.disabled = true;
       }
       if (loginBtn) loginBtn.style.display = 'none';
+    }
+
+    function appendOwnerDelegationToggle(container, repository) {
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      const delegation = repositoryDelegation;
+      bindOwnerDelegation(toggle, sendJson, { creativeId, repository, delegation }, () => {
+        if (delegation === repositoryDelegation) showError(errorEl, modal.dataset.agentAccessError);
+      });
+      appendLabeledInput(container, toggle, modal.dataset.ownerDelegationLabel);
     }
 
     function loadOrganizations() {

@@ -13,15 +13,12 @@ module CollavreGithub
         account = Current.user.github_account
         links = linked_repository_links(account)
 
-        # Also include repositories linked by other users for this creative
-        all_links = @creative.github_repository_links.includes(:github_account)
-        all_repositories = all_links.map(&:repository_full_name).uniq
-
         render json: {
           connected: account.present? && !account.reconnect_required?,
           account: account&.slice(:login, :name, :avatar_url, :agent_access_enabled),
           selected_repositories: links.map(&:repository_full_name),
-          all_repositories: all_repositories,
+          all_repositories: @creative.github_repository_links.distinct.pluck(:repository_full_name),
+          owner_delegation: links.pluck(:repository_full_name, :owner_delegation_enabled).to_h,
           webhooks: serialize_webhooks(links),
           markdown_sync: links.each_with_object({}) { |l, h|
             h[l.repository_full_name] = {
@@ -210,14 +207,9 @@ module CollavreGithub
                     .first
                 end
 
-                unless link
-                  link = @origin.github_repository_links.create!(
-                    github_account: account,
-                    repository_full_name: live_identity.full_name,
-                    repository_id: live_identity.id
-                  )
-                end
-                link.update!(github_account: account) if link.github_account_id != account.id
+                link = CollavreGithub::RepositoryLink.connect!(
+                  link: link, creative: @origin, account: account, identity: live_identity
+                )
 
                 if toggle_present
                   enabled = toggle_enabled

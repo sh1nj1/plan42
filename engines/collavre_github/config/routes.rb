@@ -33,6 +33,7 @@ CollavreGithub::Engine.routes.draw do
   resources :creatives, only: [] do
     resource :integration, module: :creatives, only: [ :show, :update, :destroy ] do
       post :resync, on: :member
+      patch :owner_delegation, on: :member, to: "owner_delegations#update"
     end
   end
 end

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { jest } from '@jest/globals';
-import { renderAgentAccess, bindAgentAccess } from '../github_agent_access.js';
+import { renderAgentAccess, bindAgentAccess, bindOwnerDelegation } from '../github_agent_access.js';
 
 function elements() {
   const container = document.createElement('label');
@@ -87,6 +87,45 @@ describe('bindAgentAccess', () => {
 
     expect(send).toHaveBeenCalledWith('/github/account', 'PATCH', { agent_access_enabled: false });
     expect(toggle.checked).toBe(true);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bindOwnerDelegation', () => {
+  test('defaults to off and saves consent for the selected repository', async () => {
+    const { toggle } = elements();
+    const delegation = new Map();
+    const send = jest.fn().mockResolvedValue({ ok: true, body: { enabled: true } });
+    const onError = jest.fn();
+    bindOwnerDelegation(toggle, send, { creativeId: 7, repository: 'acme/app', delegation }, onError);
+
+    expect(toggle.checked).toBe(false);
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(send).toHaveBeenCalledWith('/github/creatives/7/integration/owner_delegation', 'PATCH', {
+      repository: 'acme/app', enabled: true,
+    });
+    expect(delegation.get('acme/app')).toBe(true);
+    expect(toggle.checked).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  test('restores stored consent if revocation fails', async () => {
+    const { toggle } = elements();
+    const delegation = new Map([['acme/app', true]]);
+    const send = jest.fn().mockResolvedValue({ ok: false });
+    const onError = jest.fn();
+    bindOwnerDelegation(toggle, send, { creativeId: 7, repository: 'acme/app', delegation }, onError);
+
+    expect(toggle.checked).toBe(true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(toggle.checked).toBe(true);
+    expect(delegation.get('acme/app')).toBe(true);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 });
