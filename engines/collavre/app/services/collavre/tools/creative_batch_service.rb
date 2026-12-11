@@ -20,7 +20,7 @@ module Collavre
 
       tool_param :operations, description: "Array of operation objects. Each object must have an 'action' key.\n\n" \
                  "For 'create': { action: 'create', parent_id: <int>, description: <markdown string>, progress: <float>, after_id: <int>, before_id: <int> }\n" \
-                 "For 'update': { action: 'update', id: <int>, description: <markdown string>, progress: 1.0, parent_id: <int> } — progress only accepts 1.0 (complete) and only on leaf Creatives\n" \
+                 "For 'update': { action: 'update', id: <int>, description: <markdown string>, progress: 1.0, parent_id: <int> } — progress only accepts 1.0 (complete) and only on Creatives with no progress-counting children\n" \
                  "For 'delete': { action: 'delete', id: <int> } — archives the Creative and its propagated family\n\n" \
                  "The 'description' field is written as Markdown (GitHub-Flavored).\n" \
                  "Descriptions follow the same block rule as creative_create_service and creative_update_service: match the " \

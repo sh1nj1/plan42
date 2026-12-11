@@ -41,6 +41,37 @@ module Collavre
         end
       end
 
+      test "an attachment is not work: the task still completes and its file can be removed" do
+        result = CreativeAttachFilesService.new.call(
+          creative_id: @creative.id, files: [ { "filename" => "report.pdf", "content" => "pdf" } ]
+        )
+        attachment = result[:attachments].sole
+        child = Creative.find(attachment[:creative_id])
+        assert_equal "attachment", child.creative_type
+        assert_not child.counts_toward_progress?
+
+        done = CreativeUpdateService.new.call(id: @creative.id, progress: 1.0)
+        assert done[:success], done.inspect
+        assert_equal 1.0, @creative.reload.progress
+
+        removed = CreativeRemoveAttachmentService.new.call(creative_id: child.id, signed_id: attachment[:signed_id])
+        assert removed[:success], removed.inspect
+        assert_equal "<p>report.pdf</p>", child.reload.description
+        assert_empty child.files
+        assert_equal 1.0, @creative.reload.progress
+      end
+
+      test "an attachment does not hold back a parent whose work children are done" do
+        work = Creative.create!(description: "<p>step</p>", user: @user, parent: @creative)
+        CreativeAttachFilesService.new.call(
+          creative_id: @creative.id, files: [ { "filename" => "shot.svg", "content" => "<svg/>" } ]
+        )
+
+        work.update!(progress: 1.0)
+
+        assert_equal 1.0, @creative.reload.progress
+      end
+
       test "stores a direct agent attachment as a draft under review policy" do
         task, agent = review_agent_turn(@creative)
 

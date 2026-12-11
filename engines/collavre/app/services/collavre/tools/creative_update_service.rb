@@ -9,7 +9,7 @@ module Tools
     include CreativeBlockSplit
 
     tool_name "creative_update_service"
-    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Rewrite a slide layout by passing its whole `.ppt-slide` HTML (see the description parameter)\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nA description longer than one block is split: its first line stays as the title and the rest is added under the Creative as children (see the description parameter).\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
+    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Rewrite a slide layout by passing its whole `.ppt-slide` HTML (see the description parameter)\n- Mark a Creative with no progress-counting children as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only Creatives with no progress-counting children can have their progress updated\n- Parent Creative progress is automatically calculated from progress-counting children\n\nA description longer than one block is split: its first line stays as the title and the rest is added under the Creative as children (see the description parameter).\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
 
     tool_param :id, description: "The ID of the Creative to update.", required: true
     tool_param :description, description: "New content/title for the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Replaces the whole body. If omitted, the description remains unchanged. #{BLOCK_GUIDE} On update the split-off body is added after any existing children, which are kept. #{SlideHtmlGuide::DESCRIPTION}", required: false
@@ -145,8 +145,9 @@ module Tools
       unless progress_value == 1.0
         return [ {}, { error: "Only progress of 1.0 (100%) is allowed. Partial progress updates are not supported.", id: creative_id } ]
       end
-      if base.children.exists?
-        return [ {}, { error: "Cannot update progress on a parent Creative. Only leaf Creatives (with no children) can be marked complete.", id: creative_id } ]
+      # Rules and attached files are not work, so they do not make a parent.
+      if base.children.any?(&:counts_toward_progress?)
+        return [ {}, { error: "Cannot update progress on a parent Creative. Only leaf Creatives (with no progress-counting children) can be marked complete.", id: creative_id } ]
       end
 
       [ { progress: progress_value }, nil ]

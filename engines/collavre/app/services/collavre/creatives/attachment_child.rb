@@ -8,6 +8,8 @@ module Collavre
     # bearer upload endpoint); people dropping files in the editor still embed
     # into the Creative they are editing.
     class AttachmentChild
+      TYPE = "attachment"
+
       def self.create!(parent:, blob:)
         new(parent, blob).create!
       end
@@ -23,11 +25,10 @@ module Collavre
           Creative.create!(
             user: @parent.user, parent: @parent, description: description,
             sequence: next_sequence,
-            # Keep the parent's rolled-up progress where it was: attaching a
-            # file must not reopen a finished task.
-            progress: @parent.progress,
-            # Not a unit of work, so it does not fire child_added rules.
-            bulk_imported: true
+            # Not a unit of work: the attachment type stays out of the parent's
+            # progress, so the parent neither reopens nor waits on the file,
+            # and it does not fire child_added rules.
+            data: { "kind" => TYPE }, progress: @parent.progress, bulk_imported: true
           )
         end
         Creative::RealtimeBroadcastable.broadcast_batch_created([ child ])

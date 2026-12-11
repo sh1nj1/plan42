@@ -43,6 +43,16 @@ module Collavre
           assert_not shape(text).oversize?, text
         end
         assert shape("#{code}\n\nand a trailing remark").oversize?
+      end
+
+      test "a table without outer pipes is recognized like the importer does" do
+        rows = (1..6).map { |i| "row #{i} | x" }.join("\n")
+        bare = "Name | Value\n--- | ---\n#{rows}"
+
+        assert_not shape(bare).oversize?
+        assert shape("Title\nName | Value\n--- | ---\n1 | 2").oversize?
+        assert_not shape("Title\nthis | that, either way").oversize?
+        assert shape("Name | Value\n--- | ---\n1 | 2\na remark\nb\nc").oversize?
         assert shape("```\na\n```\n```\nb\n```").oversize?
       end
 

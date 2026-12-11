@@ -76,8 +76,8 @@ en:
       creative_update_service:
         summary: Edit a Creative's content, complete it, or move it.
         details: |-
-          Changes a Creative's description, marks a leaf Creative 100% complete, or moves it to another parent.
-          Only leaf Creatives can be completed, and only to 100%; parent progress is calculated from children.
+          Changes a Creative's description, marks it 100% complete, or moves it to another parent.
+          Only Creatives with no progress-counting children can be marked complete, and only to 100%. Parent progress is calculated from children that count toward progress.
           A description longer than one block (5 lines) keeps its first line as the title; the rest is added under the Creative as children.
           Editing a Ruby tool's code requires owner approval again.
           Under a review policy, a draft is stored in History for approval.

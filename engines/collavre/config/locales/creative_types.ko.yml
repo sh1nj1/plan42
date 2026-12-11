@@ -10,6 +10,7 @@ ko:
         deck: 덱
         slide: 슬라이드
         pdd_template: PDD 템플릿
+        attachment: 첨부
         search: 타입 검색
         add: '"%{name}" 타입 추가'
         errors:

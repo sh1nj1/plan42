@@ -16,7 +16,6 @@ module Collavre
 
       RULE_LINE = /\A([-*_])\s*\1\s*\1[\s\-*_]*\z/
       FENCE_LINE = /\A\s*(`{3,}|~{3,})/
-      TABLE_ROW = /\A\|.*\|\z/
       MEDIA = /!\[[^\]]*\]\(|<img\b|<video\b/i
       SLIDE = /class=["'][^"']*\bppt-slide\b/
       HEADING_PREFIX = /\A\#{1,6}\s+/
@@ -63,12 +62,18 @@ module Collavre
         fence_count == 2 && stripped.match?(FENCE_LINE) && stripped.lines.last.to_s.match?(FENCE_LINE)
       end
 
+      # Same recognition as the importer, so a table written without outer
+      # pipes is kept whole too.
       def single_table?
-        lines.size > 1 && lines.all? { |line| line.match?(TABLE_ROW) }
+        table_at?(0) && lines.all? { |line| MarkdownImporter.table_row?(line) }
+      end
+
+      def table_at?(index)
+        MarkdownImporter.table_row?(lines[index]) && MarkdownImporter.alignment_row?(lines[index + 1])
       end
 
       def media?
-        @text.match?(MEDIA) || fence_count >= 2 || lines.count { |line| line.match?(TABLE_ROW) } >= 2
+        @text.match?(MEDIA) || fence_count >= 2 || lines.each_index.any? { |index| table_at?(index) }
       end
 
       def fence_count
