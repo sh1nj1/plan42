@@ -18,7 +18,7 @@ export function appendRunOptions(form, formData) {
 }
 
 export default class extends Controller {
-  static targets = ['panel', 'toggle', 'effort', 'context', 'contextBar', 'total']
+  static targets = ['panel', 'toggle', 'effort', 'context', 'contextBar']
 
   connect() {
     this.topicId = null
@@ -84,7 +84,6 @@ export default class extends Controller {
 
   renderUsage(data) {
     const context = this.contextTarget
-    const total = this.totalTarget
     const locale = document.documentElement.lang || undefined
     const numbers = new Intl.NumberFormat(locale)
     const format = (template, values) => template.replace(/%\{(\w+)\}/g, (_, key) => values[key])
@@ -102,15 +101,6 @@ export default class extends Controller {
       this.toggleTarget.style.setProperty('--context-progress', progress)
       this.contextBarTarget.style.setProperty('--context-progress', progress)
     }
-
-    total.textContent = total.dataset.unavailable
-    if (data && (data.input_tokens != null || data.output_tokens != null)) {
-      total.textContent = format(total.dataset.counts, {
-        input: data.input_tokens == null ? '—' : numbers.format(data.input_tokens),
-        output: data.output_tokens == null ? '—' : numbers.format(data.output_tokens)
-      })
-    }
-    if (data?.partial) total.textContent += ` · ${total.dataset.partial}`
     this.reposition()
   }
 

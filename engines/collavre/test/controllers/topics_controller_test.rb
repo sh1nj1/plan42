@@ -8,7 +8,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @user, password: "password"
   end
 
-  test "token usage sums only visible rows and estimates context from the latest call" do
+  test "token usage estimates context from the latest visible conversation call" do
     reader = users(:two)
     Collavre::CreativeShare.create!(creative: @creative, user: reader, shared_by: @user, permission: :read)
     sign_in_as reader, password: "password"
@@ -20,8 +20,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
-    assert_equal({ "context_tokens" => 450, "context_limit" => 128_000, "default_context_limit" => true,
-                   "input_tokens" => 500, "output_tokens" => 60, "partial" => false }, response.parsed_body)
+    assert_equal({ "context_tokens" => 450, "context_limit" => 128_000, "default_context_limit" => true }, response.parsed_body)
   end
 
   test "token usage keeps independent judge prompts out of the conversation context" do
@@ -33,10 +32,9 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal 110, response.parsed_body["context_tokens"]
-    assert_equal 1000, response.parsed_body["input_tokens"]
   end
 
-  test "token usage counts a same-agent evaluation only in the totals" do
+  test "token usage excludes a same-agent evaluation from the context" do
     task = Collavre::Task.create!(name: "Conversation", agent: @user, creative: @creative, topic_id: @topic.id)
     task.update!(usage_attribution: { "requester_ids" => [ @user.id ] })
     create_usage(input_tokens: 100, output_tokens: 10, agent_id: @user.id, task_id: task.id)
@@ -48,21 +46,26 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal 110, response.parsed_body["context_tokens"]
-    assert_equal 120, response.parsed_body["input_tokens"]
-    assert_equal 15, response.parsed_body["output_tokens"]
   end
 
-  test "token usage includes proxy runs in totals and marks incomplete measurements" do
+  test "token usage returns unavailable when the latest usage is a proxy run" do
     create_usage(input_tokens: 100, output_tokens: 10)
-    create_usage(input_tokens: 500, output_tokens: nil, measurement: "run")
+    create_usage(input_tokens: 500, output_tokens: 30, vendor: "cli_proxy", measurement: "run")
 
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
     assert_nil response.parsed_body["context_tokens"]
-    assert_equal 600, response.parsed_body["input_tokens"]
-    assert_equal 10, response.parsed_body["output_tokens"]
-    assert response.parsed_body["partial"]
+  end
+
+  test "token usage returns unavailable when the latest call has an unreported token count" do
+    create_usage(input_tokens: 100, output_tokens: 10)
+    create_usage(input_tokens: 500, output_tokens: nil)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_nil response.parsed_body["context_tokens"]
   end
 
   test "token usage uses the latest conversation model limit when another agent is pinned" do
@@ -78,7 +81,6 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 220, response.parsed_body["context_tokens"]
     assert_equal 8192, response.parsed_body["context_limit"]
     refute response.parsed_body["default_context_limit"]
-    assert_equal 300, response.parsed_body["input_tokens"]
   end
 
   test "token usage falls back to the default without a conversation measurement" do
