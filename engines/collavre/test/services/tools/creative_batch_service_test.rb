@@ -23,6 +23,37 @@ module Collavre
         assert_not CreativeBatchService.requires_approval?
       end
 
+      test "batch creates and updates split content longer than one block" do
+        target = Creative.create!(description: "<p>Target</p>", user: @user, parent: @root)
+        body = (1..6).map { |i| "Point #{i}" }.join("\n")
+
+        result = CreativeBatchService.new.call(operations: [
+          { "action" => "create", "parent_id" => @root.id, "description" => "Meeting notes\n#{body}" },
+          { "action" => "update", "id" => target.id, "description" => "Target renamed\n#{body}" }
+        ])
+
+        assert result[:success], result.inspect
+        created = Creative.find(result[:results][0][:id])
+        assert_equal "<p>Meeting notes</p>", created.description
+        assert_equal 6, created.children.count
+        assert_equal 6, result[:results][0][:children].size
+        assert_equal "<p>Target renamed</p>", target.reload.description
+        assert_equal 6, target.children.count
+      end
+
+      test "a batch operation whose long content has no title rolls the whole batch back" do
+        result = nil
+        assert_no_difference -> { Creative.count } do
+          result = CreativeBatchService.new.call(operations: [
+            { "action" => "create", "parent_id" => @root.id, "description" => "Fine" },
+            { "action" => "create", "parent_id" => @root.id, "description" => (1..6).map { |i| "- item #{i}" }.join("\n") }
+          ])
+        end
+
+        assert_not result[:success]
+        assert_includes result[:error], I18n.t("collavre.tools.creative_block_split.title_required", max: 100)
+      end
+
       test "stores an agent batch as a draft under the inherited review policy" do
         task, agent = review_agent_turn
         initial_count = Creative.count

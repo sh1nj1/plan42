@@ -50,7 +50,7 @@ module Collavre
         assert_response :forbidden
       end
 
-      test "uploads an image, embeds <img>, attaches to creative.files" do
+      test "uploads an image into a new child creative and leaves the target unchanged" do
         creative = Collavre::Creative.create!(description: "<p>x</p>", user: @owner)
         post path_for(creative),
              params: { file: upload(content_type: "image/png", filename: "pic.png") },
@@ -60,9 +60,35 @@ module Collavre
         assert body["signed_id"].present?
         assert_equal "pic.png", body["filename"]
         creative.reload
-        assert_includes creative.description, "<img"
-        assert_includes creative.description, body["signed_id"]
-        assert_includes creative.files.map { |f| f.blob.signed_id }, body["signed_id"]
+        assert_equal "<p>x</p>", creative.description
+        assert_empty creative.files
+        child = creative.children.sole
+        assert_equal child.id, body["creative_id"]
+        assert_equal creative.id, body["parent_id"]
+        assert_equal I18n.t("collavre.tools.creative_attachment_child.note"), body["note"]
+        assert_equal @owner, child.user
+        assert_includes child.description, "<p>pic.png</p>"
+        assert_includes child.description, "<img"
+        assert_includes child.description, body["signed_id"]
+        assert_includes child.files.map { |f| f.blob.signed_id }, body["signed_id"]
+      end
+
+      test "an upload keeps a finished target finished and appends after existing children" do
+        creative = Collavre::Creative.create!(description: "<p>x</p>", user: @owner)
+        existing = Collavre::Creative.create!(description: "<p>done</p>", user: @owner, parent: creative, sequence: 3, progress: 1.0)
+        assert_equal 1.0, creative.reload.progress
+
+        post path_for(creative), params: { file: upload(content_type: "application/pdf", filename: "spec.pdf") },
+             headers: { "Authorization" => "Bearer #{token_for(@owner)}" }
+
+        assert_response :success
+        child = Collavre::Creative.find(JSON.parse(response.body)["creative_id"])
+        assert_equal [ existing.id, child.id ], creative.children.order(:sequence).pluck(:id)
+        assert_equal 1.0, child.progress
+        assert_equal 1.0, creative.reload.progress
+        # A download link already shows the filename, so it is not repeated as a title.
+        assert_not_includes child.description, "<p>spec.pdf</p>"
+        assert_includes child.description, "download="
       end
 
       test "stores a bearer upload as a draft under review policy" do
@@ -83,13 +109,16 @@ module Collavre
         assert_empty creative.files
         draft = CreativeChangeSet.find(body.fetch("change_set_id"))
         assert_equal "mcp", draft.origin
+        assert_empty creative.children
         retained_blob = draft.creative_changes.sole.history_file_attachments.sole.blob
 
         applied = Creatives::ChangeSetApplyService.new(source: draft, user: @owner, mode: :draft).call
 
         assert_equal :applied, applied.status
-        assert_equal retained_blob.id, creative.reload.files.blobs.sole.id
-        assert_includes creative.description, retained_blob.signed_id
+        assert_equal "<p>x</p>", creative.reload.description
+        child = creative.children.sole
+        assert_equal retained_blob.id, child.files.blobs.sole.id
+        assert_includes child.description, retained_blob.signed_id
       end
 
       test "refuses an agent upload during a document-mode question turn" do
@@ -112,7 +141,7 @@ module Collavre
              headers: { "Authorization" => "Bearer #{token_for(agent)}", "X-Collavre-Task" => plain.id.to_s }
 
         assert_response :success
-        assert_includes creative.reload.description, "<img"
+        assert_includes creative.children.sole.description, "<img"
       end
 
       test "uploads an mp4 and embeds <video controls>" do
@@ -121,9 +150,10 @@ module Collavre
              params: { file: upload(content_type: "video/mp4", filename: "clip.mp4") },
              headers: { "Authorization" => "Bearer #{token_for(@owner)}" }
         assert_response :success
-        creative.reload
-        assert_includes creative.description, "<video"
-        assert_includes creative.description, "controls"
+        child = creative.children.sole
+        assert_includes child.description, "<p>clip.mp4</p>"
+        assert_includes child.description, "<video"
+        assert_includes child.description, "controls"
       end
 
       test "sniffs content type when client sends octet-stream (CLI uploads)" do
@@ -138,7 +168,7 @@ module Collavre
         assert_response :success
         body = JSON.parse(response.body)
         assert_equal "image/png", body["content_type"]
-        assert_includes creative.reload.description, "<img"
+        assert_includes creative.children.sole.description, "<img"
       end
 
       test "422 when no file param" do
@@ -148,10 +178,9 @@ module Collavre
         assert_response :unprocessable_entity
       end
 
-      test "upload to a linked creative attaches to the effective origin" do
-        # Linked rows cannot change their own description; the upload must embed
-        # into the origin (where description lives) instead of raising mid-request
-        # (description_cannot_change_if_has_origin) and orphaning the blob.
+      test "upload to a linked creative files the child under the effective origin" do
+        # A linked row shows its origin's children, so the child holding the
+        # file belongs under the origin.
         origin = Collavre::Creative.create!(description: "<p>origin</p>", user: @owner)
         linked = Collavre::Creative.create!(origin: origin, user: @owner)
 
@@ -161,11 +190,12 @@ module Collavre
         assert_response :success
         body = JSON.parse(response.body)
 
-        origin.reload
-        assert_includes origin.description, "<img"
-        assert_includes origin.description, body["signed_id"]
-        assert_includes origin.files.map { |f| f.blob.signed_id }, body["signed_id"]
-        assert_not_includes linked.reload.description.to_s, body["signed_id"]
+        child = origin.children.sole
+        assert_equal child.id, body["creative_id"]
+        assert_equal "<p>origin</p>", origin.reload.description
+        assert_includes child.description, body["signed_id"]
+        assert_includes child.files.map { |f| f.blob.signed_id }, body["signed_id"]
+        assert_empty linked.children
       end
 
       test "422 for a GitHub-synced creative and creates no orphan blob" do

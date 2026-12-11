@@ -8,7 +8,7 @@ module Tools
     include Collavre::PublicAssetsHelper
 
     tool_name "creative_attach_files_service"
-    tool_description "Attach inline, agent-generated TEXT content (markdown, html, svg, plain text) to a Creative. The content is stored as an ActiveStorage blob, embedded into the Creative's description, and a download URL is returned. Anyone may fetch it only while they can read the Creative: publicly shared attachments get a CDN-cached /public-assets URL, others an app-host URL authorized per request (session or bearer token).\n\nUse this for content the agent produced as text (notes, generated markdown/html/svg).\n\nFor BINARY files already on disk (png, mp4, pdf), use the CLI `collavre attach --creative <id> --file <path>` instead — it uploads the raw bytes over a bearer multipart HTTP endpoint without base64 bloat.\n\nRequires :write permission on the target Creative. A Creative with inherited ai_write_policy=review stores a draft in History for approval."
+    tool_description "Attach inline, agent-generated TEXT content (markdown, html, svg, plain text) to a Creative. The content is stored as an ActiveStorage blob and each file goes into its own new child Creative under the target, named after the file; the target's own description is not changed. Each attachment in the response carries the child's `creative_id` and a download URL; use that id with creative_remove_attachment_service or creative_list_attachments_service. Anyone may fetch it only while they can read the Creative: publicly shared attachments get a CDN-cached /public-assets URL, others an app-host URL authorized per request (session or bearer token).\n\nUse this for content the agent produced as text (notes, generated markdown/html/svg).\n\nFor BINARY files already on disk (png, mp4, pdf), use the CLI `collavre attach --creative <id> --file <path>` instead — it uploads the raw bytes over a bearer multipart HTTP endpoint without base64 bloat.\n\nRequires :write permission on the target Creative. A Creative with inherited ai_write_policy=review stores a draft in History for approval."
 
     tool_param :creative_id, description: "ID of the Creative to attach content to.", required: true
     tool_param :files, description: "Array of objects: { filename, content, content_type? }. `content` is the literal UTF-8 text to store (e.g. markdown/html/svg source). `content_type` is inferred from the filename when omitted.", required: true
@@ -30,8 +30,10 @@ module Tools
       # later in the array never leaves an orphaned blob from an earlier one.
       return { error: "Each file requires a filename" } if files.any? { |f| f["filename"].to_s.blank? }
 
+      origin = creative.effective_origin
       Creatives::AiWritePolicy.capture(
-        creatives: [ creative, creative.effective_origin ], anchor: Creatives::AiWritePolicy.agent_anchor || creative
+        creatives: [ creative, origin, *Creatives::ProgressPropagationTargets.new(origin).call ],
+        anchor: Creatives::AiWritePolicy.agent_anchor || creative
       ) { attach_files(creative, files) }
     end
 
@@ -49,13 +51,15 @@ module Tools
         )
       end
 
-      blobs.each { |blob| creative.embed_attachment_blob!(blob) }
+      children = blobs.map { |blob| Creatives::AttachmentChild.create!(parent: creative, blob: blob) }
 
       {
         success: true,
         creative_id: creative.id,
-        attachments: blobs.map { |b|
+        note: I18n.t("collavre.tools.creative_attachment_child.note"),
+        attachments: blobs.zip(children).map { |b, child|
           {
+            creative_id: child.id,
             signed_id: b.signed_id,
             filename: b.filename.to_s,
             content_type: b.content_type,

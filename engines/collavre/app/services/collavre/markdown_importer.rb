@@ -3,7 +3,7 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
-    def self.import(content, parent:, user:, create_root: false)
+    def self.import(content, parent:, user:, create_root: false, progress: nil)
       lines = content.to_s.lines
       image_refs = {}
       # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
@@ -34,7 +34,7 @@ module Collavre
         end
         if i < lines.size && lines[i] !~ /^\s*#/ && lines[i] !~ /^\s*[-*+]/
           page_title = lines[i].strip
-          root = create_child(user: user, parent: parent, description: page_title, seq: seq)
+          root = create_child(user: user, parent: parent, description: page_title, seq: seq, progress: progress)
           created << root
           i += 1
         end
@@ -79,7 +79,7 @@ module Collavre
           code_html = build_code_block_html(code_content, fence_info)
 
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: code_html, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: code_html, seq: seq, progress: progress)
           created << c
           next
         end
@@ -87,7 +87,7 @@ module Collavre
         if (table_data = parse_markdown_table(lines, i))
           table_html = build_table_html(table_data, image_refs)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq, progress: progress)
           created << c
           i = table_data[:next_index]
         elsif line =~ /^(#+)\s+(.*)$/
@@ -95,7 +95,7 @@ module Collavre
           desc = ApplicationController.helpers.markdown_links_to_html($2.strip, image_refs)
           stack.pop while stack.any? && stack.last[0] >= level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
           created << c
           stack << [ level, c ]
           i += 1
@@ -105,14 +105,14 @@ module Collavre
           bullet_level = 10 + indent / 2
           stack.pop while stack.any? && stack.last[0] >= bullet_level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
           created << c
           stack << [ bullet_level, c ]
           i += 1
         elsif !line.strip.empty?
           desc = ApplicationController.helpers.markdown_links_to_html(line.strip, image_refs)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
           created << c
           i += 1
         else
@@ -133,14 +133,18 @@ module Collavre
     # already-populated parent appends after them instead of colliding at 0.
     # A nil parent means a root-level import (top-level page with no parent_id);
     # closure_tree orders roots by `sequence` too, so seed from Creative.roots.
-    def self.create_child(user:, parent:, description:, seq:)
+    def self.create_child(user:, parent:, description:, seq:, progress: nil)
       key = parent&.id
       unless seq.key?(key)
         siblings = parent ? parent.children : Creative.roots
         max = siblings.maximum(:sequence)
         seq[key] = max ? max + 1 : 0
       end
-      creative = Creative.create(user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true)
+      attributes = { user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true }
+      # `progress` lets a caller file content under an existing Creative
+      # without moving that Creative's rolled-up progress.
+      attributes[:progress] = progress unless progress.nil?
+      creative = Creative.create(attributes)
       seq[key] += 1
       creative
     end

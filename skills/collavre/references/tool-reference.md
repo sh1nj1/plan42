@@ -38,7 +38,17 @@ Create a new Creative.
 | `after_id` | Integer | No | — | Sibling ID to insert after |
 | `before_id` | Integer | No | — | Sibling ID to insert before |
 
-**Returns:** `{ success, id, description, parent_id, progress }` or `{ error, details }`
+**Block rule:** match the shape of the siblings. A Creative is one block: a
+title, or at most 5 lines. Content longer than that (or over 500 characters, or
+carrying an image, table or code block besides its first line) is split: the
+first line (100 characters or fewer, plain text or a heading) stays as the
+Creative's title and the rest is filed under it as child Creatives, broken down
+as `creative_import_service` does. A first line that is not a short title is
+refused. One table or one code block on its own, raw HTML such as a slide, a
+Ruby tool definition and a `workflow_rule` are stored whole.
+
+**Returns:** `{ success, id, description, parent_id, progress }` or `{ error, details }`.
+A split adds `split: true`, `note`, and `children[]` (`id`, `description`, `parent_id`).
 
 ## creative_update_service
 
@@ -56,6 +66,10 @@ Update an existing Creative.
 - Only leaf Creatives (no children) can have progress set directly.
 - Parent progress auto-calculates from children.
 - Circular parent references are rejected.
+- The block rule of `creative_create_service` applies to `description`. The
+  split-off body is added after any existing children, which are kept, and the
+  new children take the Creative's current progress so a finished Creative
+  stays finished.
 
 ## creative_link_service
 
@@ -116,6 +130,7 @@ Execute multiple operations atomically. **Requires approval.**
 | `delete` | `action`, `id` |
 
 **Behavior:** All-or-nothing transaction. If any operation fails, everything rolls back.
+`create` and `update` descriptions follow the block rule of `creative_create_service`.
 
 **Returns:** `{ success, results[] }` or `{ success: false, error, results[] }`
 
@@ -136,6 +151,24 @@ Import a markdown document as a Creative tree. Uses the built-in MarkdownImporte
 - Inline images and links → preserved in description HTML
 
 **Returns:** `{ success, parent_id, created_count, tree[] }`
+
+## creative_attach_files_service
+
+Attach agent-written text files (markdown, html, svg, plain text) to a Creative.
+The CLI `collavre attach` does the same for binary files on disk.
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `creative_id` | Integer | **Yes** | Creative to attach under |
+| `files` | Array | **Yes** | `{ filename, content, content_type? }` objects |
+
+**Behavior:** each file is stored in its own new child Creative under the
+target, named after the file. The target's description is not changed, and the
+child takes the target's progress so a finished Creative stays finished.
+
+**Returns:** `{ success, creative_id, note, attachments[] }`. Each attachment:
+`creative_id` (the new child), `signed_id`, `filename`, `content_type`,
+`byte_size`, `url`.
 
 ## Topic tools
 

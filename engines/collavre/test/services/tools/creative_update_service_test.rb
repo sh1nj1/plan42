@@ -44,6 +44,69 @@ module Collavre
         assert_equal "<p>Updated <em>content</em></p>", @creative.description
       end
 
+      LONG_BODY = "Health check interval\n\n#{(1..6).map { |i| "Fact #{i}" }.join("\n")}"
+
+      test "a long update keeps the first line as the title and adds the rest after existing children" do
+        existing = Creative.create!(description: "<p>Existing</p>", user: @user, parent: @creative, sequence: 4)
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        assert_equal "<p>Health check interval</p>", @creative.reload.description
+        children = @creative.children.order(:sequence).to_a
+        assert_equal existing.id, children.first.id
+        assert_equal (1..6).map { |i| "Fact #{i}" }, children.drop(1).map { |c| Collavre::HtmlText.plain(c.description) }
+        assert_equal children.drop(1).map(&:id), result[:children].map { |c| c[:id] }
+      end
+
+      test "a long update of a finished leaf keeps it finished" do
+        @creative.update!(progress: 1.0)
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert_equal 1.0, @creative.reload.progress
+        assert_equal 6, @creative.children.count
+        assert(@creative.children.all? { |c| c.progress == 1.0 })
+      end
+
+      test "a long update of a linked creative files the body under its origin" do
+        linked = Creative.create!(origin: @creative, user: @user)
+
+        result = CreativeUpdateService.new.call(id: linked.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert_equal "<p>Health check interval</p>", @creative.reload.description
+        assert_equal 6, @creative.children.count
+        assert_empty linked.children
+      end
+
+      test "a long update whose first line is not a title is refused and changes nothing" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: "- a\n- b\n- c\n- d\n- e\n- f")
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @creative.id, result[:id]
+        assert_equal "<p>Original</p>", @creative.reload.description
+        assert_empty @creative.children
+      end
+
+      test "a long update that fails rolls back without filing children" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY, parent_id: 9_999_999)
+
+        assert_equal "New parent Creative not found", result[:error]
+        assert_equal "<p>Original</p>", @creative.reload.description
+        assert_empty @creative.children
+      end
+
+      test "a short update is stored whole" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: "Title\nwith a note")
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty @creative.children
+      end
+
       test "stores a direct agent update as a draft under review policy" do
         task, agent = review_agent_turn(@creative)
 

@@ -19,7 +19,7 @@ en:
       creative_attach_files_service:
         summary: Attach agent-written text (markdown, HTML, SVG) to a Creative.
         details: |-
-          The content is stored as a file, embedded in the Creative, and returned with a download URL that works only for people who can read the Creative.
+          Each file is stored in its own new child Creative under the target, and returned with a download URL that works only for people who can read the Creative.
           Binary files on disk (PNG, MP4, PDF) are uploaded with the CLI `collavre attach` instead.
           Requires write permission. Under a review policy, a draft is stored in History for approval.
       creative_batch_service:
@@ -27,6 +27,7 @@ en:
         details: |-
           All operations run in a single transaction: if one fails, nothing is applied.
           Deleting archives the Creative, so it can be recovered from History.
+          Content longer than one block is split the same way as in create and update.
           Under a review policy, a draft is stored in History for approval.
       creative_create_service:
         summary: Create a new Creative (task or content block) under a parent, or as a root when no parent is given.
@@ -34,6 +35,7 @@ en:
           Creatives form a tree, and a parent's progress is calculated from its children.
           Agents limited to a conversation's creative tree must always give a parent.
           The description is written in Markdown.
+          A Creative is one block of at most 5 lines: longer content keeps its first line as the title and the rest is filed under it as child Creatives.
           A fenced Ruby code block using the ToolMeta DSL defines a new tool, which becomes available after owner approval.
           Under a review policy, a draft is stored in History for approval.
       creative_import_service:
@@ -76,6 +78,7 @@ en:
         details: |-
           Changes a Creative's description, marks a leaf Creative 100% complete, or moves it to another parent.
           Only leaf Creatives can be completed, and only to 100%; parent progress is calculated from children.
+          A description longer than one block (5 lines) keeps its first line as the title; the rest is added under the Creative as children.
           Editing a Ruby tool's code requires owner approval again.
           Under a review policy, a draft is stored in History for approval.
       cron_cancel:

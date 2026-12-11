@@ -1,9 +1,10 @@
 module Collavre
   module Creatives
     # Bearer-only multipart upload endpoint for agents/CLI. Creates an
-    # ActiveStorage blob from the uploaded bytes, embeds the matching node into
-    # the Creative's description, and lets after_save reconcile attach it to
-    # creative.files. No server-local paths, no session/CSRF.
+    # ActiveStorage blob from the uploaded bytes and files it in a new child
+    # Creative under the target (Creatives::AttachmentChild); after_save
+    # reconcile attaches it to the child's files. No server-local paths, no
+    # session/CSRF.
     class AttachmentsController < Collavre::ApplicationController
       include Collavre::PublicAssetsHelper
 
@@ -26,8 +27,10 @@ module Collavre
         file = params[:file]
         return render(json: { error: "No file provided" }, status: :unprocessable_entity) unless file.respond_to?(:read)
 
+        origin = creative.effective_origin
         result = Collavre::Creatives::AiWritePolicy.capture(
-          creatives: [ creative, creative.effective_origin ], anchor: creative, external_request: true
+          creatives: [ creative, origin, *Collavre::Creatives::ProgressPropagationTargets.new(origin).call ],
+          anchor: creative, external_request: true
         ) { attach_file(creative, file) }
         render json: result, status: result[:success] == false ? :unprocessable_entity : :ok
       end
@@ -44,10 +47,13 @@ module Collavre
           content_type: content_type
         )
 
-        creative.embed_attachment_blob!(blob)
+        child = Collavre::Creatives::AttachmentChild.create!(parent: creative, blob: blob)
 
         {
           success: true,
+          creative_id: child.id,
+          parent_id: child.parent_id,
+          note: I18n.t("collavre.tools.creative_attachment_child.note"),
           signed_id: blob.signed_id,
           filename: blob.filename.to_s,
           content_type: blob.content_type,

@@ -6,12 +6,13 @@ module Tools
     extend T::Sig
     extend ToolMeta
     include CreativeTypeFields
+    include CreativeBlockSplit
 
     tool_name "creative_update_service"
-    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Rewrite a slide layout by passing its whole `.ppt-slide` HTML (see the description parameter)\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
+    tool_description "Update an existing Creative's content, progress, or parent. Use this to:\n- Modify the description/title of a Creative\n- Rewrite a slide layout by passing its whole `.ppt-slide` HTML (see the description parameter)\n- Mark a leaf Creative as complete (progress = 1.0)\n- Move a Creative to a different parent\n\nProgress constraints:\n- Only 1.0 (100%) is allowed — partial progress updates are not supported\n- Only leaf Creatives (with no children) can have their progress updated\n- Parent Creative progress is automatically calculated from children\n\nA description longer than one block is split: its first line stays as the title and the rest is added under the Creative as children (see the description parameter).\n\nUse creative_retrieval_service to find the correct Creative before updating. A Creative with inherited ai_write_policy=review stores a draft in History for approval. To edit a Ruby MCP tool, replace its code block in description while preserving other content. Source changes require owner approval again; verify availability with meta_tool after approval.\n\nTo turn a Creative into an automation rule or edit an existing rule, pass creative_type: \"workflow_rule\" and/or rule settings. Types and rules cannot be changed where ai_write_policy=review applies."
 
     tool_param :id, description: "The ID of the Creative to update.", required: true
-    tool_param :description, description: "New content/title for the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Replaces the whole body. If omitted, the description remains unchanged. #{SlideHtmlGuide::DESCRIPTION}", required: false
+    tool_param :description, description: "New content/title for the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Replaces the whole body. If omitted, the description remains unchanged. #{BLOCK_GUIDE} On update the split-off body is added after any existing children, which are kept. #{SlideHtmlGuide::DESCRIPTION}", required: false
     tool_param :progress, description: "Set to 1.0 to mark a leaf Creative as complete. Only 1.0 is allowed; partial progress and updates on parent Creatives are rejected.", required: false
     tool_param :parent_id, description: "New parent Creative ID to move this Creative under. If omitted, nil, or 0, the parent remains unchanged.", required: false
     tool_param :creative_type, description: "#{TYPE_PARAM_DESCRIPTION} If omitted, the type remains unchanged.", required: false
@@ -27,13 +28,8 @@ module Tools
       raise "Current.user is required" unless Current.user
 
       creative = Creative.find_by(id: id)
-      unless creative
-        return { error: "Creative not found", id: id }
-      end
-
-      unless creative.has_permission?(Current.user, :write)
-        return { error: "No write permission on this Creative", id: id }
-      end
+      return { error: "Creative not found", id: id } unless creative
+      return { error: "No write permission on this Creative", id: id } unless creative.has_permission?(Current.user, :write)
 
       # Get the effective origin for updating content
       base = creative.effective_origin
@@ -43,6 +39,9 @@ module Tools
       targets = review_targets(creative, base, destination, affects_progress, parent_id)
       return type_review_error(id) if type_change_under_review?(creative_type, rule, targets)
 
+      shape, title_error = block_split_plan(description, whole: rule_body?(creative, base, creative_type, rule), id: id)
+      return title_error if title_error
+
       Creatives::AiWritePolicy.capture(
         creatives: targets, anchor: Creatives::AiWritePolicy.agent_anchor || creative
       ) do
@@ -50,7 +49,7 @@ module Tools
           base.with_lock do
             perform_update(
               creative: creative, base: base, description: description, progress: progress,
-              parent_id: parent_id, creative_type: creative_type, rule: rule
+              parent_id: parent_id, creative_type: creative_type, rule: rule, shape: shape
             )
           end
         end
@@ -66,6 +65,11 @@ module Tools
       return yield if rule.nil? || parent.nil?
 
       parent.with_lock(&block)
+    end
+
+    # A workflow rule cannot have children, so its body is never split.
+    def rule_body?(creative, base, creative_type, rule)
+      !rule.nil? || rule_conversion?(creative_type) || base.workflow_rule? || creative.workflow_rule?
     end
 
     # A workflow rule is excluded from progress, so converting a leaf
@@ -94,8 +98,8 @@ module Tools
       [ *sources, *sources.flat_map { |source| Creatives::ProgressPropagationTargets.new(source.effective_origin).call } ]
     end
 
-    def perform_update(creative:, base:, description:, progress:, parent_id:, creative_type:, rule:)
-      description_provided = prepare_description(base, description)
+    def perform_update(creative:, base:, description:, progress:, parent_id:, creative_type:, rule:, shape: nil)
+      description_provided = prepare_description(base, shape ? shape.title : description)
       updates, error = progress_updates(base, progress, creative.id)
       return error if error
 
@@ -108,6 +112,8 @@ module Tools
         result = apply_updates(creative, base, updates, parent_updates, description_provided || type_provided)
         result = save_rule(creative, rule) || success_result(creative, base) if result[:success] && !rule.nil?
         raise ActiveRecord::Rollback if result[:error]
+
+        result = result.merge(file_block_body(shape, under: base)) if shape
       end
       result
     end

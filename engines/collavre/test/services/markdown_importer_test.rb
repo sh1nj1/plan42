@@ -1,6 +1,16 @@
 require "test_helper"
 
 class MarkdownImporterTest < ActiveSupport::TestCase
+  test "gives imported creatives the requested progress, so the parent's rollup stays put" do
+    user = users(:one)
+    parent = Creative.create!(user: user, description: "Parent", progress: 1.0)
+
+    created = MarkdownImporter.import("# Section\nline", parent: parent, user: user, progress: 1.0)
+
+    assert_equal [ 1.0, 1.0 ], created.map { |c| c.reload.progress }
+    assert_equal 1.0, parent.reload.progress
+  end
+
   test "skips horizontal rules" do
     user = users(:one)
     parent = Creative.create!(user: user, description: "Parent")

@@ -6,11 +6,12 @@ module Tools
     extend T::Sig
     extend ToolMeta
     include CreativeTypeFields
+    include CreativeBlockSplit
 
     tool_name "creative_create_service"
-    tool_description "Create a new Creative (task/content block) in the hierarchical structure. Creatives function like tasks in a tree structure, with automatic progress calculation.\n\nUse this to:\n- Create new tasks under a parent Creative\n- Add sub-items to organize work\n- Build hierarchical project structures\n\nNote: The description field is written as Markdown. It may also be raw `.ppt-slide` HTML for a slide layout (see the description parameter). A parent with inherited ai_write_policy=review stores a draft in History for approval. To create a Ruby MCP tool, put a fenced ruby code block using the rails_mcp_engine ToolMeta DSL in description. Saving only requests owner approval; discover and run the approved tool with meta_tool.\n\nTo create an automation rule, pass creative_type: \"workflow_rule\" and rule settings under a document (Automation, a workflow stage, ...). Rules cannot be created where ai_write_policy=review applies."
+    tool_description "Create a new Creative (task/content block) in the hierarchical structure. Creatives function like tasks in a tree structure, with automatic progress calculation.\n\nUse this to:\n- Create new tasks under a parent Creative\n- Add sub-items to organize work\n- Build hierarchical project structures\n\nMatch the shape of the siblings: where they are one-line titles, write a one-line title. Content longer than one block is split into a title and child Creatives (see the description parameter).\n\nNote: The description field is written as Markdown. It may also be raw `.ppt-slide` HTML for a slide layout (see the description parameter). A parent with inherited ai_write_policy=review stores a draft in History for approval. To create a Ruby MCP tool, put a fenced ruby code block using the rails_mcp_engine ToolMeta DSL in description. Saving only requests owner approval; discover and run the approved tool with meta_tool.\n\nTo create an automation rule, pass creative_type: \"workflow_rule\" and rule settings under a document (Automation, a workflow stage, ...). Rules cannot be created where ai_write_policy=review applies."
 
-    tool_param :description, description: "The content/title of the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Plain text is stored as-is. Example: '# Title\\n\\n- item one\\n- item two'. #{SlideHtmlGuide::DESCRIPTION}", required: true
+    tool_param :description, description: "The content/title of the Creative, written in Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Plain text is stored as-is. Example: 'Short one-line title'. #{BLOCK_GUIDE} #{SlideHtmlGuide::DESCRIPTION}", required: true
     tool_param :parent_id, description: "ID of the parent Creative. Required to create under a specific parent. If omitted, creates a root Creative.", required: false
     tool_param :progress, description: "Initial progress value (0.0 to 1.0). Default is 0.", required: false
     tool_param :after_id, description: "ID of a sibling Creative to insert after. Used for ordering.", required: false
@@ -47,15 +48,35 @@ module Tools
       targets = review_targets(parent, before_id, after_id)
       return type_review_error(parent_id) if type_change_under_review?(creative_type, rule, targets)
 
+      shape, title_error = block_split_plan(description, whole: rule_input?(creative_type, rule), id: parent_id)
+      return title_error if title_error
+
       Creatives::AiWritePolicy.capture(creatives: targets, anchor: parent) do
-        perform_create(
-          description: description, parent: parent, progress: progress,
+        create_block(
+          shape, description: description, parent: parent, progress: progress,
           after_id: after_id, before_id: before_id, creative_type: creative_type, rule: rule
         )
       end
     end
 
     private
+
+    # Creates the Creative and, when the content is longer than one block,
+    # files everything after its title line under it.
+    def create_block(shape, description:, **attributes)
+      Creative.transaction(requires_new: true) do
+        result = perform_create(description: shape ? shape.title : description, **attributes)
+        next result unless shape && result[:success]
+
+        result.merge(file_block_body(shape, under: Creative.find(result[:id])))
+      end
+    end
+
+    # A workflow rule cannot have children, so its body is never split.
+    def rule_input?(creative_type, rule)
+      !rule.nil? || (creative_type.is_a?(String) && creative_type.valid_encoding? &&
+        Creatives::TypeTransition.normalize(creative_type) == RULE_TYPE)
+    end
 
     def review_targets(parent, before_id, after_id)
       targets = [ parent, parent&.effective_origin ]

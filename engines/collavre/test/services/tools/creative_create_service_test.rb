@@ -38,6 +38,108 @@ module Collavre
         assert_equal 0, creative.progress
       end
 
+      LONG_DOC = <<~MD
+        # Gateway beacon design
+
+        Shows whether the gateway is connected.
+
+        ## States
+        - connected
+        - reconnecting
+
+        ## Colors
+        | state | color |
+        | --- | --- |
+        | connected | green |
+
+        ```js
+        beacon.set("green")
+        ```
+      MD
+
+      test "content longer than one block keeps its first line as the title and files the rest as children" do
+        sibling = Creative.create!(description: "<p>Sibling</p>", user: @user, parent: @parent_creative)
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, after_id: sibling.id)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        assert_equal I18n.t("collavre.tools.creative_block_split.note"), result[:note]
+        title = Creative.find(result[:id])
+        assert_equal "<p>Gateway beacon design</p>", title.description
+        assert_equal @parent_creative.id, title.parent_id
+        assert_equal [ sibling.id, title.id ], @parent_creative.children.order(:sequence).pluck(:id)
+        top = title.children.order(:sequence).to_a
+        assert_equal [ "Shows whether the gateway is connected.", "States", "Colors" ],
+                     top.map { |c| Collavre::HtmlText.plain(c.description) }
+        assert_equal 2, top[1].children.count
+        assert_equal 2, top[2].children.count
+        assert_includes top[2].children.order(:sequence).first.description, "<table>"
+        assert_includes top[2].children.order(:sequence).last.description, "<pre>"
+        assert_equal title.self_and_descendants.count - 1, result[:children].size
+        assert_equal top.first.id, result[:children].first[:id]
+        assert_equal title.id, result[:children].first[:parent_id]
+        assert(title.descendants.all? { |c| c.user_id == @user.id })
+      end
+
+      test "split children take the new block's progress" do
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, progress: 1.0)
+
+        title = Creative.find(result[:id])
+        assert_equal 1.0, title.progress
+        assert(title.descendants.all? { |c| c.progress == 1.0 })
+      end
+
+      test "a short block is stored whole" do
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: "Title\n\n- a\n- b")
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty Creative.find(result[:id]).children
+      end
+
+      test "a single long code block is stored whole" do
+        code = "```ruby\n#{(1..12).map { |i| "puts #{i}" }.join("\n")}\n```"
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: code)
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty Creative.find(result[:id]).children
+      end
+
+      test "long content whose first line is not a title is refused and creates nothing" do
+        long_first = "#{"word " * 30}\n#{(1..6).map { |i| "line #{i}" }.join("\n")}"
+
+        assert_no_difference -> { Creative.count } do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: long_first)
+
+          assert_nil result[:success]
+          assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+          assert_equal @parent_creative.id, result[:id]
+        end
+      end
+
+      test "a split create that fails to save rolls back" do
+        assert_no_difference -> { Creative.count } do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, progress: 5)
+
+          assert_equal "Failed to create Creative", result[:error]
+        end
+      end
+
+      test "a long create under review policy is drafted as a whole tree" do
+        task, agent = review_agent_turn(@parent_creative)
+
+        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+          CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC)
+        end
+
+        assert result[:pending_review], result.inspect
+        assert_empty @parent_creative.children
+        assert_operator CreativeChangeSet.find(result[:change_set_id]).creative_changes.where("creative_id < 0").count, :>, 5
+      end
+
       test "stores a direct agent create as a draft under review policy" do
         task, agent = review_agent_turn(@parent_creative)
 

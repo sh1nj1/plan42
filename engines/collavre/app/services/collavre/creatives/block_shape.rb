@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+module Collavre
+  module Creatives
+    # Measures tool-authored Markdown against the size of one Creative block.
+    # A block is a title or one short piece of information: at most MAX_LINES
+    # lines, and no image, table or code block besides its first line. Longer
+    # content keeps its first line as the block's title and the rest is filed
+    # under it as child Creatives (see Tools::CreativeBlockSplit).
+    class BlockShape
+      MAX_LINES = 5
+      # One unbroken line this long reads as more than a block, and would
+      # otherwise slip past the line count.
+      MAX_CHARS = 500
+      MAX_TITLE_CHARS = 100
+
+      RULE_LINE = /\A([-*_])\s*\1\s*\1[\s\-*_]*\z/
+      FENCE_LINE = /\A\s*(`{3,}|~{3,})/
+      TABLE_ROW = /\A\|.*\|\z/
+      MEDIA = /!\[[^\]]*\]\(|<img\b|<video\b/i
+      SLIDE = /class=["'][^"']*\bppt-slide\b/
+      HEADING_PREFIX = /\A\#{1,6}\s+/
+      NOT_A_TITLE = /\A(?:[-*+]\s|\||`{3}|~{3}|!\[)/
+
+      def initialize(markdown)
+        @text = markdown.to_s.gsub(/\r\n?/, "\n")
+      end
+
+      def oversize?
+        return false if whole?
+
+        lines.size > MAX_LINES || @text.strip.length > MAX_CHARS || (lines.size > 1 && media?)
+      end
+
+      def title
+        first_line.sub(HEADING_PREFIX, "").strip
+      end
+
+      def title_like?
+        title.present? && title.length <= MAX_TITLE_CHARS && !first_line.match?(NOT_A_TITLE)
+      end
+
+      def body
+        raw = @text.lines
+        index = raw.index { |line| line.strip.present? } || 0
+        raw.drop(index + 1).join
+      end
+
+      private
+
+      # Content that is one indivisible block whatever its length: a slide or
+      # other raw HTML, a Ruby tool definition, one code block, one table.
+      def whole?
+        slide_or_html? || @text.include?("ToolMeta") || single_code_block? || single_table?
+      end
+
+      def slide_or_html?
+        @text.match?(SLIDE) || first_line.start_with?("<")
+      end
+
+      def single_code_block?
+        stripped = @text.strip
+        fence_count == 2 && stripped.match?(FENCE_LINE) && stripped.lines.last.to_s.match?(FENCE_LINE)
+      end
+
+      def single_table?
+        lines.size > 1 && lines.all? { |line| line.match?(TABLE_ROW) }
+      end
+
+      def media?
+        @text.match?(MEDIA) || fence_count >= 2 || lines.count { |line| line.match?(TABLE_ROW) } >= 2
+      end
+
+      def fence_count
+        @fence_count ||= @text.lines.count { |line| line.match?(FENCE_LINE) }
+      end
+
+      def first_line
+        lines.first.to_s
+      end
+
+      def lines
+        @lines ||= @text.lines.map(&:strip).reject { |line| line.empty? || line.match?(RULE_LINE) }
+      end
+    end
+  end
+end

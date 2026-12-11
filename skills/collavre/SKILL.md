@@ -49,8 +49,23 @@ collavre search "urgent" --tags "v2"
 ### Create
 ```bash
 collavre create --parent 123 --desc "New task"
-collavre create --parent 123 --desc "# Rich content\n\n- point one\n- point two"
+collavre create --parent 123 --file note.md
+collavre create --parent 123 --stdin < note.md
 ```
+Before writing, read the parent and its siblings (`collavre get <parent> --level 2`)
+and match their shape. Where the siblings are one-line titles, write a one-line
+title and put the detail in child Creatives under it (`collavre import --parent
+<new id>`, or further `create` calls).
+
+A Creative is one block: a title, or one short piece of information of at most
+5 lines. When the content is longer than that, or carries an image, table or
+code block besides its first line, the server keeps the first line as the
+block's title and files the rest under it as child Creatives (headings nest,
+each table or code block stays one block, plain lines become one block each).
+The response lists them under `children`. A first line that is not a short title
+(100 characters or fewer) is refused: put a one-line title first. One table or
+one code block on its own, raw HTML such as a slide, a Ruby tool definition and
+a workflow rule are stored whole.
 
 ### Update
 ```bash
@@ -58,6 +73,9 @@ collavre update 456 --desc "Updated title"
 collavre update 456 --progress 1.0        # mark complete (leaf only)
 collavre update 456 --parent 789           # move
 ```
+The same shape and block rules apply to `--desc`: content longer than one block
+keeps its first line as the title, and the rest is added under the Creative as
+children, after any existing children (which are kept).
 
 ### Import markdown
 ```bash
@@ -70,11 +88,13 @@ echo "# Quick\n## Plan" | collavre import --parent 123 --stdin
 ```bash
 collavre attach --creative 123 --file ./hero.png    # png/mp4/pdf/svg
 ```
-Uploads the raw bytes over a bearer multipart endpoint, embeds the matching
-node (`<img>`/`<video>`/`<a>`) into the creative's description, and attaches the
-blob to `creative.files`. Use this for binary files on disk. For inline
-agent-generated text (markdown/html/svg source), use the
-`creative_attach_files_service` tool with `files: [{ filename, content }]`.
+Uploads the raw bytes over a bearer multipart endpoint. Each file goes into its
+own new child Creative under the target, named after the file; the target's own
+description is not changed. The response returns the child's id as
+`creative_id`. Use this for binary files on disk. For inline agent-generated
+text (markdown/html/svg source), use the `creative_attach_files_service` tool
+with `files: [{ filename, content }]`; it files each one under the target the
+same way.
 
 ### Batch operations
 ```bash
@@ -200,6 +220,7 @@ commands or bypass owner approval.
 - **Progress**: Leaf = manual (0.0 or 1.0). Parent = auto-calculated from children.
 - **Import**: Markdown headings/bullets become nested Creatives.
 - **Batch**: All-or-nothing transaction. Requires approval.
+- **Block size**: one Creative is a title or at most 5 lines, shaped like its siblings. Longer content is filed under its first line as children automatically; attachments always go into their own child.
 - **Description format**: Written as Markdown (GitHub-Flavored: headings, bold/italic, lists, links, tables, code blocks, task lists). A single newline is a line break. Plain text is stored as-is.
 
 For detailed MCP tool parameters, see [references/tool-reference.md](references/tool-reference.md).

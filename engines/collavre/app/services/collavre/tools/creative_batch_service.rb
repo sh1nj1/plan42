@@ -23,6 +23,9 @@ module Collavre
                  "For 'update': { action: 'update', id: <int>, description: <markdown string>, progress: 1.0, parent_id: <int> } — progress only accepts 1.0 (complete) and only on leaf Creatives\n" \
                  "For 'delete': { action: 'delete', id: <int> } — archives the Creative and its propagated family\n\n" \
                  "The 'description' field is written as Markdown (GitHub-Flavored).\n" \
+                 "Descriptions follow the same block rule as creative_create_service and creative_update_service: match the " \
+                 "shape of the siblings, and content longer than one block (#{Creatives::BlockShape::MAX_LINES} lines) keeps " \
+                 "its first line as the title while the rest is filed under it as child Creatives, listed in that result's `children`.\n" \
                  "Fields other than 'action' and 'id'/'parent_id' are optional.", required: true
 
       class BatchRollbackError < StandardError

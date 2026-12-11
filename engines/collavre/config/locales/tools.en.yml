@@ -9,6 +9,11 @@ en:
           rule_type_required: 'rule requires a workflow_rule Creative; pass creative_type: "%{type}"'
           rule_not_editable: 'This rule cannot be edited: it must be active and sit directly under an ordinary document.'
           rule_admin_required: No admin permission on the rule and its parent Creative
+      creative_block_split:
+        title_required: The first line must be a one-line title (%{max} characters or fewer; plain text or a heading). Put a title line first, then the body.
+        note: The content was longer than one block, so its first line is this Creative's title and the rest was filed under it as the child Creatives listed in children. Existing children were kept.
+      creative_attachment_child:
+        note: Each file was stored in its own new child Creative under the target; the target's description is unchanged.
       creative_links:
         link_reference: "Linked Creative [%{id}]"
         errors:
