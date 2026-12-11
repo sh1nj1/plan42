@@ -5,11 +5,12 @@ module Collavre
 
     CODE_FENCE_REGEX = /^(\s*)(`{3,}|~{3,})(.*)$/
 
-    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_blocks: false)
+    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_blocks: false, strict: false)
       lines = content.to_s.lines
       blocks = preserve_blocks ? MarkdownImportBlocks.find(content) : {}
       image_refs = extract_data_image_references!(lines, blocks)
       render_inline = ->(fragment) { render_fragment(fragment, image_refs, reference_definitions) }
+      child_options = { progress: progress, strict: strict }
       created = []
       # Per-parent sequence counters. closure_tree orders siblings by the
       # `sequence` column (default 0), but plain Creative.create never assigns
@@ -25,7 +26,7 @@ module Collavre
         end
         if i < lines.size && lines[i] !~ /^\s*#/ && lines[i] !~ /^\s*[-*+]/
           page_title = lines[i].strip
-          root = create_child(user: user, parent: parent, description: page_title, seq: seq, progress: progress)
+          root = create_child(user: user, parent: parent, description: page_title, seq: seq, **child_options)
           created << root
           i += 1
         end
@@ -36,7 +37,7 @@ module Collavre
 
         if (block = blocks[i])
           description, i = render_preserved_block(block, lines, i, &render_inline)
-          created << create_child(user: user, parent: stack.last[1], description: description, seq: seq, progress: progress)
+          created << create_child(user: user, parent: stack.last[1], description: description, seq: seq, **child_options)
           next
         end
 
@@ -49,14 +50,14 @@ module Collavre
         # Handle fenced code blocks (``` or ~~~)
         if (fence_match = line.match(CODE_FENCE_REGEX))
           code_html, i = fenced_code_block(lines, i, fence_match)
-          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, progress: progress)
+          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, **child_options)
           next
         end
 
         if (table_data = parse_markdown_table(lines, i))
           table_html = build_table_html(table_data, &render_inline)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq, progress: progress)
+          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq, **child_options)
           created << c
           i = table_data[:next_index]
         elsif line =~ /^(#+)\s+(.*)$/
@@ -64,7 +65,7 @@ module Collavre
           desc = render_inline.call($2.strip)
           stack.pop while stack.any? && stack.last[0] >= level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           stack << [ level, c ]
           i += 1
@@ -74,14 +75,14 @@ module Collavre
           bullet_level = 10 + indent / 2
           stack.pop while stack.any? && stack.last[0] >= bullet_level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           stack << [ bullet_level, c ]
           i += 1
         elsif !line.strip.empty?
           desc = render_inline.call(line.strip)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           i += 1
         else
@@ -167,18 +168,17 @@ module Collavre
     # already-populated parent appends after them instead of colliding at 0.
     # A nil parent means a root-level import (top-level page with no parent_id);
     # closure_tree orders roots by `sequence` too, so seed from Creative.roots.
-    def self.create_child(user:, parent:, description:, seq:, progress: nil)
+    def self.create_child(user:, parent:, description:, seq:, progress:, strict:)
       key = parent&.id
       unless seq.key?(key)
         siblings = parent ? parent.children : Creative.roots
-        max = siblings.maximum(:sequence)
-        seq[key] = max ? max + 1 : 0
+        seq[key] = (siblings.maximum(:sequence) || -1) + 1
       end
       attributes = { user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true }
       # `progress` lets a caller file content under an existing Creative
       # without moving that Creative's rolled-up progress.
       attributes[:progress] = progress unless progress.nil?
-      creative = Creative.create(attributes)
+      creative = strict ? Creative.create!(attributes) : Creative.create(attributes)
       seq[key] += 1
       creative
     end

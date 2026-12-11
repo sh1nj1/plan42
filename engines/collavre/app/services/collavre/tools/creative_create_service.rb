@@ -70,6 +70,8 @@ module Tools
 
         result.merge(file_block_body(shape, under: Creative.find(result[:id])))
       end
+    rescue ActiveRecord::RecordInvalid => error
+      { error: block_split_message(:child_save_failed), details: error.record.errors.full_messages, id: attributes[:parent]&.id }
     end
 
     # A workflow rule cannot have children, so its body is never split.

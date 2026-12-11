@@ -116,6 +116,8 @@ module Tools
         result = result.merge(file_block_body(shape, under: base)) if shape
       end
       result
+    rescue ActiveRecord::RecordInvalid => error
+      { error: block_split_message(:child_save_failed), details: error.record.errors.full_messages, id: creative.id }
     end
 
     # The type lives on the origin; the placement decides where a rule would apply.

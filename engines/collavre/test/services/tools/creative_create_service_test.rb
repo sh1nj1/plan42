@@ -21,6 +21,18 @@ module Collavre
         ActiveJob::Base.queue_adapter = @original_adapter
       end
 
+      test "create rolls back when a split child fails validation" do
+        markdown = "Title\nFirst child\n## \nAlpha\nBeta\nGamma\nDelta"
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.child_save_failed"), result[:error]
+        assert_not_empty result[:details]
+      end
+
       test "create refuses a split across a multiline link in the title" do
         markdown = "See [the guide](\nhttps://example.com/guide\n)\nMore details\nAnother line\nLast line"
 
