@@ -18,7 +18,7 @@ export function appendRunOptions(form, formData) {
 }
 
 export default class extends Controller {
-  static targets = ['panel', 'toggle', 'effort', 'context', 'contextBar']
+  static targets = ['panel', 'toggle', 'effort', 'context', 'contextBar', 'cumulative', 'cumulativeBar']
 
   connect() {
     this.topicId = null
@@ -101,7 +101,22 @@ export default class extends Controller {
       this.toggleTarget.style.setProperty('--context-progress', progress)
       this.contextBarTarget.style.setProperty('--context-progress', progress)
     }
+    this.renderCumulativeUsage(data, numbers, format)
     this.reposition()
+  }
+
+  renderCumulativeUsage(data, numbers, format) {
+    const cumulative = this.cumulativeTarget
+    const available = data?.cumulative_tokens != null
+    this.cumulativeBarTarget.hidden = !available
+    cumulative.textContent = cumulative.dataset.unavailable
+    if (!available) return
+
+    cumulative.textContent = format(cumulative.dataset.total, {
+      tokens: numbers.format(data.cumulative_tokens), limit: numbers.format(data.cumulative_limit)
+    })
+    const progress = Math.min(data.cumulative_tokens / data.cumulative_limit, 1) * 100
+    this.cumulativeBarTarget.style.setProperty('--context-progress', `${progress}%`)
   }
 
   // The comment form resets itself after every send. The reset event fires

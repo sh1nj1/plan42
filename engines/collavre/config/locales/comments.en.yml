@@ -57,6 +57,8 @@ en:
         usage:
           context: "Current session context"
           unavailable: "Unavailable"
+          cumulative: "Cumulative topic usage"
+          cumulative_total: "%{tokens} tokens · bar scale %{limit}"
           default_limit: "Approx. %{tokens} tokens · %{percent} of the default %{limit}"
           model_limit: "Approx. %{tokens} / %{limit} tokens (%{percent})"
         button_title: Run options for CLI Proxy agents

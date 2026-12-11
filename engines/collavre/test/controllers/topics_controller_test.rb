@@ -20,7 +20,8 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
-    assert_equal({ "context_tokens" => 450, "context_limit" => 128_000, "default_context_limit" => true }, response.parsed_body)
+    assert_equal({ "context_tokens" => 450, "context_limit" => 128_000, "default_context_limit" => true,
+                   "cumulative_tokens" => 560, "cumulative_limit" => 10_000_000 }, response.parsed_body)
   end
 
   test "token usage keeps independent judge prompts out of the conversation context" do
@@ -32,6 +33,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal 110, response.parsed_body["context_tokens"]
+    assert_equal 1_060, response.parsed_body["cumulative_tokens"]
   end
 
   test "token usage excludes a same-agent evaluation from the context" do
@@ -56,6 +58,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_nil response.parsed_body["context_tokens"]
+    assert_equal 640, response.parsed_body["cumulative_tokens"]
   end
 
   test "token usage reads the last call and window a proxy run reported" do
@@ -66,7 +69,8 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
-    assert_equal({ "context_tokens" => 35_148, "context_limit" => 475_000, "default_context_limit" => false }, response.parsed_body)
+    assert_equal({ "context_tokens" => 35_148, "context_limit" => 475_000, "default_context_limit" => false,
+                   "cumulative_tokens" => 181_010, "cumulative_limit" => 10_000_000 }, response.parsed_body)
   end
 
   test "token usage falls back to the default limit when a proxy run reported no window" do
@@ -75,7 +79,8 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
-    assert_equal({ "context_tokens" => 35_148, "context_limit" => 128_000, "default_context_limit" => true }, response.parsed_body)
+    assert_equal({ "context_tokens" => 35_148, "context_limit" => 128_000, "default_context_limit" => true,
+                   "cumulative_tokens" => 180_900, "cumulative_limit" => 10_000_000 }, response.parsed_body)
   end
 
   test "token usage returns unavailable when the latest call has an unreported token count" do
@@ -110,6 +115,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 128_000, response.parsed_body["context_limit"]
     assert response.parsed_body["default_context_limit"]
     assert_nil response.parsed_body["context_tokens"]
+    assert_nil response.parsed_body["cumulative_tokens"]
   end
 
   test "token usage rejects users without creative access" do

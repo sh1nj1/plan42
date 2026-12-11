@@ -4,6 +4,7 @@ module Collavre
   class LlmUsage
     class TopicSummary
       DEFAULT_CONTEXT_LIMIT = 128_000
+      CUMULATIVE_LIMIT = 10_000_000
 
       def initialize(topic, user)
         @topic = topic
@@ -16,11 +17,17 @@ module Collavre
         {
           context_tokens: reported_tokens || context_tokens(measurement, input, output),
           context_limit: context_limit || DEFAULT_CONTEXT_LIMIT,
-          default_context_limit: context_limit.nil?
+          default_context_limit: context_limit.nil?,
+          cumulative_tokens: cumulative_tokens,
+          cumulative_limit: CUMULATIVE_LIMIT
         }
       end
 
       private
+
+      def cumulative_tokens
+        @usage.pick(Arel.sql("SUM(input_tokens), SUM(output_tokens)")).compact.reduce(:+)
+      end
 
       # A run's tokens sum every model call it made, each re-sending the
       # conversation, so only a single call's tokens size the context. A runtime

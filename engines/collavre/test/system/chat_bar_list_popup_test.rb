@@ -47,10 +47,13 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
     button.click
 
     within "#agent-run-options-panel" do
-      assert_text "Approx. 16,000 / 128,000 tokens (12.5%)"
+      assert_text I18n.t("collavre.comments.agent_run_options.usage.model_limit",
+                         tokens: "16,000", limit: "128,000", percent: "12.5%")
       bar = find(".agent-run-options-context-bar[style*='--context-progress: 12.5%']")
       assert_includes evaluate_script("getComputedStyle(arguments[0]).backgroundImage", bar), "linear-gradient"
-      assert_no_text "Total topic tokens you can view"
+      assert_text I18n.t("collavre.comments.agent_run_options.usage.cumulative_total",
+                         tokens: "16,000", limit: "10,000,000")
+      assert_selector '[data-comments--run-options-target="cumulativeBar"]', visible: true
 
       summary = I18n.t("collavre.comments.agent_run_options.help_summary")
       help = I18n.t("collavre.comments.agent_run_options.priority_help")
@@ -63,6 +66,10 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
     next_usage.update!(event_key: "system-usage:2", occurred_at: Time.current, input_tokens: 31_000)
 
     assert_selector ".agent-run-options-toggle[style*='--context-progress: 25%']"
+    within "#agent-run-options-panel" do
+      assert_text I18n.t("collavre.comments.agent_run_options.usage.cumulative_total",
+                         tokens: "48,000", limit: "10,000,000")
+    end
   end
 
   test "context list button opens a searchable popup of the linked contexts" do
