@@ -10,6 +10,12 @@ const ICONS = {
     user: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
 }
 
+// A row holds its option plus optional trailing controls (remove button, open
+// link); with any of them the option is the row's first child, not the row.
+// The open link comes last: every linked row has one, so it keeps its own
+// column while the remove button, present on only some rows, sits before it.
+const ROW_CONTROL_SELECTOR = '.entity-list-item-link, .entity-list-item-remove'
+
 // Searchable vertical popup over a list of already-built items. The topic bar has
 // its own controller because topic items carry topic-specific ordering and unread
 // rules; contexts and participants share this one.
@@ -20,6 +26,13 @@ export default class extends SearchableListController {
         super.connect()
         this._configureAccessibility()
         this.popup.onActiveChange = () => this._syncActiveDescendant()
+        this._onRemoveClickBound = this._onRemoveClick.bind(this)
+        this.listTarget.addEventListener('click', this._onRemoveClickBound)
+    }
+
+    disconnect() {
+        if (this.hasListTarget) this.listTarget.removeEventListener('click', this._onRemoveClickBound)
+        super.disconnect()
     }
 
     _configureAccessibility() {
@@ -37,10 +50,15 @@ export default class extends SearchableListController {
         if (closeLabel) this.closeTarget.setAttribute('aria-label', closeLabel)
     }
 
-    // onSelectCallback may return true to keep the popup open (toggling several
-    // entries in a row), anything else closes it.
-    openForItems(items, anchorRect, onSelectCallback, boundsElement = null) {
-        this.onSelectCallback = onSelectCallback
+    // +handlers+ is the select callback, or `{ onSelect, onRemove }`. onSelect may
+    // return true to keep the popup open (toggling several entries in a row),
+    // anything else closes it. onRemove receives the item whose remove button
+    // (rendered for items with a `removeLabel`) was pressed; the popup stays
+    // open and the owner pushes the updated items.
+    openForItems(items, anchorRect, handlers, boundsElement = null) {
+        const { onSelect, onRemove = null } = typeof handlers === 'function' ? { onSelect: handlers } : (handlers || {})
+        this.onSelectCallback = onSelect
+        this.onRemoveCallback = onRemove
         this.inputTarget.value = ''
         this.updateItems(items)
         super.open(anchorRect, boundsElement)
@@ -67,7 +85,7 @@ export default class extends SearchableListController {
         if (hasIndependentSelection) this.listTarget.setAttribute('aria-multiselectable', 'true')
         else this.listTarget.removeAttribute('aria-multiselectable')
         Array.from(this.listTarget.children).forEach((row, index) => {
-            const option = row.querySelector('.entity-list-item-link') ? row.firstElementChild : row
+            const option = row.querySelector(ROW_CONTROL_SELECTOR) ? row.firstElementChild : row
             if (option !== row) row.setAttribute('role', 'presentation')
             option.id = `${this.listTarget.id}-option-${encodeURIComponent(String(items[index]?.id ?? index))}`
             option.setAttribute('role', 'option')
@@ -107,7 +125,7 @@ export default class extends SearchableListController {
 
     handleInputKeydown(event) {
         if (event.key === 'Tab') {
-            if (!this.listTarget.querySelector('.entity-list-item-link')) this.close()
+            if (!this.listTarget.querySelector(ROW_CONTROL_SELECTOR)) this.close()
             return
         }
 	if (event.key === 'Escape') {
@@ -121,6 +139,13 @@ export default class extends SearchableListController {
         if (item?.actionable === false) return
         const keepOpen = this.onSelectCallback ? this.onSelectCallback(item) : false
         if (keepOpen !== true) this.close()
+    }
+
+    _onRemoveClick(event) {
+        const button = event.target.closest('.entity-list-item-remove')
+        if (!button) return
+        const item = this.popup.items[Number(button.closest('.common-popup-item').dataset.index)]
+        if (item) this.onRemoveCallback?.(item)
     }
 
     renderItem(item) {
@@ -137,7 +162,10 @@ export default class extends SearchableListController {
         const link = /^\d+$/.test(item.creativeId) && item.openCreativeLabel
             ? `<a class="entity-list-item-link" href="/creatives/${item.creativeId}" target="_blank" rel="noopener" aria-label="${this._escape(item.openCreativeLabel)}" title="${this._escape(item.openCreativeLabel)}"><span aria-hidden="true">↗</span></a>`
             : ''
-        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>${link}`
+        const remove = item.removeLabel
+            ? `<button type="button" class="entity-list-item-remove" data-popup-row-control aria-label="${this._escape(item.removeLabel)}" title="${this._escape(item.removeLabel)}"><span aria-hidden="true">&times;</span></button>`
+            : ''
+        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>${remove}${link}`
     }
 
     _escape(value) {
@@ -146,6 +174,7 @@ export default class extends SearchableListController {
 
     dispatchClose(reason) {
         this.onSelectCallback = null
+        this.onRemoveCallback = null
         this.inputTarget.setAttribute('aria-expanded', 'false')
         this.inputTarget.removeAttribute('aria-activedescendant')
         super.dispatchClose(reason)

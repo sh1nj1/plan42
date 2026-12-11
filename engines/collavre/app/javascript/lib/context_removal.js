@@ -1,10 +1,26 @@
 import { alertDialog, confirmDialog } from './utils/dialog'
 
+// Removes a context from the creative shown in the chat context bar, from the
+// chip's remove button or the context list popup's. +controller+ is the
+// comments--contexts controller; +system+ marks a system context, which has
+// its own endpoint below.
+export function removeContext(controller, rawContextId, system) {
+    const contextId = parseInt(rawContextId)
+    if (!contextId) return Promise.resolve()
+    if (system) return removeSystemContext(controller, contextId)
+
+    return controller._enqueueContextMutation(() => {
+        const ownIds = controller._ownContextIds()
+        if (!ownIds.includes(contextId)) return null
+        return ownIds.filter(id => id !== contextId)
+    })
+}
+
 // Removes a system context (e.g. the PDD template) from the creative shown in
 // the chat context bar. System contexts are not part of `update_contexts`
 // (admin only): a writer removes one through its own endpoint, after
-// confirming. +controller+ is the comments--contexts controller.
-export async function removeSystemContext(controller, contextId) {
+// confirming.
+async function removeSystemContext(controller, contextId) {
     const creativeId = controller.creativeId
     const { dataset } = controller.listTarget
     if (!creativeId || !await confirmDialog(dataset.removeSystemContextConfirm, { danger: true })) return

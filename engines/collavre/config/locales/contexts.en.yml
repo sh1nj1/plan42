@@ -6,6 +6,7 @@ en:
       rule_context_label: "Automation rules apply from this context"
       inherited_label: "Inherited from parent"
       system_label: "System"
+      remove_label: "Remove context"
       remove_system_label: "Remove system context"
       remove_system_confirm: "Remove this system context? Its guide and workflow rules will no longer apply to this creative."
       toggle_label: "Contexts"

@@ -1,4 +1,4 @@
-import { contextBadge, contextChip, hasRules, CONTEXT_LINK_ICON, RULE_CONTEXT_ICON } from '../context_chip'
+import { contextBadge, contextChip, contextRemoval, hasRules, removeLabel, CONTEXT_LINK_ICON, RULE_CONTEXT_ICON } from '../context_chip'
 
 describe('contextChip', () => {
     test('a context holds rules only with a positive rule_count', () => {
@@ -33,5 +33,21 @@ describe('contextChip', () => {
         expect(contextBadge({ system: true })).toBe('System')
         expect(contextBadge({ inherited: true }, { inheritedLabel: 'Inherited' })).toBe('Inherited')
         expect(contextBadge({})).toBeNull()
+    })
+
+    test('removal kind: own when movable, system when the server allows it, otherwise none', () => {
+        expect(contextRemoval({ system: true, removable: true }, true)).toBe('own')
+        expect(contextRemoval({ system: true, removable: true }, false)).toBe('system')
+        expect(contextRemoval({ system: true, removable: false }, false)).toBeNull()
+        expect(contextRemoval({ removable: true }, false)).toBeNull()
+    })
+
+    test('remove label follows the removal kind and falls back to a default', () => {
+        const labels = { removeContextLabel: 'Remove', removeSystemContextLabel: 'Remove system' }
+        expect(removeLabel('own', labels)).toBe('Remove')
+        expect(removeLabel('system', labels)).toBe('Remove system')
+        expect(removeLabel(null, labels)).toBeNull()
+        expect(removeLabel('own')).toBe('Remove context')
+        expect(removeLabel('system')).toBe('Remove context')
     })
 })
