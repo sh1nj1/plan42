@@ -7,9 +7,10 @@ module CollavreGithub
   # - A person calling with their own Collavre token gets their own GitHub
   #   account. GitHub decides what that account may touch.
   # - An AI agent never has a GitHub account of its own. It borrows the account
-  #   of the one person who started the task it is working on, and only when:
+  #   of the sole human requester or, in their absence, its owner, only when:
   #     * it names that task (X-Collavre-Task) and the task is its own and active,
-  #     * the task has exactly one human requester (joint / unknown is refused),
+  #     * attribution is unambiguous and the owner explicitly allowed delegation
+  #       on the repository link when the task has no human requester,
   #     * that person can write to the task's creative,
   #     * that person allowed AI agents to use their GitHub account,
   #     * the requested repository is linked (RepositoryLink) to the task's
@@ -26,7 +27,7 @@ module CollavreGithub
       STATUSES = {
         task_required: :forbidden, task_not_active: :forbidden, requester_unknown: :forbidden,
         requester_ambiguous: :forbidden, no_write_permission: :forbidden, agent_access_disabled: :forbidden,
-        repo_required: :unprocessable_entity, repo_not_linked: :forbidden,
+        repo_required: :unprocessable_entity, repo_not_linked: :forbidden, owner_delegation_disabled: :forbidden,
         not_connected: :not_found, reconnect_required: :not_found, rate_limited: :too_many_requests,
         rotation_failed: :service_unavailable
       }.freeze
@@ -81,6 +82,7 @@ module CollavreGithub
         now = Time.current
         refuse!(:reconnect_required) if account.reconnect_required?
         refuse!(:agent_access_disabled) if @agent && !account.agent_access_enabled?
+        ensure_owner_delegation!(account) if @delegated_owner_id
         next :revoked if account.lease_exhausted?(now) && renew_token(account, now) == :revoked
 
         account.extend_lease!(now)
@@ -99,17 +101,19 @@ module CollavreGithub
 
     def grant_for_person
       account = connected_account(@user)
-      refuse!(:rate_limited) if hourly_grants(requester_id: @user.id) >= HOURLY_LIMIT_PER_REQUESTER
+      refuse!(:rate_limited) if hourly_person_grants(@user) >= HOURLY_LIMIT_PER_REQUESTER
       account
     end
 
     def grant_for_agent
       task = active_task
-      requester = sole_requester(task)
+      requester = credential_principal(task)
+      @principal_digest = principal_digest(requester)
       refuse!(:no_write_permission) unless task.creative&.has_permission?(requester, :write)
       account = connected_account(requester)
       refuse!(:agent_access_disabled) unless account.agent_access_enabled?
-      ensure_repo_linked!(task.creative)
+      @repo_links = linked_repositories(task.creative)
+      refuse!(:repo_not_linked) unless @repo_links.exists?
       ensure_within_limits!(task, requester)
       account
     end
@@ -122,13 +126,33 @@ module CollavreGithub
       task
     end
 
-    def sole_requester(task)
+    def credential_principal(task)
       attribution = task.usage_attribution
       ids = Array(attribution["requester_ids"])
-      refuse!(:requester_unknown) if ids.empty? || attribution["unknown_requester"]
-      refuse!(:requester_ambiguous) unless ids.one?
+      channel_id = Collavre::User.where(email: Collavre::Channel::BOT_EMAIL).pick(:id)
+      human_ids = ids - [ channel_id ].compact
+      return delegated_owner if human_ids.empty?
 
-      Collavre::User.find_by(id: ids.first) || refuse!(:requester_unknown)
+      refuse!(:requester_ambiguous) unless human_ids.one?
+      refuse!(:requester_unknown) if attribution["unknown_requester"]
+      person = Collavre::User.find_by(id: human_ids.first)
+      refuse!(:requester_unknown) unless person && !person.ai_user?
+
+      person
+    end
+
+    def delegated_owner
+      owner = @agent.creator
+      refuse!(:requester_unknown) unless owner && !owner.ai_user?
+
+      @delegated_owner_id = owner.id
+      owner
+    end
+
+    # Keep request attribution as captured on the task while counting each lease
+    # against the account holder, including when they were not the requester.
+    def principal_digest(person)
+      Digest::SHA256.hexdigest("github_credential_principal:#{person.id}")
     end
 
     def connected_account(person)
@@ -138,26 +162,33 @@ module CollavreGithub
       account
     end
 
-    def ensure_repo_linked!(creative)
+    def linked_repositories(creative)
       refuse!(:repo_required) unless @repo
 
       ancestor_ids = creative.effective_origin.self_and_ancestors.pluck(:id)
-      linked = CollavreGithub::RepositoryLink.where(creative_id: ancestor_ids)
-                                             .where("LOWER(repository_full_name) = ?", @repo.downcase)
-                                             .exists?
-      refuse!(:repo_not_linked) unless linked
+      CollavreGithub::RepositoryLink.where(creative_id: ancestor_ids)
+                                    .where("LOWER(repository_full_name) = ?", @repo.downcase)
+    end
+
+    def ensure_owner_delegation!(account)
+      return if @repo_links.exists?(github_account_id: account.id, owner_delegation_enabled: true)
+
+      refuse!(:owner_delegation_disabled)
     end
 
     def ensure_within_limits!(task, requester)
-      over = hourly_grants(task_id: task.id) >= HOURLY_LIMIT_PER_TASK ||
-             hourly_grants(requester_id: requester.id) >= HOURLY_LIMIT_PER_REQUESTER
+      over = successful_grants.where(task_id: task.id).count >= HOURLY_LIMIT_PER_TASK ||
+             hourly_person_grants(requester) >= HOURLY_LIMIT_PER_REQUESTER
       refuse!(:rate_limited) if over
     end
 
-    def hourly_grants(scope)
-      Collavre::ToolUsage.where(scope)
-                         .where(tool_name: TOOL_NAME, succeeded: true, occurred_at: 1.hour.ago..)
-                         .count
+    def hourly_person_grants(person)
+      grants = successful_grants
+      grants.where(requester_id: person.id).or(grants.where(arguments_digest: principal_digest(person))).count
+    end
+
+    def successful_grants
+      Collavre::ToolUsage.where(tool_name: TOOL_NAME, succeeded: true, occurred_at: 1.hour.ago..)
     end
 
     def refuse!(code)
@@ -174,10 +205,10 @@ module CollavreGithub
     # tool_usages has no column for the repository, so the log line carries it.
     def audit(succeeded, refusal = nil)
       Collavre::ToolUsage::Recorder.new(context: @usage_context, source: "credential")
-                                   .record(tool_name: TOOL_NAME, succeeded: succeeded)
+                                   .record(tool_name: TOOL_NAME, succeeded: succeeded, arguments_digest: @principal_digest)
       Rails.logger.info(
         "[CollavreGithub::CredentialGrant] user=#{@user.id} agent=#{@agent&.id.inspect} " \
-        "task=#{@task_id.inspect} repo=#{@repo.inspect} result=#{refusal || "granted"}"
+        "task=#{@task_id.inspect} delegated_owner=#{@delegated_owner_id.inspect} repo=#{@repo.inspect} result=#{refusal || "granted"}"
       )
     end
   end

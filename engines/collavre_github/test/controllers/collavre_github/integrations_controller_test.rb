@@ -64,6 +64,55 @@ module CollavreGithub
       assert_includes data["selected_repositories"], "testuser/repo1"
     end
 
+    test "repository owners can enable and revoke delegation for their link" do
+      sign_in_as(@user)
+      link = CollavreGithub::RepositoryLink.create!(creative: @creative, github_account: @account,
+                                                    repository_full_name: "testuser/repo")
+      path = "/github/creatives/#{@creative.id}/integration"
+
+      [ true, false ].each do |enabled|
+        patch "#{path}/owner_delegation", params: { repository: link.repository_full_name, enabled: enabled }, as: :json
+        assert_response :success
+        assert_equal enabled, link.reload.owner_delegation_enabled?
+
+        get path, as: :json
+        assert_response :success
+        assert_equal({ link.repository_full_name => enabled }, response.parsed_body["owner_delegation"])
+      end
+
+      patch "#{path}/owner_delegation", params: { repository: link.repository_full_name, enabled: "true" }, as: :json
+      assert_response :unprocessable_entity
+      assert_not link.reload.owner_delegation_enabled?
+    end
+
+    test "creative admins cannot enable delegation on another account's repository link" do
+      sign_in_as(@user)
+      other = create_user(email: "other-github@example.com", name: "Other")
+      account = CollavreGithub::Account.create!(user: other, github_uid: "other-id", login: "other", token: "gho_other")
+      link = CollavreGithub::RepositoryLink.create!(creative: @creative, github_account: account,
+                                                    repository_full_name: "other/repo")
+
+      patch "/github/creatives/#{@creative.id}/integration/owner_delegation",
+            params: { repository: link.repository_full_name, enabled: true }, as: :json
+
+      assert_response :not_found
+      assert_not link.reload.owner_delegation_enabled?
+    end
+
+    test "delegation requires Creative access and a connected account" do
+      sign_in_as(@user)
+      inaccessible = create_creative(create_user(email: "private-creative@example.com", name: "Private"))
+
+      patch "/github/creatives/#{inaccessible.id}/integration/owner_delegation",
+            params: { repository: "private/repo", enabled: true }, as: :json
+      assert_response :forbidden
+
+      @account.destroy!
+      patch "/github/creatives/#{@creative.id}/integration/owner_delegation",
+            params: { repository: "testuser/repo", enabled: true }, as: :json
+      assert_response :not_found
+    end
+
     # --- Organizations ---
 
     test "organizations returns mocked github orgs" do
