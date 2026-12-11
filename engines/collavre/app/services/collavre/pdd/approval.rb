@@ -59,7 +59,7 @@ module Collavre
         level = readable(active_children([ @deck.id ]))
         until level.empty?
           origins = level.to_h { |node| [ node.id, node.effective_origin(Set.new) ] }
-          parents = Creative.active.where(parent_id: origins.values.map(&:id)).distinct.pluck(:parent_id).to_set
+          parents = Creative.active.without_attachment_nodes.where(parent_id: origins.values.map(&:id)).distinct.pluck(:parent_id).to_set
           leaves.concat(level.select { |node| origins[node.id].slide? && !parents.include?(origins[node.id].id) })
           level = readable(active_children(parents.select { |id| expanded.add?(id) }))
         end
@@ -69,7 +69,7 @@ module Collavre
       def active_children(parent_ids)
         return [] if parent_ids.empty?
 
-        Creative.active.where(parent_id: parent_ids).includes(:origin).to_a
+        Creative.active.without_attachment_nodes.where(parent_id: parent_ids).includes(:origin).to_a
       end
 
       def readable(slides)

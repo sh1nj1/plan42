@@ -35,13 +35,21 @@ module Collavre
         first_line.sub(HEADING_PREFIX, "").strip
       end
 
+      def title_with_references
+        [ title, reference_definitions.presence ].compact.join("\n\n")
+      end
+
+      def reference_definitions
+        document_parts.last
+      end
+
       def title_like?
         title.present? && title.length <= MAX_TITLE_CHARS && !first_line.match?(NOT_A_TITLE)
       end
 
       def body
-        raw = @text.lines
-        index = raw.index { |line| line.strip.present? } || 0
+        raw = document_parts.first.lines
+        index = raw.index { |line| line.strip.present? && !line.strip.match?(RULE_LINE) } || 0
         raw.drop(index + 1).join
       end
 
@@ -80,12 +88,16 @@ module Collavre
         @fence_count ||= @text.lines.count { |line| line.match?(FENCE_LINE) }
       end
 
+      def document_parts
+        @document_parts ||= MarkdownReferences.extract(@text)
+      end
+
       def first_line
         lines.first.to_s
       end
 
       def lines
-        @lines ||= @text.lines.map(&:strip).reject { |line| line.empty? || line.match?(RULE_LINE) }
+        @lines ||= document_parts.first.lines.map(&:strip).reject { |line| line.empty? || line.match?(RULE_LINE) }
       end
     end
   end

@@ -103,6 +103,10 @@ module Collavre
       kinds.empty? ? all : where("COALESCE(data->>'kind', '') NOT IN (?)", kinds)
     }
 
+    scope :without_attachment_nodes, -> {
+      where("COALESCE(data->>'kind', '') <> ?", Creatives::AttachmentChild::TYPE)
+    }
+
     SYSTEM_TOPIC_NAME = "System"
     MAIN_TOPIC_NAME = "Main"
     CONTENT_TOPIC_NAME = "Content"

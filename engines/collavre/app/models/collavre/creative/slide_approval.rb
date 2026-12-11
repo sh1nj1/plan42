@@ -27,7 +27,7 @@ module Collavre
       # so callers can treat that edit as a progress change.
       def slide_review_reopenable?
         slide? && persisted? && progress_in_database.to_f >= CompletionEvents::COMPLETE_PROGRESS &&
-          !children.active.exists?
+          !children.active.without_attachment_nodes.exists?
       end
 
       # A bulk progress write (update_all) skips the callbacks above, so it

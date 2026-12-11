@@ -82,6 +82,41 @@ module Collavre
         assert(title.descendants.all? { |c| c.user_id == @user.id })
       end
 
+      test "split preserves document-wide references in the title, body and table" do
+        markdown = <<~MD
+          # [Guide][docs]
+
+          See [docs].
+          ![Diagram][image]
+
+          | Link |
+          | --- |
+          | [docs][] |
+
+          ```markdown
+          [docs]: https://example.com/code
+          ```
+
+          [docs]: https://example.com/guide
+            "Reference title"
+          [image]:
+            <https://example.com/diagram.png>
+        MD
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:split], result.inspect
+        title = Creative.find(result[:id])
+        assert_includes title.description, 'href="https://example.com/guide"'
+        assert_includes title.description, 'title="Reference title"'
+        children = title.children.order(:sequence).pluck(:description)
+        assert_equal 4, children.size, children.inspect
+        assert_includes children[0], 'href="https://example.com/guide"'
+        assert_includes children[1], 'src="https://example.com/diagram.png"'
+        assert_includes children[2], 'href="https://example.com/guide"'
+        assert_includes children[3], '[docs]: https://example.com/code'
+        assert_equal 4, result[:children].size
+      end
+
       test "split children take the new block's progress" do
         result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, progress: 1.0)
 

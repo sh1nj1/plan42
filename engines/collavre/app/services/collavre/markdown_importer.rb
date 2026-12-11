@@ -3,22 +3,10 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
-    def self.import(content, parent:, user:, create_root: false, progress: nil)
+    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil)
       lines = content.to_s.lines
-      image_refs = {}
-      # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
-      # the bare form `[alt]: data:image/...`, optionally followed by a title
-      # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
-      # images survive the import path and resolve to attachments downstream
-      # (mirrors MarkdownConverter#markdown_to_html).
-      lines.reject! do |ln|
-        if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
-          image_refs[$1] = ($2 || $3).strip
-          true
-        else
-          false
-        end
-      end
+      image_refs = extract_data_image_references!(lines)
+      render_inline = ->(fragment) { render_fragment(fragment, image_refs, reference_definitions) }
       created = []
       # Per-parent sequence counters. closure_tree orders siblings by the
       # `sequence` column (default 0), but plain Creative.create never assigns
@@ -85,14 +73,14 @@ module Collavre
         end
 
         if (table_data = parse_markdown_table(lines, i))
-          table_html = build_table_html(table_data, image_refs)
+          table_html = build_table_html(table_data, &render_inline)
           new_parent = stack.any? ? stack.last[1] : root
           c = create_child(user: user, parent: new_parent, description: table_html, seq: seq, progress: progress)
           created << c
           i = table_data[:next_index]
         elsif line =~ /^(#+)\s+(.*)$/
           level = $1.length
-          desc = ApplicationController.helpers.markdown_links_to_html($2.strip, image_refs)
+          desc = render_inline.call($2.strip)
           stack.pop while stack.any? && stack.last[0] >= level
           new_parent = stack.any? ? stack.last[1] : root
           c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
@@ -101,7 +89,7 @@ module Collavre
           i += 1
         elsif line =~ /^([ \t]*)([-*+])\s+(.*)$/
           indent = $1.length
-          desc = ApplicationController.helpers.markdown_links_to_html($3.strip, image_refs)
+          desc = render_inline.call($3.strip)
           bullet_level = 10 + indent / 2
           stack.pop while stack.any? && stack.last[0] >= bullet_level
           new_parent = stack.any? ? stack.last[1] : root
@@ -110,7 +98,7 @@ module Collavre
           stack << [ bullet_level, c ]
           i += 1
         elsif !line.strip.empty?
-          desc = ApplicationController.helpers.markdown_links_to_html(line.strip, image_refs)
+          desc = render_inline.call(line.strip)
           new_parent = stack.any? ? stack.last[1] : root
           c = create_child(user: user, parent: new_parent, description: desc, seq: seq, progress: progress)
           created << c
@@ -126,6 +114,31 @@ module Collavre
 
       created
     end
+
+    def self.extract_data_image_references!(lines)
+      image_refs = {}
+      # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
+      # the bare form `[alt]: data:image/...`, optionally followed by a title
+      # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
+      # images survive the import path and resolve to attachments downstream
+      # (mirrors MarkdownConverter#markdown_to_html).
+      lines.reject! do |ln|
+        if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
+          image_refs[$1] = ($2 || $3).strip
+          true
+        else
+          false
+        end
+      end
+      image_refs
+    end
+    private_class_method :extract_data_image_references!
+
+    def self.render_fragment(fragment, image_refs, reference_definitions)
+      source = [ fragment, reference_definitions.presence ].compact.join("\n\n")
+      ApplicationController.helpers.markdown_links_to_html(source, image_refs)
+    end
+    private_class_method :render_fragment
 
     # Creates a child under `parent` with an explicit `sequence`, tracking the
     # next value per parent in `seq`. The first time a parent is seen the
@@ -224,20 +237,19 @@ module Collavre
       end
     end
 
-    def self.build_table_html(table_data, image_refs)
-      helper = ApplicationController.helpers
+    def self.build_table_html(table_data)
       header_cells = table_data[:header]
       alignments = table_data[:alignments]
       rows = table_data[:rows]
 
-      header_html = header_cells.map { |cell| helper.markdown_links_to_html(cell, image_refs) }
+      header_html = header_cells.map { |cell| yield(cell) }
       max_row_length = rows.map(&:length).max || 0
       column_count = [ header_html.length, max_row_length ].max
 
       row_html = rows.map do |row|
         normalized = row.first(column_count)
         normalized.fill("", normalized.length...column_count)
-        normalized.map { |cell| helper.markdown_links_to_html(cell, image_refs) }
+        normalized.map { |cell| yield(cell) }
       end
 
       column_count = [ column_count, alignments.length ].max

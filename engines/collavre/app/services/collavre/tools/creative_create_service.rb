@@ -65,7 +65,7 @@ module Tools
     # files everything after its title line under it.
     def create_block(shape, description:, **attributes)
       Creative.transaction(requires_new: true) do
-        result = perform_create(description: shape ? shape.title : description, **attributes)
+        result = perform_create(description: shape ? shape.title_with_references : description, **attributes)
         next result unless shape && result[:success]
 
         result.merge(file_block_body(shape, under: Creative.find(result[:id])))

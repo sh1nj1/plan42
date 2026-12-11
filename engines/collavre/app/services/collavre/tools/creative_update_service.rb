@@ -99,7 +99,7 @@ module Tools
     end
 
     def perform_update(creative:, base:, description:, progress:, parent_id:, creative_type:, rule:, shape: nil)
-      description_provided = prepare_description(base, shape ? shape.title : description)
+      description_provided = prepare_description(base, shape ? shape.title_with_references : description)
       updates, error = progress_updates(base, progress, creative.id)
       return error if error
 
