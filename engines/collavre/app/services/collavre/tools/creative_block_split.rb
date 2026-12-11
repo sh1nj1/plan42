@@ -37,7 +37,7 @@ module Collavre
       # Creative leaves its (and its ancestors') progress where it was.
       def file_block_body(shape, under:)
         created = MarkdownImporter.import(shape.body, parent: under, user: under.user, progress: under.progress,
-                                          reference_definitions: shape.reference_definitions)
+                                          reference_definitions: shape.reference_definitions, preserve_indented_code: true)
         {
           split: true,
           note: block_split_message(:note),

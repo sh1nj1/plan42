@@ -3,9 +3,10 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
-    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil)
+    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_indented_code: false)
       lines = content.to_s.lines
-      image_refs = extract_data_image_references!(lines)
+      indented_blocks = preserve_indented_code ? indented_code_blocks(content) : {}
+      image_refs = extract_data_image_references!(lines, indented_blocks)
       render_inline = ->(fragment) { render_fragment(fragment, image_refs, reference_definitions) }
       created = []
       # Per-parent sequence counters. closure_tree orders siblings by the
@@ -31,6 +32,13 @@ module Collavre
       while i < lines.size
         line = lines[i]
 
+        if (code = indented_blocks[i])
+          code_html = build_code_block_html(code.string_content)
+          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, progress: progress)
+          i = code.source_position[:end_line]
+          next
+        end
+
         # Skip horizontal rules (---, ***, ___)
         if line =~ HORIZONTAL_RULE_REGEX
           i += 1
@@ -39,36 +47,8 @@ module Collavre
 
         # Handle fenced code blocks (``` or ~~~)
         if (fence_match = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/))
-          fence_indent = fence_match[1]
-          fence_marker = fence_match[2]
-          fence_char = fence_marker[0]
-          fence_length = fence_marker.length
-          fence_info = fence_match[3].strip # language info (e.g., "ruby", "javascript")
-
-          # Collect all lines until closing fence
-          code_lines = []
-          i += 1
-          while i < lines.size
-            close_line = lines[i]
-            # Check for closing fence (same char, at least same length)
-            if (close_match = close_line.match(/^\s*(`{3,}|~{3+})\s*$/))
-              close_marker = close_match[1]
-              if close_marker[0] == fence_char && close_marker.length >= fence_length
-                i += 1
-                break
-              end
-            end
-            code_lines << close_line
-            i += 1
-          end
-
-          # Build code block HTML
-          code_content = code_lines.join
-          code_html = build_code_block_html(code_content, fence_info)
-
-          new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: code_html, seq: seq, progress: progress)
-          created << c
+          code_html, i = fenced_code_block(lines, i, fence_match)
+          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, progress: progress)
           next
         end
 
@@ -115,21 +95,50 @@ module Collavre
       created
     end
 
-    def self.extract_data_image_references!(lines)
+    def self.fenced_code_block(lines, index, fence_match)
+      marker = fence_match[2]
+      language = fence_match[3].strip
+      code_lines = []
+      index += 1
+      while index < lines.size
+        line = lines[index]
+        index += 1
+        closing_marker = line[/^\s*(`{3,}|~{3,})\s*$/, 1]
+        break if closing_marker&.start_with?(marker)
+
+        code_lines << line
+      end
+      [ build_code_block_html(code_lines.join, language), index ]
+    end
+    private_class_method :fenced_code_block
+
+    def self.indented_code_blocks(content)
+      Commonmarker.parse(content, options: { extension: { table: true } }).each_with_object({}) do |node, blocks|
+        blocks[node.source_position[:start_line] - 1] = node if node.type == :code_block && !node.fenced?
+      end
+    end
+    private_class_method :indented_code_blocks
+
+    def self.extract_data_image_references!(lines, indented_blocks)
       image_refs = {}
       # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
       # the bare form `[alt]: data:image/...`, optionally followed by a title
       # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
       # images survive the import path and resolve to attachments downstream
       # (mirrors MarkdownConverter#markdown_to_html).
-      lines.reject! do |ln|
+      code_end = 0
+      lines.each_with_index do |ln, index|
+        code_end = indented_blocks[index].source_position[:end_line] if indented_blocks.key?(index)
+        next if index < code_end
+
+
         if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
           image_refs[$1] = ($2 || $3).strip
-          true
-        else
-          false
+          # Keep source positions stable when parsing identified code blocks.
+          lines[index] = nil
         end
       end
+      indented_blocks.empty? ? lines.compact! : lines.map! { |line| line || "" }
       image_refs
     end
     private_class_method :extract_data_image_references!

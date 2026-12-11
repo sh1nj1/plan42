@@ -44,6 +44,23 @@ module Collavre
         assert_equal "<p>Updated <em>content</em></p>", @creative.description
       end
 
+      test "update preserves indented code in an automatically split body" do
+        code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
+        indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
+        markdown = "Example\n\n#{indented}\nAfter the code."
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = @creative.reload
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
       test "update preserves a standalone indented code block" do
         code = "if ready\n  first\n\n  second\n  third\n  fourth\nend\n"
         markdown = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
