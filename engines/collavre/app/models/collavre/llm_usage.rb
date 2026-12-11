@@ -14,6 +14,7 @@ module Collavre
     validates(*TOKEN_FIELDS, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true)
 
     after_create :index_requesters
+    after_create_commit :broadcast_topic_usage_change, if: :topic_id?
 
     def self.requested_by(user_id)
       where(id: Requester.where(user_id: user_id).select(:llm_usage_id))
@@ -26,6 +27,15 @@ module Collavre
       where(owner_id: user.id).or(requested_by(user.id))
     end
     private
+
+    def broadcast_topic_usage_change
+      Rails.error.handle do
+        topic = Topic.find_by(id: topic_id)
+        if topic
+          TopicsChannel.broadcast_to(topic.creative.effective_origin, action: "token_usage_changed", topic_id: topic_id)
+        end
+      end
+    end
 
     def index_requesters
       return if requester_ids.empty?

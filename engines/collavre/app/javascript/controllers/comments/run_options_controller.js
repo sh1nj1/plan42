@@ -24,26 +24,23 @@ export default class extends Controller {
     this.topicId = null
     this.mainTopicId = null
     this.handleTopicChange = this.handleTopicChange.bind(this)
+    this.handleUsageChange = this.handleUsageChange.bind(this)
     this.popup = this.element.closest('#comments-popup') || document
     this.popup.addEventListener('comments--topics:change', this.handleTopicChange)
+    this.popup.addEventListener('comments--topics:token-usage-changed', this.handleUsageChange)
     this.menu = new CommonPopup(this.panelTarget, {
       renderItem: (item) => item.html,
       onSelect: (item) => this.selectEffort(item.value),
       onClose: () => this.anchor?.setAttribute('aria-expanded', 'false')
     })
     this.restore()
-    const list = this.popup.querySelector('[data-comments--list-target="list"]')
-    if (list) {
-      this.usageObserver = new MutationObserver(() => this.refreshUsage())
-      this.usageObserver.observe(list, { childList: true })
-    }
   }
 
   disconnect() {
     this.menu.hide()
     this.usageRequest?.abort()
-    this.usageObserver?.disconnect()
     this.popup.removeEventListener('comments--topics:change', this.handleTopicChange)
+    this.popup.removeEventListener('comments--topics:token-usage-changed', this.handleUsageChange)
   }
 
   handleTopicChange(event) {
@@ -52,6 +49,11 @@ export default class extends Controller {
     this.mainTopicId = event.detail?.mainTopicId || null
     this.restore()
     this.refreshUsage()
+  }
+
+  handleUsageChange(event) {
+    const activeTopicId = this.topicId || this.mainTopicId
+    if (activeTopicId && String(event.detail?.topicId) === String(activeTopicId)) this.refreshUsage()
   }
 
   get usageUrl() {

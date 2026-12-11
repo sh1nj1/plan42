@@ -299,6 +299,17 @@ describe('TopicsController create-button placement', () => {
     expect(controller.listTarget.querySelector('.cron-task-message').textContent).toBe('Server message')
   })
 
+  test('dispatches token usage notifications without reloading topics', () => {
+    const listener = jest.fn()
+    container.addEventListener('comments--topics:token-usage-changed', listener)
+
+    controller.handleTopicMessage({ action: 'token_usage_changed', topic_id: 42 })
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(listener.mock.calls[0][0].detail.topicId).toBe(42)
+    expect(controller.loadTopics).not.toHaveBeenCalled()
+  })
+
   test('reloads topics when a cron change is broadcast', () => {
     const refetch = jest.fn()
     const invalidate = jest.fn()

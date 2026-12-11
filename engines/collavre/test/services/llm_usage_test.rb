@@ -4,6 +4,8 @@ require "test_helper"
 require "ostruct"
 
 class LlmUsageTest < ActiveSupport::TestCase
+  include ActionCable::TestHelper
+
   setup do
     @owner = users(:two)
     @requester = users(:three)
@@ -22,6 +24,19 @@ class LlmUsageTest < ActiveSupport::TestCase
   def response(**options)
     RubyLLM::Message.new({ role: :assistant, content: "done", input_tokens: 10, output_tokens: 4,
       cache_read_tokens: 50, cache_write_tokens: 20 }.merge(options))
+  end
+
+  test "broadcasts the topic ID only when usage is saved" do
+    stream = Collavre::TopicsChannel.broadcasting_for(@creative)
+    payload = { action: "token_usage_changed", topic_id: @task.topic_id }
+    collector = recorder
+    message = response
+
+    assert_broadcast_on(stream, payload) { collector.record(message) }
+    assert_no_broadcasts(stream) { collector.finish(message) }
+
+    @task.update!(topic_id: nil)
+    assert_no_broadcasts(stream) { recorder.finish(response) }
   end
 
   test "auxiliary usage preserves joint and unknown requester attribution" do

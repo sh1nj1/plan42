@@ -18,6 +18,7 @@ describe('comments--run-options', () => {
       <div data-controller="comment-agent-model">
         <button type="button" data-thinking-toggle style="--thinking-level: 1">Agent default: low</button>
       </div>
+      <div data-comments--list-target="list"></div>
       <form data-controller="comments--run-options" data-action="reset->comments--run-options#afterReset">
         <button type="button" data-comments--run-options-target="toggle"
                 data-action="click->comments--run-options#toggle keydown->comments--run-options#keydown mousedown->comments--run-options#keepOpen touchstart->comments--run-options#keepOpen" aria-expanded="false">⚙</button>
@@ -201,6 +202,34 @@ describe('comments--run-options', () => {
     } finally {
       global.fetch = originalFetch
     }
+  })
+
+  test('refreshes only for usage changes to the active topic, not for inserted messages', async () => {
+    const controller = application.getControllerForElementAndIdentifier(form(), 'comments--run-options')
+    const refresh = jest.spyOn(controller, 'refreshUsage')
+    const notify = (topicId) => popup.dispatchEvent(
+      new CustomEvent('comments--topics:token-usage-changed', { detail: { topicId } })
+    )
+    switchTopic('', 8)
+    refresh.mockClear()
+
+    popup.querySelector('[data-comments--list-target="list"]').prepend(document.createElement('div'))
+    notify(7)
+    await tick()
+    expect(refresh).not.toHaveBeenCalled()
+
+    notify(8)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    switchTopic('9')
+    refresh.mockClear()
+    notify(8)
+    notify(9)
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    form().remove()
+    await tick()
+    notify(9)
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   test('remembers the choice per topic and restores it on switch', () => {

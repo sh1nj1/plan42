@@ -1,6 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
 import { createSubscription } from "../../services/cable"
-import { invalidateCreativeTree } from '../../lib/creative_tree_invalidation'
 import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import TopicSelectionRestoreState from './topics/selection_restore_state'
 import ReloadTopicSelection from './topics/reload_topic_selection'
@@ -20,6 +19,7 @@ import * as topicListPopup from './topics/topic_list_popup'
 import * as inputs from './topics/topic_inline_inputs'
 import * as listUpdates from './topics/topic_list_updates'
 import * as sources from './topics/selection_sources'
+import { handleTopicNotification } from './topics/topic_broadcast'
 import { handleLastTopicChanged } from './topics/last_topic_broadcast'
 import { reconcileLastTopicSnapshot } from './topics/last_topic_snapshot'
 
@@ -972,11 +972,7 @@ export default class extends Controller {
 
         const action = data.action || "created"
 
-	if (action === "cron_changed" || data.cron_changed) {
-	    invalidateCreativeTree()
-            this.loadTopics()
-            return
-        }
+        if (handleTopicNotification(this, data)) return
 
         if (action === "last_topic_changed") {
             handleLastTopicChanged(this, data)
