@@ -216,6 +216,111 @@ describe('EntityListController', () => {
 	expect(controller.popup.isOpen()).toBe(false)
     })
 
+    describe('remove button', () => {
+        const REMOVABLE = [
+            { id: 1, label: 'Alpha', selected: true },
+            { id: 2, label: 'Beta "quoted"', selected: true, removeLabel: 'Remove "context"' }
+        ]
+        const removeButtons = () => Array.from(document.querySelectorAll('#entity-list-modal .entity-list-item-remove'))
+
+        test('renders only for items that carry a remove label', () => {
+            controller.openForItems(REMOVABLE, RECT, () => {})
+            const [button] = removeButtons()
+
+            expect(removeButtons().length).toBe(1)
+            expect(button.closest('li').dataset.index).toBe('1')
+            expect(button.type).toBe('button')
+            expect(button.getAttribute('aria-label')).toBe('Remove "context"')
+            expect(button.title).toBe('Remove "context"')
+        })
+
+        test('keeps the option role on the row content, not on the row holding the button', () => {
+            controller.openForItems(REMOVABLE, RECT, () => {})
+            const [plain, withButton] = items()
+
+            expect(plain.getAttribute('role')).toBe('option')
+            expect(withButton.getAttribute('role')).toBe('presentation')
+            expect(withButton.firstElementChild.getAttribute('role')).toBe('option')
+            expect(withButton.firstElementChild.getAttribute('aria-selected')).toBe('true')
+        })
+
+        test('pressing it reports the item without selecting the row or closing', () => {
+            const select = jest.fn()
+            const remove = jest.fn()
+            controller.openForItems(REMOVABLE, RECT, { onSelect: select, onRemove: remove })
+            const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+
+            removeButtons()[0].dispatchEvent(mousedown)
+            removeButtons()[0].click()
+
+            expect(remove).toHaveBeenCalledWith(REMOVABLE[1])
+            expect(select).not.toHaveBeenCalled()
+            expect(mousedown.defaultPrevented).toBe(false)
+            expect(controller.popup.isOpen()).toBe(true)
+        })
+
+        test('a tap on it does not select the row', () => {
+            const select = jest.fn()
+            controller.openForItems(REMOVABLE, RECT, { onSelect: select, onRemove: jest.fn() })
+            const touch = (type) => {
+                const event = new Event(type, { bubbles: true, cancelable: true })
+                event.touches = event.changedTouches = [{ clientY: 5 }]
+                return event
+            }
+
+            removeButtons()[0].dispatchEvent(touch('touchstart'))
+            removeButtons()[0].dispatchEvent(touch('touchend'))
+
+            expect(select).not.toHaveBeenCalled()
+        })
+
+        test('row clicks elsewhere never reach the remove callback', () => {
+            const remove = jest.fn()
+            controller.openForItems(REMOVABLE, RECT, { onSelect: () => true, onRemove: remove })
+
+            items()[1].firstElementChild.click()
+
+            expect(remove).not.toHaveBeenCalled()
+        })
+
+        test('is inert without a remove callback, after close, and for a stale row', () => {
+            const remove = jest.fn()
+            controller.openForItems(REMOVABLE, RECT)
+            expect(() => removeButtons()[0].click()).not.toThrow()
+
+            controller.openForItems(REMOVABLE, RECT, { onRemove: remove })
+            const [button] = removeButtons()
+            controller.popup.items = [REMOVABLE[0]]
+            button.click()
+            controller.close()
+            button.click()
+
+            expect(remove).not.toHaveBeenCalled()
+            expect(controller.onRemoveCallback).toBeNull()
+        })
+
+        test('Tab moves on to the button instead of closing the popup', () => {
+            controller.openForItems(REMOVABLE, RECT, () => {})
+
+            controller.handleInputKeydown({ key: 'Tab', preventDefault: jest.fn() })
+
+            expect(controller.popup.isOpen()).toBe(true)
+        })
+
+        test('disconnect stops listening for remove clicks', () => {
+            const remove = jest.fn()
+            controller.openForItems(REMOVABLE, RECT, { onRemove: remove })
+            const [button] = removeButtons()
+            controller.disconnect()
+            controller.onRemoveCallback = remove
+
+            button.click()
+
+            expect(remove).not.toHaveBeenCalled()
+            controller.connect()
+        })
+    })
+
     test('Tab closes without selecting or preventing focus traversal', () => {
         const cb = jest.fn()
         const preventDefault = jest.fn()

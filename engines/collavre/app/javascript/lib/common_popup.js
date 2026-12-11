@@ -6,6 +6,10 @@ import visualViewportRect from './viewport_region'
 // below only ever emits a plain label, so it escapes; overrides that splice in
 // user-controlled text (display names, MCP command labels) must do the same.
 
+// Controls inside a row that act on their own (an open link, a remove button):
+// pressing one must not select the row.
+const ROW_CONTROL_SELECTOR = 'a[href], [data-popup-row-control]'
+
 // Gap between the anchor (caret, button) and the popup edge.
 const ANCHOR_GAP = 4
 // Breathing room kept between the popup and the edge of its region.
@@ -238,16 +242,16 @@ export default class CommonPopup {
       li.innerHTML = this.renderItem(item, index)
       li.addEventListener('mouseenter', () => this.setActiveIndex(index))
       li.addEventListener('mousedown', (event) => {
-        if (!event.target.closest('a[href]')) event.preventDefault()
+        if (!event.target.closest(ROW_CONTROL_SELECTOR)) event.preventDefault()
       })
       li.addEventListener('click', (event) => {
-        if (!event.target.closest('a[href]')) this.handleItemSelect(index)
+        if (!event.target.closest(ROW_CONTROL_SELECTOR)) this.handleItemSelect(index)
       })
 
       // Handle touch events for mobile stability (prevent keyboard dismissal/double-tap issues)
       let touchStartY = null
       li.addEventListener('touchstart', (e) => {
-        touchStartY = e.target.closest('a[href]') ? null : e.touches[0].clientY
+        touchStartY = e.target.closest(ROW_CONTROL_SELECTOR) ? null : e.touches[0].clientY
       }, { passive: false })
 
       li.addEventListener('touchend', (e) => {

@@ -35,12 +35,30 @@ export function contextChip(context, labels = {}) {
     return { icon: rules ? RULE_CONTEXT_ICON : CONTEXT_LINK_ICON, title, classes, badge }
 }
 
+const DEFAULT_REMOVE_LABEL = 'Remove context'
+
+// How a context can be removed from the current creative: 'own' for one the
+// user (an admin) added here, 'system' for a system context the server marks
+// `removable` for writers, null when it cannot be removed (inherited, etc.).
+// +movable+ is "the user manages contexts and this one is theirs to move".
+export function contextRemoval(context, movable) {
+    if (movable) return 'own'
+    return context.system && context.removable ? 'system' : null
+}
+
+// Accessible name of the remove control for a +removal+ kind, null for none.
+export function removeLabel(removal, labels = {}) {
+    if (removal === 'system') return labels.removeSystemContextLabel || DEFAULT_REMOVE_LABEL
+    return removal ? (labels.removeContextLabel || DEFAULT_REMOVE_LABEL) : null
+}
+
 // The chip's remove button. +movable+ contexts are the user's own (admins);
 // a system context carries the server's `removable` for writers and is marked
-// so the click goes to its own endpoint (lib/system_context_removal.js).
+// so the click goes to its own endpoint (lib/context_removal.js).
 export function removeButton(context, movable, labels) {
-    const system = !movable && context.system && context.removable
-    if (!movable && !system) return ''
+    const removal = contextRemoval(context, movable)
+    if (!removal) return ''
+    const system = removal === 'system'
 
     const label = escapeHtmlAttribute(labels.removeSystemContextLabel || '')
     const extra = system ? ` data-system="true" title="${label}" aria-label="${label}"` : ''
