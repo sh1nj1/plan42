@@ -64,6 +64,34 @@ module Collavre
         assert_equal 1, fragment.css("ul ul input[checked]").size
       end
 
+      test "update preserves an HTML table in an automatically split body" do
+        markdown = <<~MD
+          Example
+
+          <table>
+          <tr>
+          <td><strong>First</strong></td>
+          <td>Second</td>
+          </tr>
+          </table>
+
+          After the table.
+        MD
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = @creative.reload
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        table = Nokogiri::HTML.fragment(children.first.description)
+        assert_equal [ "First", "Second" ], table.css("table tr td").map(&:text)
+        assert_equal "First", table.at_css("td strong").text
+        assert_equal "After the table.", Collavre::HtmlText.plain(children.last.description)
+      end
+
       test "update preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join

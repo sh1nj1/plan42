@@ -11,6 +11,7 @@ module Collavre
 
     def self.preserve_block?(block)
       return !block.fenced? if block.type == :code_block
+      return true if block.type == :html_block
 
       block.walk.any? { |node| node.type == :taskitem || multiline_inline?(node) }
     end
