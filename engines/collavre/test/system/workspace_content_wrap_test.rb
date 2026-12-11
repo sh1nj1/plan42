@@ -100,6 +100,27 @@ class WorkspaceContentWrapTest < ApplicationSystemTestCase
     end
   end
 
+  %i[workspace classic].each do |layout|
+    test "title and body videos fit their content areas in #{layout} layout" do
+      video = '<video controls width="1920" height="1080"></video>'
+      @root.update!(description: "<p>Video title</p>#{video}")
+      Creative.create!(description: "<p>Video body</p>#{video}", user: @user, parent: @root)
+
+      @user.update!(creative_workspace_enabled: layout == :workspace)
+      resize_window_to(THREE_PANEL_WIDTH, 900)
+      visit collavre.creative_path(@root)
+
+      %w[.creative-title-content .creative-content].each do |selector|
+        video_element = find("main #{selector} video[controls]")
+        width = page.evaluate_script("arguments[0].getBoundingClientRect().width", video_element)
+        available_width = page.evaluate_script("arguments[0].closest(arguments[1]).clientWidth", video_element, selector)
+        assert_operator width, :<=, available_width + OVERFLOW_TOLERANCE_PX
+        assert_operator width, :<, 1920
+        assert_equal "100%", computed_style("#{selector} video", "max-width")
+      end
+    end
+  end
+
   private
 
   def wide_table_html

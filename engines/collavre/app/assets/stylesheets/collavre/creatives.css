@@ -236,10 +236,16 @@ creative-tree-row.show-edit .creative-row {
     z-index: var(--layer-1);
 }
 
-.creative-content video {
+.creative-content video,
+.creative-title-content video {
     max-width: 100%;
     height: auto;
     border-radius: var(--radius-2);
+}
+
+/* Let the title's flex wrappers shrink around wide videos. */
+.creative-tree-title :is(.creative-row-start, .page-title, .creative-title-content):has(video) {
+    min-width: 0;
 }
 
 .creative-row:hover .creative-content {
