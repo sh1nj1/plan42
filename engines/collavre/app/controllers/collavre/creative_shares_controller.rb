@@ -7,6 +7,10 @@ module Collavre
         head :forbidden and return
       end
 
+      # Shares, invitations and inherited grants all live on the origin, so a
+      # linked creative (shell) must list its origin's sharing state.
+      @creative = @creative.effective_origin
+
       @shared_list = CreativeShare.where(creative: @creative)
                                   .includes(user: [ avatar_attachment: :blob ])
 
@@ -17,9 +21,8 @@ module Collavre
                                        .where("expires_at > ?", Time.current)
                                        .order(created_at: :desc)
 
-      origin = @creative.effective_origin
-      if origin.publicly_readable?
-        @public_url = public_creative_url(public_id: origin.ensure_public_id!, slug: origin.public_slug.presence)
+      if @creative.publicly_readable?
+        @public_url = public_creative_url(public_id: @creative.ensure_public_id!, slug: @creative.public_slug.presence)
       end
 
       render partial: "collavre/creatives/share_modal", layout: false
