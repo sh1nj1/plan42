@@ -42,7 +42,8 @@
   padding: 0 var(--space-2, 0.25rem);
 }
 
-.inline-thread-toolbar-btn {
+.inline-thread-toolbar-btn,
+.inline-thread-close {
   border-color: transparent;
 }
 
@@ -62,20 +63,26 @@
 
 .inline-thread-panel,
 .inline-thread-detached {
+  --inline-thread-accent: var(--color-warning);
+  --inline-thread-pad: var(--space-2, 0.5rem);
+
   display: block;
   margin: var(--space-2, 0.25rem) 0;
-  padding: var(--space-2, 0.5rem);
-  border: 1px solid var(--border-color);
-  border-left: 3px solid var(--color-link);
+  padding: var(--inline-thread-pad);
+  border: 2px solid var(--inline-thread-accent);
   border-radius: var(--radius-2, 6px);
   background: var(--surface-section);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
   font-size: var(--text-body-sm);
   white-space: normal;
   cursor: auto;
+  overflow: hidden;
 }
 
+/* Threads whose block is gone: same frame, dashed, so it reads as unanchored. */
 .inline-thread-detached {
-  border-left-color: var(--color-warning);
+  border-style: dashed;
+  box-shadow: none;
 }
 
 .inline-thread-detached-hint {
@@ -88,8 +95,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--text-muted);
+  margin: calc(-1 * var(--inline-thread-pad)) calc(-1 * var(--inline-thread-pad)) var(--inline-thread-pad);
+  padding: var(--space-1, 0.25rem) var(--inline-thread-pad);
+  border-bottom: 1px solid color-mix(in srgb, var(--inline-thread-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--inline-thread-accent) 12%, var(--surface-section));
+  color: var(--text-primary);
   font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 .inline-thread-panel-body {
@@ -311,7 +323,7 @@
     max-height: 70dvh;
     margin: 0;
     padding-bottom: calc(var(--space-2, 0.5rem) + env(safe-area-inset-bottom));
-    border-width: 1px 0 0;
+    border-width: 2px 0 0;
     border-radius: 12px 12px 0 0;
     box-shadow: 0 -6px 24px rgb(0 0 0 / 25%);
   }
