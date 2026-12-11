@@ -3,12 +3,11 @@
 module Collavre
   # "Codex · Build Mac (macOS · arm64)": where an agent call ran.
   class ExecutionBadgeComponent < ViewComponent::Base
-    def initialize(location:, classes: "comment-status-label execution-location-label")
+    def initialize(location:)
       @location = location
-      @classes = classes
     end
 
-    attr_reader :location, :classes
+    attr_reader :location
 
     def render?
       location.present?

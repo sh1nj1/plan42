@@ -121,7 +121,7 @@ end
 
 - [ ] **Step 2: Run, verify it fails**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
 Expected: FAIL (blob not attached — no reconcile yet). Confirm the fixture name `collavre_users(:one)` resolves; if not, adjust to the engine's actual user fixture/factory before proceeding.
 
 - [ ] **Step 3: Extend extraction + add reconcile in describable.rb**
@@ -180,13 +180,13 @@ Also add the shared `attachment_node_html(blob)` helper (private) from the "Shar
 
 - [ ] **Step 4: Run, verify pass**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
 Expected: PASS (4 tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/models/collavre/creative/describable.rb \
         engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb
 git commit -m "feat(collavre): derive creative.files from description HTML on save"
@@ -225,7 +225,7 @@ end
 
 - [ ] **Step 2: Run, verify it fails**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /video_tag/`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /video_tag/`
 Expected: FAIL (`<video>` stripped).
 
 - [ ] **Step 3: Extend the allowlist**
@@ -258,13 +258,13 @@ end
 
 - [ ] **Step 4: Run, verify pass**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb`
 Expected: PASS (all reconcile + sanitizer tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/models/collavre/creative/describable.rb \
         engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb
 git commit -m "feat(collavre): allow <video>/<source> in description sanitizer"
@@ -378,7 +378,7 @@ end
 
 - [ ] **Step 3: Run, verify it fails**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/controllers/collavre/creatives/attachments_controller_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/controllers/collavre/creatives/attachments_controller_test.rb`
 Expected: FAIL (controller/route missing). If `bearer_token_for` helper shape is wrong for this app's Doorkeeper setup, inspect `lib/mcp_oauth_middleware.rb` + an existing MCP request test and align before continuing.
 
 - [ ] **Step 4: Implement the controller**
@@ -449,13 +449,13 @@ end
 
 - [ ] **Step 5: Run, verify pass**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/controllers/collavre/creatives/attachments_controller_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/controllers/collavre/creatives/attachments_controller_test.rb`
 Expected: PASS (5 tests). Then run the model tests again to confirm no regression.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/controllers/collavre/creatives/attachments_controller.rb \
         engines/collavre/app/models/collavre/creative/describable.rb \
         engines/collavre/config/routes.rb \
@@ -621,13 +621,13 @@ Compute `const isImage = isImageFile(file)` already exists; leave as-is.
 
 - [ ] **Step 4: Build the JS bundle to verify it compiles**
 
-Run: `cd ~/project/soonoh/plan42 && yarn build` (or the project's JS build — check `package.json` scripts; likely `bin/rails javascript:build` or `yarn build`).
+Run: `cd ~/project/soonoh/collavre && yarn build` (or the project's JS build — check `package.json` scripts; likely `bin/rails javascript:build` or `yarn build`).
 Expected: build succeeds, no import/syntax errors. Inspecting the built output is enough; full browser verification is a manual QA step (headless Chromium can't reliably play media).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/javascript/lib/lexical/video_node.jsx \
         engines/collavre/app/javascript/components/InlineLexicalEditor.jsx \
         engines/collavre/app/javascript/components/plugins/image_upload_plugin.jsx
@@ -727,14 +727,14 @@ In the `auth`/help block and the top-level help, add:
 Run:
 ```bash
 echo "Hello World!" > /tmp/cli-attach-test.txt
-node ~/project/soonoh/plan42-worktree221/skills/collavre/scripts/collavre attach --creative 13069 --file /tmp/cli-attach-test.txt
+node ~/project/soonoh/collavre-worktree221/skills/collavre/scripts/collavre attach --creative 13069 --file /tmp/cli-attach-test.txt
 ```
 Expected: JSON with `signed_id`, `url`. Then `curl -sI "https://collavre.com<url-path>"` returns 200. (Use `collavre.com`, not the tailscale host — see memory.)
 
 - [ ] **Step 4: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add skills/collavre/scripts/collavre
 git commit -m "feat(collavre-cli): add attach command for bearer multipart file upload"
 ```
@@ -771,7 +771,7 @@ end
 
 - [ ] **Step 2: Run, verify it fails**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /backfill/`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /backfill/`
 Expected: FAIL (`Collavre::AttachmentBackfill` undefined).
 
 - [ ] **Step 3: Implement the backfill helper + migration**
@@ -834,17 +834,17 @@ end
 
 - [ ] **Step 4: Run, verify pass**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /backfill/`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb -n /backfill/`
 Expected: PASS.
 
 - [ ] **Step 5: Run the migration locally (dev DB) and confirm idempotency**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails db:migrate` then `bin/rails db:migrate` again (or re-run by reverting). Expected: second run embeds nothing new.
+Run: `cd ~/project/soonoh/collavre && bin/rails db:migrate` then `bin/rails db:migrate` again (or re-run by reverting). Expected: second run embeds nothing new.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/services/collavre/attachment_backfill.rb \
         engines/collavre/db/migrate/*backfill_creative_files_into_description.rb \
         engines/collavre/test/models/collavre/creative/reconcile_attachments_test.rb
@@ -904,7 +904,7 @@ end
 
 - [ ] **Step 2: Run, verify it fails**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/services/collavre/tools/creative_attach_files_service_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/services/collavre/tools/creative_attach_files_service_test.rb`
 Expected: FAIL (still expects `file_paths`).
 
 - [ ] **Step 3: Rewrite the service**
@@ -968,18 +968,18 @@ end
 
 - [ ] **Step 4: Run, verify pass**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test engines/collavre/test/services/collavre/tools/creative_attach_files_service_test.rb`
+Run: `cd ~/project/soonoh/collavre && bin/rails test engines/collavre/test/services/collavre/tools/creative_attach_files_service_test.rb`
 Expected: PASS.
 
 - [ ] **Step 5: Grep for any other `MCP_UPLOAD_ROOT` / `upload_root` references and clean up**
 
-Run: `cd ~/project/soonoh/plan42-worktree221 && grep -rn "mcp_upload_root\|MCP_UPLOAD_ROOT\|upload_root" engines/ lib/ config/ --include=*.rb`
+Run: `cd ~/project/soonoh/collavre-worktree221 && grep -rn "mcp_upload_root\|MCP_UPLOAD_ROOT\|upload_root" engines/ lib/ config/ --include=*.rb`
 Expected: no remaining references (remove from `env.template`, `IntegrationSettings` defaults, `config/deploy.yml`, `.kamal/secrets` if present — per the env-var rule in Collavre 개발 룰).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git add engines/collavre/app/services/collavre/tools/creative_attach_files_service.rb \
         engines/collavre/test/services/collavre/tools/creative_attach_files_service_test.rb
 git commit -m "feat(collavre): MCP attach tool takes inline text; binary moves to HTTP endpoint"
@@ -991,11 +991,11 @@ git commit -m "feat(collavre): MCP attach tool takes inline text; binary moves t
 
 - [ ] **Step 1: Run the engine test suite**
 
-Run: `cd ~/project/soonoh/plan42 && bin/rails test` (host app runs all engines per Collavre 개발 룰). Expected: green.
+Run: `cd ~/project/soonoh/collavre && bin/rails test` (host app runs all engines per Collavre 개발 룰). Expected: green.
 
 - [ ] **Step 2: Rubocop**
 
-Run: `cd ~/project/soonoh/plan42-worktree221 && bundle exec rubocop engines/collavre/app engines/collavre/db engines/collavre/test`
+Run: `cd ~/project/soonoh/collavre-worktree221 && bundle exec rubocop engines/collavre/app engines/collavre/db engines/collavre/test`
 Expected: no offenses (fix any).
 
 - [ ] **Step 3: i18n check** — any new user-facing strings (controller error messages) should be `en` + `ko` per the rules. The controller returns JSON error strings to API clients (agents), not end-user UI; keep them plain English (consistent with sibling MCP services which return raw English errors). No locale keys required. Confirm no `t(...)` placeholder was left untranslated.
@@ -1003,7 +1003,7 @@ Expected: no offenses (fix any).
 - [ ] **Step 4: Push + open PR** (English title/body, Conventional Commits)
 
 ```bash
-cd ~/project/soonoh/plan42-worktree221
+cd ~/project/soonoh/collavre-worktree221
 git push -u origin feat/creative-attachment-upload
 gh pr create --title "feat(collavre): HTML-derived attachment upload (bearer endpoint + inline video)" \
   --body "$(cat <<'EOF'

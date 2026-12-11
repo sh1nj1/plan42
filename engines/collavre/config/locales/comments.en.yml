@@ -53,6 +53,15 @@ en:
         saved: "Agent settings saved."
         error: "Could not save agent settings. Please try again."
       agent_run_options:
+        help_summary: "Scope and priority"
+        usage:
+          context: "Current session context"
+          unavailable: "Unavailable"
+          default_limit: "Approx. %{tokens} tokens · %{percent} of the default %{limit}"
+          model_limit: "Approx. %{tokens} / %{limit} tokens (%{percent})"
+          total: "Total topic tokens you can view"
+          counts: "Input %{input} · Output %{output}"
+          partial: "Partial usage"
         button_title: Run options for CLI Proxy agents
         help: Applies to CLI Proxy agents mentioned in your messages in this topic. The agent's own settings are unchanged.
         agent_default: Agent default

@@ -288,16 +288,6 @@
     color: var(--color-muted);
 }
 
-.comment-status-label.execution-location-label {
-    background-color: color-mix(in srgb, var(--color-muted) 15%, transparent);
-    color: var(--color-muted);
-    max-width: 24em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    display: inline-block;
-}
-
 .comment-status-label.approved-label {
     background-color: color-mix(in srgb, var(--color-complete) 20%, transparent);
     color: var(--color-complete);

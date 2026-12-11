@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- All work in a new git worktree: `../plan42-worktree{N}` (superpowers:using-git-worktrees).
+- All work in a new git worktree: `../collavre-worktree{N}` (superpowers:using-git-worktrees).
 - Commit messages in English, Conventional Commits (`feat:`, `fix:`, `test:`).
 - PR description in English. Squash merge; update local main after merge; delete worktree.
 - All user-visible text via i18n, **both `en` and `ko`** locales.

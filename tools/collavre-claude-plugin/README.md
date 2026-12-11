@@ -35,7 +35,7 @@ Collavre.
 
 ```bash
 # 1. Register this repo as a plugin marketplace
-claude plugin marketplace add sh1nj1/plan42
+claude plugin marketplace add sh1nj1/collavre
 
 # 2. Install the plugin
 claude plugin install collavre@collavre
@@ -174,7 +174,7 @@ the most common reason `diagnose.ts` / registration fails.
 ```bash
 # user scope = register once, inherited from every directory (best for multi-folder testing)
 claude mcp add --scope user collavre -- \
-  node /absolute/path/to/plan42-worktreeN/tools/collavre-claude-plugin/dist/index.js
+  node /absolute/path/to/collavre-worktreeN/tools/collavre-claude-plugin/dist/index.js
 ```
 
 Two gotchas that produce a `✘ Failed to connect` / `already exists` even though the server is fine:

@@ -101,7 +101,11 @@ class AgentRunOptionsControllersTest < ActionDispatch::IntegrationTest
       assert_select "datalist#agent-run-options-models", count: 0
       assert_select "#agent-run-options-panel.common-popup ul[data-popup-list]"
       assert_select "#agent-run-options-panel input, #agent-run-options-panel select", count: 0
-      assert_select ".agent-run-options-help", text: I18n.t("collavre.comments.agent_run_options.priority_help")
+      assert_select "#agent-run-options-panel > section.agent-run-options-usage:first-child"
+      assert_select "details.agent-run-options-help:not([open])" do
+        assert_select "summary", text: I18n.t("collavre.comments.agent_run_options.help_summary")
+        assert_select "p", text: I18n.t("collavre.comments.agent_run_options.priority_help")
+      end
     end
   end
 

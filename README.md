@@ -1,6 +1,6 @@
 # Collavre
 
-[![CI](https://github.com/sh1nj1/plan42/actions/workflows/ci.yml/badge.svg)](https://github.com/sh1nj1/plan42/actions/workflows/ci.yml) [![codecov](https://codecov.io/gh/sh1nj1/plan42/graph/badge.svg)](https://codecov.io/gh/sh1nj1/plan42)
+[![CI](https://github.com/sh1nj1/collavre/actions/workflows/ci.yml/badge.svg)](https://github.com/sh1nj1/collavre/actions/workflows/ci.yml) [![codecov](https://codecov.io/gh/sh1nj1/collavre/graph/badge.svg)](https://codecov.io/gh/sh1nj1/collavre)
 
 **One living tree for docs, tasks, discussions, and AI agent context.**
 
@@ -75,8 +75,8 @@ Install Docker with Compose and use Linux containers. Clone the repo, then
 start Collavre and its local Codex and Claude Code gateway.
 
 ```bash
-git clone https://github.com/sh1nj1/plan42.git
-cd plan42/tools/docker
+git clone https://github.com/sh1nj1/collavre.git
+cd collavre/tools/docker
 docker compose up -d --build
 docker compose exec collavre cat /rails/storage/initial-admin-password
 ```
@@ -137,7 +137,7 @@ Requires the Ruby version pinned in [mise.toml](mise.toml), Node.js 24 or newer,
 and libvips (`brew install vips` on macOS).
 
 ```bash
-git clone https://github.com/sh1nj1/plan42.git && cd plan42
+git clone https://github.com/sh1nj1/collavre.git && cd collavre
 mise install
 mise exec -- npm ci
 mise exec -- bin/setup  # install gems, prepare the database, and start the server on port 3000

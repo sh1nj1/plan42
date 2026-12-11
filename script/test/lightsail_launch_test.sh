@@ -957,11 +957,11 @@ extract_recipe() {
 }
 
 echo "26d. the Lightsail launch box uses a commit-pinned download bootstrap"
-bootstrap="$(extract_recipe 'raw.githubusercontent.com/sh1nj1/plan42/')"
+bootstrap="$(extract_recipe 'raw.githubusercontent.com/sh1nj1/collavre/')"
 chk "the bootstrap is present exactly once" 1 \
-  "$(grep -c '^URL=.*raw.githubusercontent.com/sh1nj1/plan42/' <<<"$bootstrap")"
+  "$(grep -c '^URL=.*raw.githubusercontent.com/sh1nj1/collavre/' <<<"$bootstrap")"
 chk "and pins a full Git commit instead of a mutable branch" 1 \
-  "$(grep -Ec "^URL='https://raw.githubusercontent.com/sh1nj1/plan42/[0-9a-f]{40}/script/lightsail_launch\\.sh'$" \
+  "$(grep -Ec "^URL='https://raw.githubusercontent.com/sh1nj1/collavre/[0-9a-f]{40}/script/lightsail_launch\\.sh'$" \
       <<<"$bootstrap")"
 chk "and fails closed on an HTTP download error" 1 \
   "$(grep -c '^  --fail \\$' <<<"$bootstrap")"

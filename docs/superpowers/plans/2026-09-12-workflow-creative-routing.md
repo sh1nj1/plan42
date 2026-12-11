@@ -66,7 +66,7 @@ Resolver, policy, then Matcher. Each task uses tests first and a task review.
 - [x] Affected suites pass; changed executable lines have 100% coverage.
 - [x] RuboCop and complexity ratchet pass; final branch review is resolved.
 - [x] Push with `--no-verify` and open an English ready-for-review PR:
-      https://github.com/sh1nj1/plan42/pull/1679
+      https://github.com/sh1nj1/collavre/pull/1679
 
 ## Verification and rollout
 

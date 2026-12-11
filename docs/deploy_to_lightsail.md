@@ -48,7 +48,7 @@ fetches the exact reviewed script revision, checks its shell syntax, and runs it
 #!/bin/bash
 set -Eeuo pipefail
 
-URL='https://raw.githubusercontent.com/sh1nj1/plan42/a3113860ffe45729c7b2420abe7becfe6c7cc950/script/lightsail_launch.sh'
+URL='https://raw.githubusercontent.com/sh1nj1/collavre/a3113860ffe45729c7b2420abe7becfe6c7cc950/script/lightsail_launch.sh'
 TARGET='/root/lightsail_launch.sh'
 
 apt-get update -y

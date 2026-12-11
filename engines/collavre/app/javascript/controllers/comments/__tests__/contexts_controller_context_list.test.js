@@ -208,13 +208,94 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
             },
             {
                 id: 1, creativeId: 1, openCreativeLabel: 'Open creative in a new tab', label: 'Alpha', iconKey: 'context', muted: false,
-                selected: true, actionable: false, statusLabel: 'Enabled', badge: null
+                selected: true, actionable: false, statusLabel: 'Enabled', badge: null,
+                systemRemoval: false, removeLabel: null
             },
             {
                 id: 2, creativeId: 2, openCreativeLabel: 'Open creative in a new tab', label: 'Beta', iconKey: 'context', muted: true,
-                selected: false, actionable: false, statusLabel: 'Disabled', badge: 'Inherited from parent'
+                selected: false, actionable: false, statusLabel: 'Disabled', badge: 'Inherited from parent',
+                systemRemoval: false, removeLabel: null
             }
         ])
+    })
+
+    describe('remove button in the context list popup', () => {
+        const removeLabels = () => controller.contextListItems().map(item => item.removeLabel)
+
+        beforeEach(() => {
+            controller.contexts = [
+                { id: 1, description: 'Own' },
+                { id: 2, description: 'Inherited', inherited: true },
+                { id: 5, description: 'PDD template', system: true, removable: true },
+                { id: 7, description: 'Inherited template', system: true, inherited: true, removable: false }
+            ]
+        })
+
+        test('offers removal on the same contexts as the chip bar', () => {
+            controller.listTarget.dataset.removeContextLabel = '컨텍스트 빼기'
+            controller.listTarget.dataset.removeSystemContextLabel = '시스템 컨텍스트 빼기'
+
+            controller.canManage = true
+            expect(removeLabels()).toEqual([undefined, '컨텍스트 빼기', null, '시스템 컨텍스트 빼기', null])
+            expect(controller.contextListItems().map(item => item.systemRemoval)).toEqual([undefined, false, false, true, false])
+
+            // A writer cannot manage contexts but may still remove a removable system one.
+            controller.canManage = false
+            expect(removeLabels()).toEqual([undefined, null, null, '시스템 컨텍스트 빼기', null])
+        })
+
+        test('falls back to a default label when the list carries none', () => {
+            controller.canManage = true
+            expect(removeLabels()).toEqual([undefined, 'Remove context', null, 'Remove context', null])
+        })
+
+        test('the popup remove callback removes that context', () => {
+            const modal = document.createElement('div')
+            modal.id = 'context-list-modal'
+            controller.element.appendChild(modal)
+            const popup = { popup: { isOpen: () => false }, openForItems: jest.fn() }
+            jest.spyOn(controller.application, 'getControllerForElementAndIdentifier').mockReturnValue(popup)
+            const remove = jest.spyOn(controller, 'removeContextById').mockReturnValue(Promise.resolve())
+
+            controller.openContextListPopup(anchorEvent())
+            popup.openForItems.mock.calls[0][2].onRemove({ id: 5, systemRemoval: true })
+
+            expect(remove).toHaveBeenCalledWith(5, true)
+        })
+
+        test('clicking a row remove button drops an own context without toggling it', async () => {
+            controller.canManage = true
+            controller.renderContexts()
+            controller._updateContextIds = jest.fn(() => Promise.resolve(true))
+            controller.loadContexts = jest.fn(() => Promise.resolve(true))
+            const toggle = jest.spyOn(controller, 'toggleContextById')
+            // Let Stimulus connect the freshly created entity-list modal before it opens.
+            global.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+            controller.openContextListPopup(anchorEvent())
+            await new Promise((resolve) => setTimeout(resolve, 10))
+
+            const buttons = document.querySelectorAll('#context-list-modal .entity-list-item-remove')
+            expect(buttons.length).toBe(2)
+            buttons[0].click()
+            await controller._contextMutationChain
+
+            expect(controller._updateContextIds).toHaveBeenCalledWith([])
+            expect(toggle).not.toHaveBeenCalled()
+        })
+
+        test('removing a system context from the list asks for confirmation first', async () => {
+            controller.listTarget.dataset.removeSystemContextConfirm = 'Remove this system context?'
+            controller._updateContextIds = jest.fn()
+
+            const removal = controller.removeContextById(5, true)
+            await Promise.resolve()
+            expect(document.querySelector('[role="alertdialog"]').textContent).toContain('Remove this system context?')
+            document.querySelector('[role="alertdialog"] .modal-dialog-btn-cancel, [role="alertdialog"] button:not(.modal-dialog-btn-danger)').click()
+            await removal
+
+            expect(controller._updateContextIds).not.toHaveBeenCalled()
+            expect(global.fetch).not.toHaveBeenCalled()
+        })
     })
 
     test('marks contexts that hold workflow rules with ⚡ instead of the link icon', () => {
@@ -331,7 +412,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
 
         controller.openContextListPopup(anchorEvent())
         expect(popup.openForItems).toHaveBeenCalledWith(
-            expect.any(Array), expect.any(Function), expect.any(Function), controller.element
+            expect.any(Array), expect.any(Function), { onSelect: expect.any(Function), onRemove: expect.any(Function) }, controller.element
         )
         expect(controller.listButtonTarget.getAttribute('aria-expanded')).toBe('true')
 
@@ -348,7 +429,7 @@ describe('CommentsContextsController — pinned add/list buttons', () => {
 	const select = jest.spyOn(controller, 'selectContextListItem').mockReturnValue(true)
 
 	controller.openContextListPopup(anchorEvent())
-	popup.openForItems.mock.calls[0][2]({ id: 'self' })
+	popup.openForItems.mock.calls[0][2].onSelect({ id: 'self' })
 
 	expect(select).toHaveBeenCalledWith({ id: 'self' })
     })

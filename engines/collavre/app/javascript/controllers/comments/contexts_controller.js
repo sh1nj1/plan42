@@ -9,7 +9,7 @@ import PopupToggleGuard from '../../lib/popup_toggle_guard'
 import { elementAnchor } from '../../lib/common_popup'
 import { offerContextAgentAccess } from '../../lib/context_agent_access'
 import { CONTEXT_LINK_ICON, contextChip, removeButton } from '../../lib/context_chip'
-import { removeSystemContext } from '../../lib/system_context_removal'
+import { removeContext } from '../../lib/context_removal'
 import { contextListItems, SELF_CONTEXT_ID } from './context_list_items'
 
 const CONTEXT_LIST_MODAL_ID = 'context-list-modal'
@@ -245,7 +245,7 @@ export default class extends Controller {
             popup.openForItems(
                 this.contextListItems(),
                 anchor,
-                (item) => this.selectContextListItem(item),
+                { onSelect: (item) => this.selectContextListItem(item), onRemove: (item) => this.removeContextById(item.id, item.systemRemoval) },
                 this.element
             )
             this.setContextListButtonExpanded(true)
@@ -354,15 +354,13 @@ export default class extends Controller {
 
     removeContext(event) {
         event.stopPropagation()
-        const contextId = parseInt(event.currentTarget.dataset.contextId)
-        if (!contextId) return Promise.resolve()
-        if (event.currentTarget.dataset.system) return removeSystemContext(this, contextId)
+        const { contextId, system } = event.currentTarget.dataset
+        return this.removeContextById(contextId, Boolean(system))
+    }
 
-        return this._enqueueContextMutation(() => {
-            const ownIds = this._ownContextIds()
-            if (!ownIds.includes(contextId)) return null
-            return ownIds.filter(id => id !== contextId)
-        })
+    // Shared by the chip's remove button and the context list popup's.
+    removeContextById(contextId, system = false) {
+        return removeContext(this, contextId, system)
     }
 
     addContext() {

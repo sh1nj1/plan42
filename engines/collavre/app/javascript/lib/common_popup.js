@@ -1,10 +1,15 @@
 import { escapeHtmlText } from './html_escape'
+import { isDialogOpen } from './utils/dialog_state'
 import visualViewportRect from './viewport_region'
 
 // `renderItem` returns a *markup* string that setItems() assigns to innerHTML,
 // so every caller owns escaping whatever it interpolates. The built-in default
 // below only ever emits a plain label, so it escapes; overrides that splice in
 // user-controlled text (display names, MCP command labels) must do the same.
+
+// Controls inside a row that act on their own (an open link, a remove button):
+// pressing one must not select the row.
+const ROW_CONTROL_SELECTOR = 'a[href], [data-popup-row-control]'
 
 // Gap between the anchor (caret, button) and the popup edge.
 const ANCHOR_GAP = 4
@@ -238,16 +243,16 @@ export default class CommonPopup {
       li.innerHTML = this.renderItem(item, index)
       li.addEventListener('mouseenter', () => this.setActiveIndex(index))
       li.addEventListener('mousedown', (event) => {
-        if (!event.target.closest('a[href]')) event.preventDefault()
+        if (!event.target.closest(ROW_CONTROL_SELECTOR)) event.preventDefault()
       })
       li.addEventListener('click', (event) => {
-        if (!event.target.closest('a[href]')) this.handleItemSelect(index)
+        if (!event.target.closest(ROW_CONTROL_SELECTOR)) this.handleItemSelect(index)
       })
 
       // Handle touch events for mobile stability (prevent keyboard dismissal/double-tap issues)
       let touchStartY = null
       li.addEventListener('touchstart', (e) => {
-        touchStartY = e.target.closest('a[href]') ? null : e.touches[0].clientY
+        touchStartY = e.target.closest(ROW_CONTROL_SELECTOR) ? null : e.touches[0].clientY
       }, { passive: false })
 
       li.addEventListener('touchend', (e) => {
@@ -365,6 +370,10 @@ export default class CommonPopup {
 
   handleOutsideClick(event) {
     if (!this.element) return
+    // A confirm raised from inside the popup (e.g. removing a system context
+    // from the context list) is appended to <body>, outside this element.
+    // Answering it is not a click away from the popup.
+    if (isDialogOpen()) return
     if (!this.element.contains(event.target)) {
       this.hide('outside')
     }

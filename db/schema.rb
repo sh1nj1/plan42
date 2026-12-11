@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_000000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -722,6 +722,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_000000) do
     t.index ["owner_id", "occurred_at"], name: "index_llm_usages_on_owner_id_and_occurred_at"
     t.index ["requester_id", "occurred_at"], name: "index_llm_usages_on_requester_id_and_occurred_at"
     t.index ["task_id"], name: "index_llm_usages_on_task_id"
+    t.index ["topic_id", "occurred_at"], name: "index_llm_usages_on_topic_id_and_occurred_at"
   end
 
   create_table "mcp_tools", force: :cascade do |t|

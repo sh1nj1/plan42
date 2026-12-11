@@ -2,7 +2,7 @@
 
 Date: 2026-06-11
 Status: Implemented baseline; update this document with desktop architecture decisions
-Worktree: `plan42-worktree221` / branch `feat/desktop-tauri-macos`
+Worktree: `collavre-worktree221` / branch `feat/desktop-tauri-macos`
 
 ## Goal
 
@@ -18,7 +18,7 @@ LAN/Tailscale).
 First deliverable: **locally-runnable `.app` on Apple Silicon**. Code signing,
 notarization, `.dmg`, auto-update, and Windows/Linux are explicit follow-ups.
 
-## Why the stack fits (verified against plan42)
+## Why the stack fits (verified against collavre)
 
 - DB is files: `database.yml` selects `sqlite3` whenever `DATABASE_URL` is unset
   — primary/cache/queue/cable all have sqlite branches. No DB server process.
