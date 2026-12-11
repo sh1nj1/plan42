@@ -1,7 +1,7 @@
 # Creative Attachment Upload — HTML-Derived Design
 
 **Date:** 2026-06-09
-**Branch/worktree:** `feat/creative-attachment-upload` / `plan42-worktree221`
+**Branch/worktree:** `feat/creative-attachment-upload` / `collavre-worktree221`
 **Status:** Design approved, pending spec review
 
 ## Problem
@@ -231,4 +231,4 @@ The description HTML is the single source of truth. `creative.files` is derived.
   migration.**
 - Bearer auth: **add a dedicated bearer-only upload endpoint** reusing Doorkeeper;
   Lexical keeps its existing session+CSRF DirectUpload.
-- Scope: **single PR/worktree** (`plan42-worktree221`).
+- Scope: **single PR/worktree** (`collavre-worktree221`).

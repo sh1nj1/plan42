@@ -1,6 +1,6 @@
 # cli-openai-proxy requirement: support `type: "config"` items
 
-**Sender**: Collavre (plan42) / Agent Gateway integration
+**Sender**: Collavre / Agent Gateway integration
 
 **Recipient**: cli-openai-proxy
 

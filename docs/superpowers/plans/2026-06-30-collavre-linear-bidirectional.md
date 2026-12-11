@@ -17,7 +17,7 @@
 - New env vars must be added to: `.kamal/secrets`, `env.template`, `.env.*`, and `config/deploy.yml`. Env vars: `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` (fallback), `LINEAR_OAUTH_REDIRECT_URI`.
 - Secrets resolution order is **DB (`Collavre::IntegrationSettings::Resolver`) > ENV > `Rails.application.credentials`** — same as `collavre_github`. Register keys with `Collavre::IntegrationSettings::Registry`.
 - Rubocop must pass (pre-push hook). Tests run via host app `rake test`; engine tests under `engines/collavre_linear/test/`.
-- Do all work in a dedicated git worktree (`../plan42-worktree{N}`), per repo rules. Squash-merge; delete worktree after merge.
+- Do all work in a dedicated git worktree (`../collavre-worktree{N}`), per repo rules. Squash-merge; delete worktree after merge.
 - No PC-specific hostnames (e.g. `*.tailadceed.ts.net`) in any PR/commit/webhook config committed to git.
 - Token attribution: authorize with `actor=app` so our writes are attributed to the integration, enabling echo suppression by `actor.id`.
 
@@ -129,7 +129,7 @@ engines/collavre_linear/
 ## Part D — Task plan
 
 Each task ends in an independently testable, committable deliverable. TDD: write the failing test, watch it fail, implement, watch it pass, commit. Run engine tests with:
-`cd ~/project/soonoh/plan42 && bin/rails test engines/collavre_linear/test/...` (from host app root, mise-activated shell — see memory `plan42_mise_prepush_env`).
+`cd ~/project/soonoh/collavre && bin/rails test engines/collavre_linear/test/...` (from host app root, mise-activated shell).
 
 ### Task 0: Worktree + engine skeleton
 
@@ -140,7 +140,7 @@ Each task ends in an independently testable, committable deliverable. TDD: write
 **Interfaces:**
 - Produces: `CollavreLinear::Engine`, `CollavreLinear::VERSION`, mounted at `/linear`.
 
-- [ ] **Step 1:** Create worktree: `git worktree add ../plan42-worktree9 -b feat/collavre-linear` (pick free N).
+- [ ] **Step 1:** Create worktree: `git worktree add ../collavre-worktree9 -b feat/collavre-linear` (pick free N).
 - [ ] **Step 2:** Copy `collavre_notion` skeleton files (gemspec, `lib/`, `engine.rb`) as a starting template; rename `Notion`→`Linear`, `notion`→`linear`. Set `VERSION = "0.1.0"`.
 - [ ] **Step 3:** In `engine.rb`, add the four standard initializers (routes mount, `paths["db/migrate"]` append, `IntegrationRegistry.register(:linear, …)`, `to_prepare` association injection) — copy the exact shape from `engines/collavre_github/lib/collavre_github/engine.rb`. Registry entry:
 ```ruby
@@ -368,7 +368,7 @@ end
 ### Task 13: Ship
 
 - [ ] **Step 1:** Squash-merge prep: rebase on latest `main`, run full `rake test` (mise-activated shell), Rubocop, `npm run build` if any JS added.
-- [ ] **Step 2:** Push via `gh auth token` HTTPS if SSH resolves to the wrong identity (memory `plan42_push_ssh_vs_gh_token`); JS-only fixups may use `--no-verify` only if pre-push contends with parallel agents.
+- [ ] **Step 2:** Push via `gh auth token` HTTPS if SSH resolves to the wrong identity; JS-only fixups may use `--no-verify` only if pre-push contends with parallel agents.
 - [ ] **Step 3:** Open PR (English description), request review from a reviewer agent. After merge: delete worktree (kill preview server first), update local `main`.
 
 ---
