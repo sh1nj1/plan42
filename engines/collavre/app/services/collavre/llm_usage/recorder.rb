@@ -7,6 +7,7 @@ module Collavre
 
       def initialize(context:, vendor:, model:, measurement: nil)
         @identity = Attribution.snapshot(context).merge(agent_id: Attribution.agent(context)&.id, vendor: vendor, model: model.to_s)
+        @evaluation = context[:usage_source_task].present? || context[:evaluation_session_id].present?
         @execution_id = SecureRandom.uuid
         @measurement = measurement || (vendor == "cli_proxy" ? "run" : "call")
         @sequence = 0
@@ -61,8 +62,10 @@ module Collavre
 
       def persist(parts, raw, runtime = {})
         @sequence += 1
+        usage = TokenNormalizer.normalize(parts, raw, vendor: @identity[:vendor])
+        usage[:raw_usage]["purpose"] = "evaluation" if @evaluation
         LlmUsage.create!(
-          @identity.merge(TokenNormalizer.normalize(parts, raw, vendor: @identity[:vendor])).merge(runtime).merge(
+          @identity.merge(usage).merge(runtime).merge(
             event_key: "#{execution_id}:#{@sequence}", execution_id: execution_id,
             measurement: @measurement, occurred_at: Time.current
           )

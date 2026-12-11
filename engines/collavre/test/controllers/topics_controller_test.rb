@@ -36,6 +36,22 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1000, response.parsed_body["input_tokens"]
   end
 
+  test "token usage counts a same-agent evaluation only in the totals" do
+    task = Collavre::Task.create!(name: "Conversation", agent: @user, creative: @creative, topic_id: @topic.id)
+    task.update!(usage_attribution: { "requester_ids" => [ @user.id ] })
+    create_usage(input_tokens: 100, output_tokens: 10, agent_id: @user.id, task_id: task.id)
+    recorder = Collavre::LlmUsage::Recorder.new(context: { user: @user, usage_source_task: task },
+                                               vendor: "openai", model: "gpt-4o")
+    recorder.finish(RubyLLM::Message.new(role: :assistant, content: "Verified", input_tokens: 20, output_tokens: 5))
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal 110, response.parsed_body["context_tokens"]
+    assert_equal 120, response.parsed_body["input_tokens"]
+    assert_equal 15, response.parsed_body["output_tokens"]
+  end
+
   test "token usage includes proxy runs in totals and marks incomplete measurements" do
     create_usage(input_tokens: 100, output_tokens: 10)
     create_usage(input_tokens: 500, output_tokens: nil, measurement: "run")

@@ -36,7 +36,8 @@ module Collavre
         # Auxiliary judges can be charged to the source task, but their
         # independent prompts are not part of the conversation context.
         @usage.where(creative_id: @topic.creative_id).where(<<~SQL.squish)
-          NOT EXISTS (
+          COALESCE(llm_usages.raw_usage ->> 'purpose', '') != 'evaluation'
+          AND NOT EXISTS (
             SELECT 1 FROM tasks
             WHERE tasks.id = llm_usages.task_id AND tasks.agent_id != llm_usages.agent_id
           )
