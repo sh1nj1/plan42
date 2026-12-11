@@ -10,8 +10,24 @@ module Collavre
         tokens = response.tokens if response.respond_to?(:tokens)
         FIELDS.to_h do |key, method|
           value = tokens.public_send(method) if tokens.respond_to?(method)
-          [ key, value.is_a?(Integer) && value >= 0 ? value : nil ]
+          [ key, count?(value) ? value : nil ]
         end
+      end
+
+      # The last model call a runtime reported beside its run totals. Its input
+      # already includes cached tokens, so the two counts add up to the context.
+      def self.context(response)
+        reported = response.context_usage if response.respond_to?(:context_usage)
+        return {} unless reported.is_a?(Hash)
+
+        input, output, window = reported.values_at("input_tokens", "output_tokens", "context_window")
+        return {} unless count?(input) && count?(output)
+
+        { context_tokens: input + output, context_window: (window if count?(window) && window.positive?) }
+      end
+
+      def self.count?(value)
+        value.is_a?(Integer) && value >= 0
       end
 
       def self.normalize(parts, raw_usage = {}, vendor: nil)

@@ -11,10 +11,10 @@ module Collavre
       end
 
       def call
-        measurement, input, output, vendor, model = latest_conversation_usage
-        context_limit = model_context_limit(vendor, model)
+        measurement, input, output, vendor, model, reported_tokens, reported_window = latest_conversation_usage
+        context_limit = reported_window || model_context_limit(vendor, model)
         {
-          context_tokens: context_tokens(measurement, input, output),
+          context_tokens: reported_tokens || context_tokens(measurement, input, output),
           context_limit: context_limit || DEFAULT_CONTEXT_LIMIT,
           default_context_limit: context_limit.nil?
         }
@@ -22,6 +22,9 @@ module Collavre
 
       private
 
+      # A run's tokens sum every model call it made, each re-sending the
+      # conversation, so only a single call's tokens size the context. A runtime
+      # that reports its last call separately is read from that instead.
       def context_tokens(measurement, input, output)
         return unless measurement == "call" && input && output
 
@@ -32,7 +35,7 @@ module Collavre
         # A moved topic starts a different proxy session because the creative ID
         # is part of its session key.
         conversation_usage.order(occurred_at: :desc, id: :desc)
-          .pick(:measurement, :input_tokens, :output_tokens, :vendor, :model)
+          .pick(:measurement, :input_tokens, :output_tokens, :vendor, :model, :context_tokens, :context_window)
       end
 
       def conversation_usage

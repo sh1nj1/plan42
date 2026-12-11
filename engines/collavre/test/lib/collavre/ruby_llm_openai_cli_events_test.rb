@@ -40,6 +40,26 @@ module Collavre
       assert_raises(RubyLLM::Error) { provider.send(:parse_completion_body, {}, raw: nil) }
     end
 
+    test "build_chunk keeps the proxy's last-call usage from the usage chunk" do
+      context = { "input_tokens" => 35_023, "output_tokens" => 125, "context_window" => 475_000 }
+      chunk = provider.send(:build_chunk, "choices" => [], "usage" => { "prompt_tokens" => 9, "x_context" => context })
+
+      assert_equal context, chunk.context_usage
+      assert_equal 9, chunk.tokens.input
+      assert_nil provider.send(:build_chunk, "usage" => { "prompt_tokens" => 1 }).context_usage
+      assert_nil provider.send(:build_chunk, "choices" => [ { "delta" => { "content" => "hi" } } ], "usage" => nil).context_usage
+    end
+
+    test "parse_completion_body keeps the last-call usage of a non-streaming message" do
+      context = { "input_tokens" => 10, "output_tokens" => 2 }
+      body = { "choices" => [ { "message" => { "role" => "assistant", "content" => "done" } } ],
+               "usage" => { "prompt_tokens" => 30, "x_context" => context } }
+
+      assert_equal context, provider.send(:parse_completion_body, body, raw: nil).context_usage
+      assert_nil provider.send(:parse_completion_body, body.except("usage"), raw: nil).context_usage
+      assert_nil RubyLLM::Message.new(role: :assistant, content: "hi").context_usage
+    end
+
     test "messages from other providers report no cli_events" do
       assert_equal [], RubyLLM::Message.new(role: :assistant, content: "hi").cli_events
     end

@@ -39,6 +39,44 @@ class LlmUsageTest < ActiveSupport::TestCase
     assert_no_broadcasts(stream) { recorder.finish(response) }
   end
 
+  test "stores the last model call a runtime reports beside its run totals" do
+    reported = { "input_tokens" => 35_023, "output_tokens" => 125, "context_window" => 475_000 }
+    message = response
+    message.context_usage = reported
+    recorder(measurement: "run").record(message)
+    assert_equal [ 35_148, 475_000 ], Collavre::LlmUsage.last.values_at(:context_tokens, :context_window)
+
+    # A streamed message is rebuilt without the field, so the usage chunk supplies it.
+    chunk = response(content: nil)
+    chunk.context_usage = reported.merge("context_window" => 0)
+    streamed = recorder(measurement: "run")
+    streamed.observe(chunk)
+    streamed.observe(response(content: "partial"))
+    streamed.record(response)
+    assert_equal [ 35_148, nil ], Collavre::LlmUsage.last.values_at(:context_tokens, :context_window)
+
+    # A stream that ends without a final message still keeps what it saw.
+    interrupted = recorder(measurement: "run")
+    interrupted.observe(chunk)
+    interrupted.finish
+    assert_equal 35_148, Collavre::LlmUsage.last.context_tokens
+
+    # One execution's report never leaks into its next response.
+    streamed.record(response)
+    assert_nil Collavre::LlmUsage.last.context_tokens
+  end
+
+  test "ignores a malformed last-call report" do
+    normalizer = Collavre::LlmUsage::TokenNormalizer
+    [ nil, "junk", {}, { "input_tokens" => 5 }, { "input_tokens" => -1, "output_tokens" => 2 },
+      { "input_tokens" => "5", "output_tokens" => 2 } ].each do |reported|
+      assert_equal({}, normalizer.context(OpenStruct.new(context_usage: reported)))
+    end
+    assert_equal({}, normalizer.context(Object.new))
+    assert_equal({ context_tokens: 7, context_window: nil },
+      normalizer.context(OpenStruct.new(context_usage: { "input_tokens" => 5, "output_tokens" => 2, "context_window" => "big" })))
+  end
+
   test "auxiliary usage preserves joint and unknown requester attribution" do
     attribution = { "requester_ids" => [ @requester.id, @owner.id ].sort,
       "unknown_requester" => true, "source_comment_ids" => [ @comment.id ], "owner_id" => @owner.id }

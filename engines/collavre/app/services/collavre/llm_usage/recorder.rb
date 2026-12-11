@@ -13,6 +13,7 @@ module Collavre
         @sequence = 0
         @seen = {}.compare_by_identity
         @pending_parts = {}
+        @pending_context = {}
         @pending = false
       end
 
@@ -25,6 +26,8 @@ module Collavre
       def observe(chunk)
         @pending = true
         @pending_parts.merge!(TokenNormalizer.parts(chunk).compact)
+        # A streamed message is rebuilt without it, so the chunk is the only sight of it.
+        @pending_context = TokenNormalizer.context(chunk).presence || @pending_context
       end
 
       def record(response)
@@ -32,16 +35,15 @@ module Collavre
         return if @seen.key?(response)
 
         @seen[response] = true
-        persist(TokenNormalizer.parts(response), TokenNormalizer.raw_usage(response), runtime_of(response))
-        @pending_parts = {}
-        @pending = false
+        context = TokenNormalizer.context(response).presence || @pending_context
+        persist(TokenNormalizer.parts(response), TokenNormalizer.raw_usage(response), runtime_of(response).merge(context))
+        clear_pending
       end
 
       def finish(response = nil)
         record(response) if response
-        persist(@pending_parts, {}) if @pending || @sequence.zero?
-        @pending_parts = {}
-        @pending = false
+        persist(@pending_parts, {}, @pending_context) if @pending || @sequence.zero?
+        clear_pending
       end
 
       def attach(log)
@@ -52,6 +54,12 @@ module Collavre
 
       private
 
+      def clear_pending
+        @pending_parts = {}
+        @pending_context = {}
+        @pending = false
+      end
+
       # Each provider response is its own HTTP exchange, so each row reads the
       # engine from its own headers. Only a gateway's responses are asked.
       def runtime_of(response)
@@ -60,12 +68,12 @@ module Collavre
         CliProxy::CallRuntime.from_response(response)
       end
 
-      def persist(parts, raw, runtime = {})
+      def persist(parts, raw, extra = {})
         @sequence += 1
         usage = TokenNormalizer.normalize(parts, raw, vendor: @identity[:vendor])
         usage[:raw_usage]["purpose"] = "evaluation" if @evaluation
         LlmUsage.create!(
-          @identity.merge(usage).merge(runtime).merge(
+          @identity.merge(usage).merge(extra).merge(
             event_key: "#{execution_id}:#{@sequence}", execution_id: execution_id,
             measurement: @measurement, occurred_at: Time.current
           )

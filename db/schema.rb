@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_000001) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -705,6 +705,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_000000) do
     t.bigint "agent_gateway_id"
     t.string "runtime_engine"
     t.string "runtime_engine_version"
+    t.bigint "context_tokens"
+    t.bigint "context_window"
     t.index ["agent_gateway_id"], name: "index_llm_usages_on_agent_gateway_id"
     t.index ["agent_id", "occurred_at"], name: "index_llm_usages_on_agent_id_and_occurred_at"
     t.index ["event_key"], name: "index_llm_usages_on_event_key", unique: true
