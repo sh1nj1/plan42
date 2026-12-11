@@ -16,6 +16,7 @@ module Collavre
 
       RULE_LINE = /\A([-*_])\s*\1\s*\1[\s\-*_]*\z/
       FENCE_LINE = /\A\s*(`{3,}|~{3,})/
+      INDENTED_CODE_LINE = /\A(?: {4}| {0,3}\t)/
       MEDIA = /!\[[^\]]*\]\(|<img\b|<video\b/i
       SLIDE = /class=["'][^"']*\bppt-slide\b/
       HEADING_PREFIX = /\A\#{1,6}\s+/
@@ -66,6 +67,14 @@ module Collavre
       end
 
       def single_code_block?
+        single_indented_code_block? || single_fenced_code_block?
+      end
+
+      def single_indented_code_block?
+        @text.present? && @text.each_line.all? { |line| line.blank? || line.match?(INDENTED_CODE_LINE) }
+      end
+
+      def single_fenced_code_block?
         stripped = @text.strip
         fence_count == 2 && stripped.match?(FENCE_LINE) && stripped.lines.last.to_s.match?(FENCE_LINE)
       end

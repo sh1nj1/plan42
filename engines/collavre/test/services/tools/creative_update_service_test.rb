@@ -44,6 +44,20 @@ module Collavre
         assert_equal "<p>Updated <em>content</em></p>", @creative.description
       end
 
+      test "update preserves a standalone indented code block" do
+        code = "if ready\n  first\n\n  second\n  third\n  fourth\nend\n"
+        markdown = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = @creative.reload
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
       LONG_BODY = "Health check interval\n\n#{(1..6).map { |i| "Fact #{i}" }.join("\n")}"
 
       test "a long update keeps the first line as the title and adds the rest after existing children" do

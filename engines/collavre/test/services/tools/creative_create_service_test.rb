@@ -38,6 +38,20 @@ module Collavre
         assert_equal 0, creative.progress
       end
 
+      test "create preserves a standalone indented code block" do
+        code = "if ready\n  first\n  second\n  third\n  fourth\nend\n"
+        markdown = code.lines.map { |line| "    #{line}" }.join
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = Creative.find(result[:id])
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
       LONG_DOC = <<~MD
         # Gateway beacon design
 
