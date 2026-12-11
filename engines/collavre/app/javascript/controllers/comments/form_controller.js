@@ -363,6 +363,7 @@ export default class extends Controller {
     inFlightSends.add(sendKey)
     this.sending = true
     this.setSendingState(true)
+    this._clearMessageSelection()
     this.presenceController?.stoppedTyping()
     if (commandSubmissionId) {
       this.element.dispatchEvent(new CustomEvent('comments--form:submit-started', {
@@ -618,6 +619,13 @@ export default class extends Controller {
         }
         settlementUi.then(announceSettlement, announceSettlement)
       })
+  }
+
+  // A plain click selects a message, so selections pile up by accident. Sending
+  // means the user has moved on from them: drop the selection and its action bar.
+  _clearMessageSelection() {
+    const listCtrl = this.listController
+    if (listCtrl?.selection?.size > 0) listCtrl.clearSelection()
   }
 
   handlePointerSend(event) {
@@ -932,6 +940,7 @@ export default class extends Controller {
     const sendKey = sendKeyFor(this.creativeId)
     if (this.sending || inFlightSends.has(sendKey) || !this.creativeId) return
     inFlightSends.add(sendKey)
+    this._clearMessageSelection()
 
     const store = this._reviewStore
     const content = store.buildQuestionContent(quote)
