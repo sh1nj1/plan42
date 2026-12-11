@@ -89,7 +89,7 @@ Collavre::Engine.routes.draw do
         get :next_name
       end
       member do
-        get :channel_chips
+        %i[token_usage channel_chips].each { |action| get action }
         patch :move
         patch :archive
         patch :unarchive

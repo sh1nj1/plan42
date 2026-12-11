@@ -8,6 +8,82 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @user, password: "password"
   end
 
+  test "token usage sums only visible rows and estimates context from the latest call" do
+    reader = users(:two)
+    Collavre::CreativeShare.create!(creative: @creative, user: reader, shared_by: @user, permission: :read)
+    sign_in_as reader, password: "password"
+    create_usage(input_tokens: 100, output_tokens: 10, owner_id: reader.id)
+    create_usage(input_tokens: 400, output_tokens: 50, requester_ids: [ reader.id ])
+    create_usage(input_tokens: 900, output_tokens: 90)
+    create_usage(input_tokens: 500, output_tokens: 50, topic_id: nil)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal({ "context_tokens" => 450, "context_limit" => 128_000, "default_context_limit" => true,
+                   "input_tokens" => 500, "output_tokens" => 60, "partial" => false }, response.parsed_body)
+  end
+
+  test "token usage keeps independent judge prompts out of the conversation context" do
+    task = Collavre::Task.create!(name: "Conversation", agent: @user, creative: @creative)
+    create_usage(input_tokens: 100, output_tokens: 10, agent_id: @user.id, task_id: task.id)
+    create_usage(input_tokens: 900, output_tokens: 50, agent_id: users(:two).id, task_id: task.id)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal 110, response.parsed_body["context_tokens"]
+    assert_equal 1000, response.parsed_body["input_tokens"]
+  end
+
+  test "token usage includes proxy runs in totals and marks incomplete measurements" do
+    create_usage(input_tokens: 100, output_tokens: 10)
+    create_usage(input_tokens: 500, output_tokens: nil, measurement: "run")
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_nil response.parsed_body["context_tokens"]
+    assert_equal 600, response.parsed_body["input_tokens"]
+    assert_equal 10, response.parsed_body["output_tokens"]
+    assert response.parsed_body["partial"]
+  end
+
+  test "token usage resolves the pinned model limit without changing the context estimate" do
+    agent = Collavre::User.create!(name: "Token agent", email: "token-agent@example.test", password: "password123",
+                                 llm_vendor: "openai", llm_model: "gpt-4o")
+    @topic.update!(primary_agent: agent)
+    create_usage(input_tokens: 100, output_tokens: 10)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal 110, response.parsed_body["context_tokens"]
+    assert_equal 128_000, response.parsed_body["context_limit"]
+    refute response.parsed_body["default_context_limit"]
+  end
+
+  test "token usage falls back to the default when the pinned model has no catalog entry" do
+    agent = Collavre::User.create!(name: "Custom model", email: "custom-model@example.test", password: "password123",
+                                 llm_vendor: "openai", llm_model: "private-model")
+    @topic.update!(primary_agent: agent)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal 128_000, response.parsed_body["context_limit"]
+    assert response.parsed_body["default_context_limit"]
+    assert_nil response.parsed_body["context_tokens"]
+  end
+
+  test "token usage rejects users without creative access" do
+    sign_in_as users(:two), password: "password"
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :forbidden
+  end
+
   test "primary assignment rejects judgment-only agents with feedback access" do
     judge = Collavre::User.create!(name: "Judge", email: "judge-pin@example.test", password: "password123",
                                   llm_vendor: "typesafe", llm_model: "jev-latest")
@@ -1368,5 +1444,15 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
       params: { target_creative_id: creatives(:root_parent).id }, as: :json
     assert_response :unprocessable_entity
     assert_equal creative.id, topic.reload.creative_id
+  end
+  private
+
+  def create_usage(**attributes)
+    execution = SecureRandom.uuid
+    Collavre::LlmUsage.create!({
+      execution_id: execution, event_key: execution, vendor: "openai", model: "gpt-4o",
+      occurred_at: Time.current, topic_id: @topic.id, creative_id: @creative.id,
+      owner_id: @user.id, requester_kind: "unknown"
+    }.merge(attributes))
   end
 end

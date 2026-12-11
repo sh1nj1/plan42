@@ -11,6 +11,18 @@ footer shows totals for the visible, filtered date range, including missing
 counts. Executions are counted distinctly across the entire result, even when
 one execution appears in multiple groups or periods.
 
+## Topic usage
+
+Open **Thinking effort** in the chat composer to see the current session context
+estimate and the topic's cumulative input and output tokens. The totals include
+usage records visible to the viewer and indicate when a token count is missing.
+
+The estimate adds the latest conversation model call's input and output tokens
+when both are available. CLI Proxy run totals contribute to cumulative usage.
+When the latest measurement is a run, the context estimate is unavailable.
+The icon ring uses the topic's effective primary agent's known model window or
+the labeled default of 128,000 tokens.
+
 ## Collection
 
 `llm_usages` stores one record per RubyLLM assistant response or native judgment,

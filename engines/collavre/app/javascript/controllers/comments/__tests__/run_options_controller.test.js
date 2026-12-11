@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { jest } from "@jest/globals"
 import AvatarModelController from '../../comment_agent_model_controller'
 import { Application } from '@hotwired/stimulus'
 import RunOptionsController, { STORAGE_PREFIX } from '../run_options_controller'
@@ -154,6 +155,46 @@ describe('comments--run-options', () => {
     toggle().click()
     switchTopic(8)
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  test('shows the usage ring, labels the default limit, and ignores a previous topic response', async () => {
+    popup.dataset.creativeId = '5'
+    popup.querySelector('[data-popup-list]').insertAdjacentHTML('beforebegin', `
+      <p data-comments--run-options-target="context" data-unavailable="Unavailable"
+         data-default-limit="%{tokens} / %{limit} default (%{percent})"
+         data-model-limit="%{tokens} / %{limit} (%{percent})"></p>
+      <p data-comments--run-options-target="total" data-unavailable="Unavailable"
+         data-counts="Input %{input}, output %{output}" data-partial="Partial"></p>
+    `)
+    const context = popup.querySelector('[data-comments--run-options-target="context"]')
+    const total = popup.querySelector('[data-comments--run-options-target="total"]')
+    const originalFetch = global.fetch
+    let resolveFirst
+    global.fetch = jest.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({
+        context_tokens: 16000, context_limit: 128000, default_context_limit: true,
+        input_tokens: 20000, output_tokens: 2000, partial: true
+      }) })
+    try {
+      switchTopic(7)
+      switchTopic('', 8)
+      await tick()
+      expect(global.fetch.mock.calls[1][0]).toBe('/creatives/5/topics/8/token_usage')
+      expect(context.textContent).toBe('16,000 / 128,000 default (12.5%)')
+      expect(total.textContent).toBe('Input 20,000, output 2,000 · Partial')
+      expect(toggle().style.getPropertyValue('--context-progress')).toBe('12.5%')
+
+      resolveFirst({ ok: true, json: async () => null })
+      await tick()
+      expect(toggle().style.getPropertyValue('--context-progress')).toBe('12.5%')
+      await tick()
+      switchTopic('', null)
+      expect(context.textContent).toBe('Unavailable')
+      expect(toggle().style.getPropertyValue('--context-progress')).toBe('')
+    } finally {
+      global.fetch = originalFetch
+    }
   })
 
   test('remembers the choice per topic and restores it on switch', () => {

@@ -18,7 +18,7 @@ export function appendRunOptions(form, formData) {
 }
 
 export default class extends Controller {
-  static targets = ['panel', 'toggle', 'effort']
+  static targets = ['panel', 'toggle', 'effort', 'context', 'total']
 
   connect() {
     this.topicId = null
@@ -32,10 +32,17 @@ export default class extends Controller {
       onClose: () => this.anchor?.setAttribute('aria-expanded', 'false')
     })
     this.restore()
+    const list = this.popup.querySelector('[data-comments--list-target="list"]')
+    if (list) {
+      this.usageObserver = new MutationObserver(() => this.refreshUsage())
+      this.usageObserver.observe(list, { childList: true })
+    }
   }
 
   disconnect() {
     this.menu.hide()
+    this.usageRequest?.abort()
+    this.usageObserver?.disconnect()
     this.popup.removeEventListener('comments--topics:change', this.handleTopicChange)
   }
 
@@ -44,6 +51,62 @@ export default class extends Controller {
     this.topicId = event.detail?.topicId || null
     this.mainTopicId = event.detail?.mainTopicId || null
     this.restore()
+    this.refreshUsage()
+  }
+
+  get usageUrl() {
+    const id = this.topicId || this.mainTopicId
+    const creativeId = this.popup.dataset?.creativeId
+    return id && creativeId ? `/creatives/${creativeId}/topics/${id}/token_usage` : null
+  }
+
+  async refreshUsage() {
+    if (!this.hasContextTarget) return
+
+    const url = this.usageUrl
+    this.usageRequest?.abort()
+    if (url !== this.previousUsageUrl) this.renderUsage()
+    this.previousUsageUrl = url
+    if (!url) return
+
+    const request = new AbortController()
+    this.usageRequest = request
+    try {
+      const response = await fetch(url, { signal: request.signal, headers: { Accept: 'application/json' } })
+      const data = response.ok ? await response.json() : null
+      if (!request.signal.aborted && url === this.usageUrl) this.renderUsage(data)
+    } catch (_error) {
+      if (!request.signal.aborted && url === this.usageUrl) this.renderUsage()
+    }
+  }
+
+  renderUsage(data) {
+    const context = this.contextTarget
+    const total = this.totalTarget
+    const locale = document.documentElement.lang || undefined
+    const numbers = new Intl.NumberFormat(locale)
+    const format = (template, values) => template.replace(/%\{(\w+)\}/g, (_, key) => values[key])
+    const ratio = data?.context_tokens == null ? null : data.context_tokens / data.context_limit
+
+    context.textContent = context.dataset.unavailable
+    this.toggleTarget.style.removeProperty('--context-progress')
+    if (ratio !== null) {
+      const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(ratio)
+      context.textContent = format(data.default_context_limit ? context.dataset.defaultLimit : context.dataset.modelLimit, {
+        tokens: numbers.format(data.context_tokens), limit: numbers.format(data.context_limit), percent
+      })
+      this.toggleTarget.style.setProperty('--context-progress', `${Math.min(ratio, 1) * 100}%`)
+    }
+
+    total.textContent = total.dataset.unavailable
+    if (data && (data.input_tokens != null || data.output_tokens != null)) {
+      total.textContent = format(total.dataset.counts, {
+        input: data.input_tokens == null ? '—' : numbers.format(data.input_tokens),
+        output: data.output_tokens == null ? '—' : numbers.format(data.output_tokens)
+      })
+    }
+    if (data?.partial) total.textContent += ` · ${total.dataset.partial}`
+    this.reposition()
   }
 
   // The comment form resets itself after every send. The reset event fires
@@ -75,13 +138,30 @@ export default class extends Controller {
     this.menu.showAt(elementAnchor(this.anchor))
     this.anchor.setAttribute('aria-expanded', 'true')
     this.anchor.focus()
+    this.refreshUsage()
   }
 
   keepOpen(event) {
     event.stopPropagation()
   }
 
+  reposition() {
+    this.menu.reposition()
+  }
+
+  close() {
+    this.menu.hide()
+    this.anchor?.focus()
+  }
+
   keydown(event) {
+    const summary = this.panelTarget.querySelector('summary')
+    if (event.key === 'Tab' && !event.shiftKey && this.menu.isOpen() && summary) {
+      event.preventDefault()
+      summary.focus()
+      return
+    }
+    if (event.key === 'Tab' && event.shiftKey && summary) return
     if (this.menu.handleKey(event)) {
       event.preventDefault()
       event.stopPropagation()

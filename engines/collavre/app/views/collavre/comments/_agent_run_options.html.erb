@@ -6,7 +6,23 @@
   <% end %>
 </select>
 <div id="agent-run-options-panel" class="common-popup agent-run-options-panel" data-comments--run-options-target="panel" style="display:none;">
-  <p class="agent-run-options-help"><%= t("collavre.comments.agent_run_options.help") %></p>
-  <p class="agent-run-options-help"><%= t("collavre.comments.agent_run_options.priority_help") %></p>
+  <% usage_key = "collavre.comments.agent_run_options.usage" %>
+  <section class="agent-run-options-usage" aria-live="polite">
+    <strong><%= t("#{usage_key}.context") %></strong>
+    <p id="agent-run-options-context" data-comments--run-options-target="context"
+       data-unavailable="<%= t("#{usage_key}.unavailable") %>"
+       data-default-limit="<%= t("#{usage_key}.default_limit", tokens: "%{tokens}", limit: "%{limit}", percent: "%{percent}") %>"
+       data-model-limit="<%= t("#{usage_key}.model_limit", tokens: "%{tokens}", limit: "%{limit}", percent: "%{percent}") %>"><%= t("#{usage_key}.unavailable") %></p>
+    <strong><%= t("#{usage_key}.total") %></strong>
+    <p data-comments--run-options-target="total"
+       data-unavailable="<%= t("#{usage_key}.unavailable") %>"
+       data-counts="<%= t("#{usage_key}.counts", input: "%{input}", output: "%{output}") %>"
+       data-partial="<%= t("#{usage_key}.partial") %>"><%= t("#{usage_key}.unavailable") %></p>
+  </section>
   <ul class="common-popup-list" data-popup-list></ul>
+  <details class="agent-run-options-help" data-action="toggle->comments--run-options#reposition keydown.esc->comments--run-options#close">
+    <summary><%= t("collavre.comments.agent_run_options.help_summary") %></summary>
+    <p><%= t("collavre.comments.agent_run_options.help") %></p>
+    <p><%= t("collavre.comments.agent_run_options.priority_help") %></p>
+  </details>
 </div>

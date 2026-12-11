@@ -31,6 +31,32 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
     assert_docked_comments_loaded
   end
 
+  test "thinking effort shows context usage and keeps help collapsed until opened" do
+    topic = @creative.main_topic
+    Collavre::LlmUsage.create!(
+      creative_id: @creative.id, topic_id: topic.id, owner_id: @user.id,
+      execution_id: "system-usage", event_key: "system-usage:1", occurred_at: Time.current,
+      vendor: "openai", model: "gpt-4o", requester_kind: "unknown", input_tokens: 15_000, output_tokens: 1_000
+    )
+
+    open_comments_popup
+
+    button = find(".agent-run-options-toggle[style*='--context-progress: 12.5%']")
+    ring = evaluate_script("getComputedStyle(arguments[0], '::after').backgroundImage", button)
+    assert_includes ring, "conic-gradient"
+    button.click
+
+    within "#agent-run-options-panel" do
+      assert_text "Approx. 16,000 tokens"
+      assert_text "Input 15,000 · Output 1,000"
+      summary = I18n.t("collavre.comments.agent_run_options.help_summary")
+      help = I18n.t("collavre.comments.agent_run_options.priority_help")
+      assert_no_text help
+      find("summary", text: summary).click
+      assert_text help
+    end
+  end
+
   test "context list button opens a searchable popup of the linked contexts" do
     open_comments_popup
     assert_selector "#comment-contexts .context-chip", text: "Context One", wait: 10
