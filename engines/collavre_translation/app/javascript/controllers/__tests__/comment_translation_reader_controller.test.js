@@ -33,9 +33,12 @@ afterEach(async () => {
 
 for (const enabled of [true, false]) {
   test(`shared live append and replacement honor an ${enabled ? 'ON' : 'OFF'} reader`, async () => {
-    document.body.innerHTML = `${enabled ? '<span data-controller="comment-translation-reader" hidden></span>' : ''}<div id="comments-list"></div>`
+    document.body.innerHTML = `<span data-controller="comment-translation-reader" data-comment-translation-reader-enabled-value="${enabled}" hidden></span>${markup('initial')}<div id="comments-list"></div>`
     app = Application.start()
     registerControllers(app)
+    await settle()
+    expect(document.querySelectorAll('[data-controller="comment-translation"]')).toHaveLength(enabled ? 1 : 0)
+    document.querySelector('#comment_1').remove()
     await settle()
     for (const digest of ['created', 'edited']) {
       const stream = document.createElement('template')
@@ -83,9 +86,9 @@ test('hydrates existing comments on reconnect without duplicate controllers', as
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
-test('an OFF reader leaves reader-gated templates inert and still hydrates author-gated ones', async () => {
+test('an anonymous reader hydrates eligible public templates only', async () => {
   const gated = markup('private').replace('data-comment-translation-template', 'data-comment-translation-template data-comment-translation-reader-gated')
-  document.body.innerHTML = `<span data-controller="comment-translation-reader" data-comment-translation-reader-enabled-value="false" hidden></span>
+  document.body.innerHTML = `<span data-controller="comment-translation-reader" data-comment-translation-reader-enabled-value="false" data-comment-translation-reader-public-only-value="true" hidden></span>
     ${gated}${markup('public').replace('comment_1', 'comment_2')}`
   app = Application.start()
   registerControllers(app)

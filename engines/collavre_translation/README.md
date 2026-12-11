@@ -48,7 +48,8 @@ permissions are checked. Requests and polling stop when rows disappear or their
 source changes. Provider failures preserve the original display.
 
 For publicly readable creatives, translation availability follows the effective origin author’s
-`auto_translation_enabled` setting. Public comments follow their own author’s setting.
+`auto_translation_enabled` setting. Public comments also require their own author’s opt-in. Signed-in readers must enable
+automatic translation to see any chat message translated.
 Private content retains the reader preference gate; private comments remain inaccessible
 to anonymous readers. Read permissions, linked-origin permissions and explicit denials
 are checked before cache reads or enqueueing. Reader pages mount translation controllers whenever the engine is enabled,
@@ -64,7 +65,9 @@ job requests, so a public page containing private content does not bypass its
 reader preference. To avoid one refused lookup per visible comment, shared markup
 omits the template for public comments whose author disabled translation and marks
 the rest `data-comment-translation-reader-gated`; the reader page passes its own
-preference to the reader controller, which leaves gated templates inert when it is off. Disabled engines return 503 and disabled content policies
+preference to the reader controller. All templates stay inert for signed-in readers
+who turn automatic translation off. Anonymous readers hydrate eligible public
+comments only. Disabled engines return 503 and disabled content policies
 return 403. Original content and AI context remain unchanged.
 
 User preferences are owned and migrated by this engine on the shared user table as
