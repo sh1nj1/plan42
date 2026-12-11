@@ -60,6 +60,11 @@ module CollavreOpenclaw
       end
     end
 
+    SESSION_KEY_FIELDS = {
+      "agent" => :agent_id, "collavre" => :user_id, "creative" => :creative_id,
+      "topic" => :topic_id, "inline" => :inline_root_id
+    }.freeze
+
     # Parse a session key into its component parts.
     # Format: agent:<agent_id>:collavre:<user_id>[:creative:<id>][:topic:<id>][:inline:<id>]
     #
@@ -74,24 +79,9 @@ module CollavreOpenclaw
       # Parse key:value pairs
       i = 0
       while i < parts.length - 1
-        key = parts[i]
-        value = parts[i + 1]
-
-        case key
-        when "agent"
-          result[:agent_id] = value
-          i += 2
-        when "collavre"
-          result[:user_id] = value.to_i
-          i += 2
-        when "creative"
-          result[:creative_id] = value.to_i
-          i += 2
-        when "topic"
-          result[:topic_id] = value.to_i
-          i += 2
-        when "inline"
-          result[:inline_root_id] = value.to_i
+        field = SESSION_KEY_FIELDS[parts[i]]
+        if field
+          result[field] = field == :agent_id ? parts[i + 1] : parts[i + 1].to_i
           i += 2
         else
           i += 1

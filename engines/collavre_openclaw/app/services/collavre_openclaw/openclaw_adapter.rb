@@ -439,8 +439,7 @@ module CollavreOpenclaw
 
       parts << "creative:#{creative_id}" if creative_id
       parts << "topic:#{topic_id}" if topic_id
-      inline_root_id = @context[:comment].try(:inline_root_id)
-      parts << "inline:#{inline_root_id}" if inline_root_id
+      parts << "inline:#{@context[:comment].inline_root_id}" if @context[:comment].try(:inline_root_id)
 
       parts.join(":")
     end
@@ -760,10 +759,7 @@ module CollavreOpenclaw
     # Infer topic_id from the comment object in context when not explicitly provided.
     # AiAgentService passes :comment (the reply or original comment) which carries topic_id.
     def infer_topic_id
-      comment = @context[:comment]
-      return comment.topic_id if comment.respond_to?(:topic_id) && comment.topic_id.present?
-
-      nil
+      @context[:comment].try(:topic_id).presence
     end
 
     def default_url_options
