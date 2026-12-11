@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { jest } from '@jest/globals'
-import { fetchCommentRequest, parseCommentRequestResponse } from '../comment_form_request'
+import { buildCommentRequest, fetchCommentRequest, parseCommentRequestResponse } from '../comment_form_request'
 
 function submitCommentRequest(url, options, state) {
   const doFetch = () => fetchCommentRequest(url, options)
@@ -20,10 +20,14 @@ describe('comment form HTTP boundary', () => {
     global.fetch = jest.fn()
   })
 
-  test.each(['POST', 'PATCH'])('parses %s success without changing response token effects', async (method) => {
+  test.each([
+    ['POST', undefined, '/creatives/123/comments'],
+    ['PATCH', 456, '/creatives/123/comments/456'],
+  ])('sends %s to the comment endpoint and preserves the CSRF token', async (method, editingId, url) => {
     global.fetch.mockResolvedValue({ ...success(), headers: new Headers({ 'X-CSRF-Token': 'ignored' }) })
-    await expect(submitCommentRequest('/comments', { method, body }, state)).resolves.toBe('comment')
-    expect(global.fetch).toHaveBeenCalledWith('/comments', {
+    const doFetch = buildCommentRequest(123, body, editingId)
+    await expect(doFetch().then((response) => parseCommentRequestResponse(response, doFetch, state))).resolves.toBe('comment')
+    expect(global.fetch).toHaveBeenCalledWith(url, {
       method, body, headers: { 'X-CSRF-Token': 'initial' },
     })
     expect(document.querySelector('meta').content).toBe('initial')
