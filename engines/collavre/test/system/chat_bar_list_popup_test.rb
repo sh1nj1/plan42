@@ -39,7 +39,7 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
       vendor: "openai", model: "gpt-4o", requester_kind: "unknown", input_tokens: 15_000, output_tokens: 1_000
     )
 
-    open_comments_popup
+    visit collavre.creative_path(@creative, open_comments: true)
 
     button = find(".agent-run-options-toggle[style*='--context-progress: 12.5%']")
     ring = evaluate_script("getComputedStyle(arguments[0], '::after').backgroundImage", button)
@@ -47,7 +47,9 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
     button.click
 
     within "#agent-run-options-panel" do
-      assert_text "Approx. 16,000 tokens"
+      assert_text "Approx. 16,000 / 128,000 tokens (12.5%)"
+      bar = find(".agent-run-options-context-bar[style*='--context-progress: 12.5%']")
+      assert_includes evaluate_script("getComputedStyle(arguments[0]).backgroundImage", bar), "linear-gradient"
       assert_text "Input 15,000 · Output 1,000"
       summary = I18n.t("collavre.comments.agent_run_options.help_summary")
       help = I18n.t("collavre.comments.agent_run_options.priority_help")

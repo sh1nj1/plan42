@@ -154,6 +154,13 @@
     margin: 0.2em 0 0.65em;
 }
 
+.agent-run-options-context-bar {
+    height: 6px;
+    margin-bottom: 0.8em;
+    border-radius: 3px;
+    background: linear-gradient(to right, var(--color-complete) var(--context-progress), var(--color-border) 0);
+}
+
 .agent-run-options-usage p:last-child {
     margin-bottom: 0;
 }

@@ -157,16 +157,18 @@ describe('comments--run-options', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
   })
 
-  test('shows the usage ring, labels the default limit, and ignores a previous topic response', async () => {
+  test('shows the usage ring and bar, labels the default limit, and ignores a previous topic response', async () => {
     popup.dataset.creativeId = '5'
     popup.querySelector('[data-popup-list]').insertAdjacentHTML('beforebegin', `
       <p data-comments--run-options-target="context" data-unavailable="Unavailable"
          data-default-limit="%{tokens} / %{limit} default (%{percent})"
          data-model-limit="%{tokens} / %{limit} (%{percent})"></p>
+      <div data-comments--run-options-target="contextBar" hidden></div>
       <p data-comments--run-options-target="total" data-unavailable="Unavailable"
          data-counts="Input %{input}, output %{output}" data-partial="Partial"></p>
     `)
     const context = popup.querySelector('[data-comments--run-options-target="context"]')
+    const bar = popup.querySelector('[data-comments--run-options-target="contextBar"]')
     const total = popup.querySelector('[data-comments--run-options-target="total"]')
     const originalFetch = global.fetch
     let resolveFirst
@@ -185,12 +187,16 @@ describe('comments--run-options', () => {
       expect(total.textContent).toBe('Input 20,000, output 2,000 · Partial')
       expect(toggle().style.getPropertyValue('--context-progress')).toBe('12.5%')
 
+      expect(bar.hidden).toBe(false)
+      expect(bar.style.getPropertyValue('--context-progress')).toBe('12.5%')
+
       resolveFirst({ ok: true, json: async () => null })
       await tick()
       expect(toggle().style.getPropertyValue('--context-progress')).toBe('12.5%')
       await tick()
       switchTopic('', null)
       expect(context.textContent).toBe('Unavailable')
+      expect(bar.hidden).toBe(true)
       expect(toggle().style.getPropertyValue('--context-progress')).toBe('')
     } finally {
       global.fetch = originalFetch

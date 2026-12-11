@@ -18,7 +18,7 @@ export function appendRunOptions(form, formData) {
 }
 
 export default class extends Controller {
-  static targets = ['panel', 'toggle', 'effort', 'context', 'total']
+  static targets = ['panel', 'toggle', 'effort', 'context', 'contextBar', 'total']
 
   connect() {
     this.topicId = null
@@ -89,13 +89,16 @@ export default class extends Controller {
     const ratio = data?.context_tokens == null ? null : data.context_tokens / data.context_limit
 
     context.textContent = context.dataset.unavailable
+    this.contextBarTarget.hidden = ratio === null
     this.toggleTarget.style.removeProperty('--context-progress')
     if (ratio !== null) {
       const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(ratio)
       context.textContent = format(data.default_context_limit ? context.dataset.defaultLimit : context.dataset.modelLimit, {
         tokens: numbers.format(data.context_tokens), limit: numbers.format(data.context_limit), percent
       })
-      this.toggleTarget.style.setProperty('--context-progress', `${Math.min(ratio, 1) * 100}%`)
+      const progress = `${Math.min(ratio, 1) * 100}%`
+      this.toggleTarget.style.setProperty('--context-progress', progress)
+      this.contextBarTarget.style.setProperty('--context-progress', progress)
     }
 
     total.textContent = total.dataset.unavailable
