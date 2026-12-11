@@ -54,7 +54,8 @@ module Collavre
       def load_comments
         visible_scope = creative.comments.visible_to(Current.user)
         topic_id = effective_topic_id(visible_scope)
-        scope, all_messages = filtered_scope(visible_scope, topic_id)
+        # Inline-thread comments render inside their message, not as list rows.
+        scope, all_messages = filtered_scope(visible_scope.main_stream, topic_id)
         [ paginated_comments(scope), topic_id, all_messages ]
       end
 
@@ -100,10 +101,16 @@ module Collavre
       end
 
       def comments_around(scope)
-        target_id = params[:around_comment_id].to_i
+        target_id = around_target_id
         newer = scope.where("comments.id >= ?", target_id).reorder(id: :asc).limit(LIMIT / 2 + 1)
         older = scope.where("comments.id < ?", target_id).limit(LIMIT / 2)
         (older.to_a.reverse + newer.to_a).uniq
+      end
+
+      # A deep link to a thread comment opens on the message that carries it.
+      def around_target_id
+        target_id = params[:around_comment_id].to_i
+        creative.comments.inline_threads.where(id: target_id).pick(:quoted_comment_id) || target_id
       end
 
       def older_comments(scope)
@@ -124,6 +131,7 @@ module Collavre
 
       def render_options(comments, topic_id)
         read_receipts = ReadReceiptIndex.new(creative: creative, comments: comments, topic_id: topic_id).receipts
+        @inline_threads = Comment.inline_threads_for(comments, user: Current.user)
         return pagination_options(comments, topic_id, read_receipts) if pagination_request?
 
         list_options(comments, topic_id, read_receipts)
@@ -150,7 +158,8 @@ module Collavre
       end
 
       def receipt_locals(read_receipts, topic_id)
-        { read_receipts: read_receipts, present_user_ids: CommentPresenceStore.list(creative.id), current_topic_id: topic_id }
+        { read_receipts: read_receipts, present_user_ids: CommentPresenceStore.list(creative.id), current_topic_id: topic_id,
+          inline_threads: @inline_threads }
       end
 
       def current_topic(comments, topic_id)

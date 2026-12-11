@@ -1,0 +1,340 @@
+/* Inline threads on the blocks of a chat message
+   (controllers/inline_threads_controller.js). */
+
+.inline-thread-store[hidden] {
+  display: none;
+}
+
+.inline-thread-host {
+  position: relative;
+}
+
+.inline-thread-toolbar {
+  position: absolute;
+  top: -0.9rem;
+  right: 0;
+  z-index: 2;
+  display: inline-flex;
+  gap: var(--space-1, 0.125rem);
+  padding: var(--space-1, 0.125rem);
+  background: var(--surface-section);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2, 6px);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  white-space: nowrap;
+}
+
+.inline-thread-toolbar-btn,
+.inline-thread-badge,
+.inline-thread-mode-btn,
+.inline-thread-close,
+.inline-thread-delete,
+.inline-thread-send,
+.inline-proposal-actions button {
+  background: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1, 4px);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  padding: 0 var(--space-2, 0.25rem);
+}
+
+.inline-thread-toolbar-btn,
+.inline-thread-close {
+  border-color: transparent;
+}
+
+:is(.inline-thread-toolbar-btn, .inline-thread-badge, .inline-thread-mode-btn, .inline-thread-close,
+  .inline-thread-delete, .inline-proposal-reject):hover {
+  background: var(--surface-hover);
+}
+
+.inline-thread-badge {
+  margin-left: var(--space-2, 0.25rem);
+  border-radius: 999px;
+  color: var(--color-link);
+  border-color: currentcolor;
+  font-variant-numeric: tabular-nums;
+  vertical-align: baseline;
+}
+
+.inline-thread-panel,
+.inline-thread-detached {
+  --inline-thread-accent: var(--color-warning);
+  --inline-thread-pad: var(--space-2, 0.5rem);
+
+  display: block;
+  margin: var(--space-2, 0.25rem) 0;
+  padding: var(--inline-thread-pad);
+  border: 2px solid var(--inline-thread-accent);
+  border-radius: var(--radius-2, 6px);
+  background: var(--surface-section);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+  font-size: var(--text-body-sm);
+  white-space: normal;
+  cursor: auto;
+  overflow: hidden;
+}
+
+/* Threads whose block is gone: same frame, dashed, so it reads as unanchored. */
+.inline-thread-detached {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.inline-thread-detached-hint {
+  margin: 0 0 var(--space-2, 0.25rem);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.inline-thread-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: calc(-1 * var(--inline-thread-pad)) calc(-1 * var(--inline-thread-pad)) var(--inline-thread-pad);
+  padding: var(--space-1, 0.25rem) var(--inline-thread-pad);
+  border-bottom: 1px solid color-mix(in srgb, var(--inline-thread-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--inline-thread-accent) 12%, var(--surface-section));
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.inline-thread-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 0.5rem);
+  margin: var(--space-2, 0.25rem) 0;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.inline-thread-panel-body:empty {
+  display: none;
+}
+
+.inline-thread-comment-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 0.375rem);
+  font-size: var(--text-sm);
+}
+
+.inline-thread-comment-head time {
+  color: var(--text-muted);
+}
+
+.inline-thread-mode {
+  padding: 0 var(--space-2, 0.25rem);
+  border-radius: var(--radius-1, 4px);
+  background: color-mix(in srgb, var(--color-link) 15%, transparent);
+  color: var(--color-link);
+}
+
+.inline-thread-delete {
+  margin-left: auto;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.inline-thread-content {
+  overflow-wrap: anywhere;
+}
+
+.inline-thread-content > :first-child {
+  margin-top: 0;
+}
+
+.inline-thread-content > :last-child {
+  margin-bottom: 0;
+}
+
+.inline-thread-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2, 0.375rem);
+}
+
+.inline-thread-modes {
+  display: inline-flex;
+  gap: var(--space-1, 0.125rem);
+}
+
+.inline-thread-mode-btn.active {
+  background: color-mix(in srgb, var(--color-link) 14%, transparent);
+  border-color: var(--color-link);
+  color: var(--color-link);
+}
+
+.inline-thread-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 1.9rem;
+  max-height: 8rem;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1, 4px);
+  background: var(--surface-input, var(--surface-section));
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.inline-thread-send {
+  background: color-mix(in srgb, var(--color-link) 14%, transparent);
+  border-color: var(--color-link);
+  color: var(--color-link);
+  line-height: 1.9;
+}
+
+.inline-thread-panel[data-sending="true"] .inline-thread-send {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.inline-thread-status {
+  margin: var(--space-1, 0.25rem) 0 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.inline-thread-status:empty {
+  display: none;
+}
+
+/* Proposed revision */
+
+.inline-proposal {
+  margin-top: var(--space-1, 0.25rem);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1, 4px);
+  background: var(--surface-section);
+}
+
+.inline-proposal-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2, 0.5rem);
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  border-bottom: 1px solid var(--border-color);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.inline-proposal-state {
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.inline-proposal--applied .inline-proposal-state {
+  color: var(--color-success);
+}
+
+.inline-proposal--stale .inline-proposal-state,
+.inline-proposal-warning {
+  color: var(--color-warning);
+}
+
+.inline-proposal--rejected .inline-proposal-diff {
+  opacity: 0.55;
+}
+
+.inline-proposal-diff {
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--space-1, 0.25rem) 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+}
+
+.inline-proposal-row {
+  display: block;
+  min-height: 1.2em;
+  padding: 0 var(--space-2, 0.5rem);
+  text-decoration: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inline-proposal-row--removed {
+  background: color-mix(in srgb, var(--color-danger) 18%, var(--surface-section));
+  color: color-mix(in srgb, var(--color-danger) 65%, var(--text-primary));
+}
+
+.inline-proposal-row--added {
+  background: color-mix(in srgb, var(--color-success) 18%, var(--surface-section));
+  color: color-mix(in srgb, var(--color-success) 65%, var(--text-primary));
+}
+
+.inline-proposal-row--removed::before {
+  content: "− ";
+}
+
+.inline-proposal-row--added::before {
+  content: "+ ";
+}
+
+.inline-proposal-row--gap {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.inline-proposal-empty,
+.inline-proposal-warning {
+  margin: 0;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  font-size: var(--text-sm);
+}
+
+.inline-proposal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2, 0.375rem);
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  border-top: 1px solid var(--border-color);
+}
+
+.inline-proposal-actions .inline-proposal-apply {
+  background: color-mix(in srgb, var(--color-link) 14%, transparent);
+  border-color: var(--color-link);
+  color: var(--color-link);
+}
+
+.inline-thread-badge--applied {
+  color: var(--color-success);
+}
+
+/* Small screens: the thread rises from the bottom as a sheet, so the block
+   it belongs to stays readable above it. */
+@media (max-width: 768px) {
+  .inline-thread-panel {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1100;
+    display: flex;
+    flex-direction: column;
+    max-height: 70dvh;
+    margin: 0;
+    padding-bottom: calc(var(--space-2, 0.5rem) + env(safe-area-inset-bottom));
+    border-width: 2px 0 0;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -6px 24px rgb(0 0 0 / 25%);
+  }
+
+  .inline-thread-panel-body {
+    flex: 1;
+    max-height: none;
+  }
+
+  .inline-thread-toolbar {
+    top: auto;
+    bottom: -1.9rem;
+  }
+}

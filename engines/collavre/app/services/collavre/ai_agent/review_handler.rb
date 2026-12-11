@@ -25,6 +25,7 @@ module Collavre
         parts = [ I18n.t("collavre.ai_agent.review.context") ]
         quoted_body = original_comment.quoted_comment&.content
         parts << "---\nOriginal message:\n#{quoted_body}\n---" if quoted_body.present?
+        parts << InlineThreadContext.new(original_comment).review_scope if original_comment.inline_thread?
         "#{parts.join("\n\n")}\n\n#{text}"
       end
 
@@ -62,6 +63,35 @@ module Collavre
           status: "done"
         )
 
+        true
+      end
+
+      # Inline-thread review: keep the revision as an unselected version the
+      # user applies from the thread, instead of replacing the message at once.
+      # Returns true when the response was stored as a proposal.
+      def propose(response_content, task:, reply_comment:)
+        return false unless @original_comment&.inline_thread? && reply_comment && eligible?
+
+        quoted_comment = @original_comment.quoted_comment
+        version = nil
+        quoted_comment.with_lock do
+          # The base is the version the review was asked about (captured when
+          # the request was posted), not what the message reads by now: an edit
+          # made while the agent was writing must leave the proposal stale.
+          version = quoted_comment.comment_versions.create!(
+            content: response_content, agent_run_options: reply_comment.agent_run_options,
+            version_number: quoted_comment.next_version_number, review_comment: @original_comment,
+            base_version: @original_comment.inline_base_version, proposal_comment: reply_comment
+          )
+        end
+        quoted_comment.broadcast_refresh_later
+
+        task.task_actions.create!(
+          action_type: "review_proposed",
+          payload: { quoted_comment_id: quoted_comment.id, original_comment_id: @original_comment.id,
+                     version_id: version.id },
+          status: "done"
+        )
         true
       end
 

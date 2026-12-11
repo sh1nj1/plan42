@@ -25,6 +25,8 @@ module CollavreOpenclaw
     #   Collavre Topic → OpenClaw Session (1:1)
     #   Same Topic, multiple users → shared context
     #   Different Topics → isolated sessions
+    #   Inline thread on a message block → its own session, apart from the
+    #   topic's main chat and from every other thread
 
     # lifecycle_check: callable polled during a chat so the turn can observe
     # an external terminal status or its wall-clock deadline. It has to be
@@ -423,7 +425,11 @@ module CollavreOpenclaw
 
     # Build stable session key based on Topic (not nonce)
     # Same Topic = Same Session = Shared context between users
-    # Format: agent:<agent_id>:collavre:<user_id>:creative:<id>:topic:<id>
+    # Format: agent:<agent_id>:collavre:<user_id>:creative:<id>:topic:<id>[:inline:<root comment id>]
+    #
+    # An inline thread is a conversation of its own: the gateway holds the
+    # transcript, so a thread sharing the topic's key would continue the main
+    # chat — and every other thread — with revisions nobody applied in it.
     def build_session_key
       creative_id = extract_id(@context, :creative) || @context[:creative_id]
       topic_id = @context[:thread_id] || @context[:topic_id] || infer_topic_id
@@ -433,6 +439,7 @@ module CollavreOpenclaw
 
       parts << "creative:#{creative_id}" if creative_id
       parts << "topic:#{topic_id}" if topic_id
+      parts << "inline:#{@context[:comment].inline_root_id}" if @context[:comment].try(:inline_root_id)
 
       parts.join(":")
     end
@@ -752,10 +759,7 @@ module CollavreOpenclaw
     # Infer topic_id from the comment object in context when not explicitly provided.
     # AiAgentService passes :comment (the reply or original comment) which carries topic_id.
     def infer_topic_id
-      comment = @context[:comment]
-      return comment.topic_id if comment.respond_to?(:topic_id) && comment.topic_id.present?
-
-      nil
+      @context[:comment].try(:topic_id).presence
     end
 
     def default_url_options

@@ -3,7 +3,7 @@
 // body (buttons, inputs, media, progress) is skipped, so they stay stable when
 // such UI is added around the text.
 
-export const NON_TEXT_SELECTOR = 'button, input, select, textarea, img, video, audio, .creative-progress-area'
+export const NON_TEXT_SELECTOR = 'button, input, select, textarea, img, video, audio, .creative-progress-area, .inline-thread-ui'
 
 const WHITESPACE = /\s/u
 

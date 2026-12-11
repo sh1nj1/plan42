@@ -1,3 +1,9 @@
+<%# A thread comment renders as its compact form wherever a comment is rendered
+    (lists, live appends and updates), so no caller has to tell them apart. %>
+<% if comment.inline_thread? %>
+  <%= render "collavre/comments/inline_comment", comment: comment, streaming: local_assigns.fetch(:streaming, false) %>
+<% else %>
+<% inline_threadable = comment.inline_threadable? && !local_assigns.fetch(:streaming, false) %>
 <% comment_topic = comment.topic %>
 <% current_topic_id = local_assigns[:current_topic_id] %>
 <% has_pending_action = comment.approval_action? && comment.action_executed_at.blank? %>
@@ -6,7 +12,7 @@
 <% quote_source = comment.quote_source_payload %>
 <% quote_source_url = collavre.creative_path(comment.quoted_creative_id) if comment.quoted_creative_id %>
 <% quote_destination_url = collavre.quote_destination_creative_comment_path(comment.creative_id, comment.id) if quote_source %>
-<div class="<%= class_names('comment-item', 'comment-has-quote-source': quote_source) %>" id="<%= dom_id(comment) %>"<% if quote_source %> data-quote-source="<%= quote_source.merge(url: quote_source_url, chatDestinationUrl: quote_destination_url, review: comment.creative_review_message? || comment.review_message?).to_json %>"<% end %> data-controller="comment" data-user-id="<%= comment.user&.id %>" data-comment-id="<%= comment.id %>" data-topic-id="<%= comment_topic&.id %>" data-creative-id="<%= comment.creative_id %>" data-creative-owner-id="<%= comment.creative&.user_id %>" data-has-pending-action="<%= has_pending_action %>" data-approval-gate="<%= comment.approval_gate? || comment.claude_channel_approval_request? %>" data-approver-id="<%= approver_id %>" data-private="<%= comment.private? %>" data-command-message="<%= Collavre::CommentResendService.command_message?(comment) %>" data-inbox-system="<%= comment.creative.inbox? && comment_topic&.name == Collavre::Creative::SYSTEM_TOPIC_NAME %>" data-ai-user="<%= comment.user&.ai_user? %>" data-streaming="<%= local_assigns.fetch(:streaming, false) %>">
+<div class="<%= class_names('comment-item', 'comment-has-quote-source': quote_source) %>" id="<%= dom_id(comment) %>"<% if quote_source %> data-quote-source="<%= quote_source.merge(url: quote_source_url, chatDestinationUrl: quote_destination_url, review: comment.creative_review_message? || comment.review_message?).to_json %>"<% end %> data-controller="<%= class_names('comment', 'inline-threads': inline_threadable) %>" data-user-id="<%= comment.user&.id %>" data-comment-id="<%= comment.id %>" data-topic-id="<%= comment_topic&.id %>" data-creative-id="<%= comment.creative_id %>" data-creative-owner-id="<%= comment.creative&.user_id %>" data-has-pending-action="<%= has_pending_action %>" data-approval-gate="<%= comment.approval_gate? || comment.claude_channel_approval_request? %>" data-approver-id="<%= approver_id %>" data-private="<%= comment.private? %>" data-command-message="<%= Collavre::CommentResendService.command_message?(comment) %>" data-inbox-system="<%= comment.creative.inbox? && comment_topic&.name == Collavre::Creative::SYSTEM_TOPIC_NAME %>" data-ai-user="<%= comment.user&.ai_user? %>" data-streaming="<%= local_assigns.fetch(:streaming, false) %>">
   <div class="comment-select">
     <input type="checkbox"
            class="comment-select-checkbox"
@@ -114,10 +120,11 @@
     <% creative_quote_review = Collavre::Comments::CreativeQuoteReview.for_reply(comment) %>
     <%= render "collavre/comments/creative_quote_review", review: creative_quote_review if creative_quote_review %>
   <% end %>
-  <% if comment.comment_versions_count > 0 %>
-    <% version_count = comment.comment_versions_count %>
+  <%# Unapplied inline-thread proposals are versions too, but are decided in their thread, not here. %>
+  <% version_ids = comment.comment_versions_count > 0 ? comment.comment_versions.select(&:selectable?).sort_by(&:version_number).map(&:id) : [] %>
+  <% if version_ids.size > 1 %>
+    <% version_count = version_ids.size %>
     <% selected_id = comment.selected_version_id %>
-    <% version_ids = comment.comment_versions.order(:version_number).pluck(:id) %>
     <% selected_index = selected_id ? (version_ids.index(selected_id)&.+(1) || version_count) : version_count %>
     <div class="comment-version-navigator"
          data-controller="comment-version"
@@ -254,6 +261,7 @@
       </button>
     </div>
   <% end %>
+  <%= render "collavre/comments/inline_threads", comment: comment, inline_threads: local_assigns[:inline_threads] if inline_threadable %>
   <% if comment.activity_logs.exists? %>
     <div class="comment-activity-log-block">
       <details>
@@ -267,3 +275,4 @@
 
 
 </div>
+<% end %>

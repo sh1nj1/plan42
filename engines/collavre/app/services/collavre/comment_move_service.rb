@@ -82,6 +82,7 @@ module Collavre
 
         preserve_unread_state_for_topic_move(comment, new_topic_id)
         comment.update!(topic_id: new_topic_id)
+        move_inline_threads(comment)
       else
         preserve_unread_state_for_topic_move(
           comment,
@@ -90,9 +91,24 @@ module Collavre
         )
         source_creative = comment.creative
         comment.update!(creative: target_origin, topic_id: new_topic_id)
+        move_inline_threads(comment)
         broadcast_move_removal(comment, source_creative)
       end
       true
+    end
+
+    # A message's inline threads travel with it. update_all skips the
+    # creative counter cache, so their share of it is transferred by hand, and
+    # the topic assignment stamp, so they take the message's: a page snapshot
+    # that predates the move must leave them out together with it.
+    def move_inline_threads(comment)
+      threads = Comment.inline_threads.where(quoted_comment_id: comment.id)
+      leaving = threads.where.not(creative_id: comment.creative_id).group(:creative_id).count
+      threads.update_all( # rubocop:disable Rails/SkipsModelValidations
+        creative_id: comment.creative_id, topic_id: comment.topic_id, topic_assigned_at: comment.topic_assigned_at
+      )
+      leaving.each { |creative_id, count| Creative.update_counters(creative_id, comments_count: -count) }
+      Creative.update_counters(comment.creative_id, comments_count: leaving.values.sum)
     end
 
     def lock_legacy_source_creative(comments)

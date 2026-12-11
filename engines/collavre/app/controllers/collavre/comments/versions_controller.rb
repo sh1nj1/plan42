@@ -10,7 +10,7 @@ module Collavre
       before_action :authorize_version_change!, only: [ :select, :destroy ]
 
       def index
-        versions = @comment.comment_versions.order(:version_number).map do |v|
+        versions = selectable_versions.order(:version_number).map do |v|
           {
             id: v.id,
             version_number: v.version_number,
@@ -29,20 +29,20 @@ module Collavre
       end
 
       def select
-        version = @comment.comment_versions.find(params[:id])
+        version = selectable_versions.find(params[:id])
         @comment.update!(version.comment_attributes)
 
         render json: version.comment_attributes
       end
 
       def destroy
-        version = @comment.comment_versions.find(params[:id])
+        version = selectable_versions.find(params[:id])
         @comment.with_lock do
           restore_remaining_version(version) if @comment.selected_version_id == version.id
           version.destroy!
         end
 
-        remaining = @comment.comment_versions.count
+        remaining = selectable_versions.count
         render json: {
           selected_version_id: @comment.selected_version_id,
           content: @comment.content,
@@ -53,6 +53,12 @@ module Collavre
 
       private
 
+      # Unapplied inline-thread proposals are decided in their thread
+      # (ProposalsController), never through the navigator.
+      def selectable_versions
+        @comment.comment_versions.selectable
+      end
+
       def authorize_version_change!
         return if @comment.user == Current.user || @creative.has_permission?(Current.user, :admin)
 
@@ -60,7 +66,7 @@ module Collavre
       end
 
       def restore_remaining_version(version)
-        latest = @comment.comment_versions.where.not(id: version.id).order(:version_number).last
+        latest = selectable_versions.where.not(id: version.id).order(:version_number).last
         @comment.update!(latest ? latest.comment_attributes : { selected_version_id: nil })
       end
 

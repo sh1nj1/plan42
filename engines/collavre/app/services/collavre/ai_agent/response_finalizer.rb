@@ -43,7 +43,13 @@ module Collavre
       private
 
       def finalize_reply_comment(review_handler)
-        if @original_comment&.review_message? && review_handler.handle(@response_content, task: @task, agent_run_options: @reply_comment.agent_run_options)
+        if @original_comment&.review_message? && review_handler.propose(@response_content, task: @task, reply_comment: @reply_comment)
+          # Inline-thread review: the revision waits in the thread as a proposal
+          # the user applies, so the reply stays and carries its diff.
+          update_reply_comment
+          reassociate_activity_logs(@original_comment, @reply_comment)
+          @reply_comment
+        elsif @original_comment&.review_message? && review_handler.handle(@response_content, task: @task, agent_run_options: @reply_comment.agent_run_options)
           # Review workflow: update quoted comment in place (no new comment created)
           @review_flow = true
           review_handler.add_completion_reaction
@@ -92,7 +98,8 @@ module Collavre
           content: @response_content,
           user: @agent,
           topic_id: @original_comment.topic_id,
-          task: @task
+          task: @task,
+          **@original_comment.inline_reply_attributes
         )
 
         log_action("reply_created", { comment_id: reply_comment.id, content: @response_content })

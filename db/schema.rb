@@ -314,8 +314,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_000001) do
     t.integer "review_comment_id"
     t.datetime "updated_at", null: false
     t.integer "version_number", null: false
+    t.datetime "applied_at"
+    t.integer "base_version_id"
+    t.integer "proposal_comment_id"
+    t.datetime "rejected_at"
     t.index ["comment_id", "version_number"], name: "index_comment_versions_on_comment_id_and_version_number", unique: true
     t.index ["comment_id"], name: "index_comment_versions_on_comment_id"
+    t.index ["proposal_comment_id"], name: "index_comment_versions_on_proposal_comment_id"
     t.index ["review_comment_id"], name: "index_comment_versions_on_review_comment_id"
   end
 
@@ -349,6 +354,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_000001) do
     t.integer "quoted_creative_id"
     t.datetime "deleting_at"
     t.json "quote_anchors"
+    t.string "inline_anchor"
+    t.integer "inline_base_version_id"
+    t.integer "inline_root_id"
     t.index ["action_executed_by_id"], name: "index_comments_on_action_executed_by_id"
     t.index ["approver_id"], name: "index_comments_on_approver_id"
     t.index ["async_approval_recovery_pending"], name: "index_comments_on_pending_async_approval"
@@ -361,6 +369,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_000001) do
     t.index ["creative_id", "private", "user_id", "topic_id"], name: "index_comments_on_creative_private_user_id_and_topic"
     t.index ["creative_id"], name: "index_comments_on_creative_id"
     t.index ["notification_key"], name: "index_comments_on_notification_key", unique: true, where: "notification_key IS NOT NULL"
+    t.index ["quoted_comment_id", "inline_anchor"], name: "index_comments_on_inline_thread"
     t.index ["quoted_comment_id"], name: "index_comments_on_quoted_comment_id"
     t.index ["quoted_creative_id"], name: "index_comments_on_quoted_creative_id"
     t.index ["selected_version_id"], name: "index_comments_on_selected_version_id"

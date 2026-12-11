@@ -177,7 +177,9 @@ module Creatives
     end
 
     def visible_comments
-      user ? Comment.visible_to(user) : Comment.public_only
+      # Inline-thread comments live inside a message, outside the read
+      # watermark, so they never count as unread.
+      (user ? Comment.visible_to(user) : Comment.public_only).main_stream
     end
 
     class << self
@@ -263,7 +265,7 @@ module Creatives
       def public_counts_after(origin, topic_ids, watermark)
         return {} if topic_ids.empty?
 
-        Comment.where(creative_id: origin.id, private: false, topic_id: topic_ids)
+        Comment.main_stream.where(creative_id: origin.id, private: false, topic_id: topic_ids)
           .where(Comment.arel_table[:id].gt(watermark))
           .group(:topic_id)
           .count
@@ -288,7 +290,7 @@ module Creatives
         count_rows(requests) do |topic_id, watermark|
           [
             "SELECT ? AS topic_id, ? AS watermark, COUNT(*) AS unread_count FROM comments " \
-            "WHERE creative_id = ? AND private = ? AND #{topic_condition(topic_id)} AND id > ?",
+            "WHERE creative_id = ? AND private = ? AND inline_anchor IS NULL AND #{topic_condition(topic_id)} AND id > ?",
             topic_id, watermark, origin.id, false, *topic_binds(topic_id), watermark
           ]
         end

@@ -17,7 +17,15 @@ module Collavre
         text = Workflow::SourceMessage.prepend_to(context.dig("comment", "content"), context, agent)
         comment_id = context.dig("comment", "id")
         comment = Comment.find_by(id: comment_id) if comment_id
+        # This text is the agent's only input, so a thread's earlier turns
+        # ride in it, right before the message they lead up to.
+        text = InlineThreadHistory.prepend_to(text, comment, context, agent: agent)
+        # An inline-thread review is answered with the whole revised message,
+        # which TaskReplyService keeps as a proposal — so it gets the review
+        # instructions an LLM agent gets. Other reviews stay plain replies here.
+        text = ReviewHandler.prepend_context(text, comment, agent) if comment&.inline_thread?
         text = CreativeQuoteContext.prepend_to(text, comment)
+        text = InlineThreadContext.prepend_to(text, comment, reviewed_by: agent)
         Orchestration::ResumeContext.prepend_to(
           MergedTriggerComments.prepend_to(text, context, agent: agent), context)
       end

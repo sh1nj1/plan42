@@ -48,6 +48,7 @@ import ReactionPickerController from "./reaction_picker_controller"
 import ShareInviteController from "./share_invite_controller"
 import ShareUserSearchController from "./share_user_search_controller"
 import CommentVersionController from "./comment_version_controller"
+import InlineThreadsController from "./inline_threads_controller"
 import OrgChartController from "./org_chart_controller"
 import CommentBadgeController from "./comment_badge_controller"
 import ShareModalController from "./share_modal_controller"
@@ -110,6 +111,7 @@ export {
   ShareInviteController,
   ShareUserSearchController,
   CommentVersionController,
+  InlineThreadsController,
   OrgChartController,
   ShareModalController,
   ImageLightboxController,
@@ -214,6 +216,7 @@ export function registerControllers(application) {
   application.register("comment-user-menu", CommentUserMenuController)
   application.register("reaction-picker", ReactionPickerController)
   application.register("comment-version", CommentVersionController)
+  application.register("inline-threads", InlineThreadsController)
   application.register("org-chart", OrgChartController)
   registerShareControllers(application)
   registerImageLightboxControllers(application)
