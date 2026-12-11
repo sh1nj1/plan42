@@ -6,7 +6,7 @@ module Collavre
     include Collavre::CreativePermissionGuard
 
     before_action :set_creative
-    before_action :require_creative_read!, only: %i[index next_name channel_chips]
+    before_action :require_creative_read!, only: %i[index next_name channel_chips token_usage]
     before_action :require_creative_admin!, only: %i[update destroy move reorder]
     before_action :require_creative_write!, only: %i[create archive unarchive set_primary_agent]
 
@@ -90,6 +90,11 @@ module Collavre
 
     def next_name
       render json: { name: generate_next_topic_name }
+    end
+
+    def token_usage
+      topic = @creative.topics.find(params[:id])
+      render json: LlmUsage::TopicSummary.new(topic, Current.user).call
     end
 
     def channel_chips
