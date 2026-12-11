@@ -182,7 +182,7 @@ end
 - [ ] **Step 1.1:** Generate migration
 
 ```bash
-cd /Users/soonoh/project/soonoh/plan42-worktree220
+cd ~/project/soonoh/collavre-worktree220
 bin/rails generate migration CreateIntegrationSettings --database=primary
 ```
 

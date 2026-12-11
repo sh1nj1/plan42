@@ -16,7 +16,7 @@
 - **Engine dependency direction:** all changes live in the `collavre` core engine (`engines/collavre/app/javascript`). No `collavre_*` plugin coupling.
 - **Real call site is `InlineLexicalEditor.jsx`:** markdown serialization is invoked there via `$convertToMarkdownString(MARKDOWN_TRANSFORMERS)` (line 934) and `lexicalToMarkdown` is a test-only wrapper. Adding a transformer to the exported `MARKDOWN_TRANSFORMERS` array covers both. Verify with a bundle grep (null bytes present — use `grep -ac`).
 - **esbuild bundle is gitignored:** after JS changes, `npm run build` then grep the built bundle to prove the symbol shipped (stale-bundle footgun).
-- **Worktree:** `/Users/soonoh/project/soonoh/plan42-worktree130`, branch `feat/creative-table-input`. node_modules present (`@lexical/table` 0.38.2 installed).
+- **Worktree:** `~/project/soonoh/collavre-worktree130`, branch `feat/creative-table-input`. node_modules present (`@lexical/table` 0.38.2 installed).
 
 ---
 
@@ -91,7 +91,7 @@ In `initialConfig.nodes` (InlineLexicalEditor.jsx:1001), add the three node clas
 
 - [ ] **Step 5: Verify the build compiles**
 
-Run: `cd /Users/soonoh/project/soonoh/plan42-worktree130 && npm run build`
+Run: `cd ~/project/soonoh/collavre-worktree130 && npm run build`
 Expected: build succeeds, no "Could not resolve @lexical/table" error.
 
 - [ ] **Step 6: Commit**
@@ -181,7 +181,7 @@ describe("TABLE markdown transformer", () => {
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `cd /Users/soonoh/project/soonoh/plan42-worktree130 && npx jest table_transformer --runInBand`
+Run: `cd ~/project/soonoh/collavre-worktree130 && npx jest table_transformer --runInBand`
 Expected: FAIL — `MARKDOWN_TRANSFORMERS` has no TABLE transformer yet, so `| Name | Age |` survives as a literal paragraph, not a reconstructed table (and the divider `| --- |` round-trips wrong / header state is lost).
 
 - [ ] **Step 3: Write the transformer**
@@ -340,7 +340,7 @@ setCellTransformers(MARKDOWN_TRANSFORMERS)
 
 - [ ] **Step 5: Run the test to verify it passes**
 
-Run: `cd /Users/soonoh/project/soonoh/plan42-worktree130 && npx jest table_transformer --runInBand`
+Run: `cd ~/project/soonoh/collavre-worktree130 && npx jest table_transformer --runInBand`
 Expected: PASS (3 tests).
 
 - [ ] **Step 6: Run the existing markdown_serialize suite for regressions**
