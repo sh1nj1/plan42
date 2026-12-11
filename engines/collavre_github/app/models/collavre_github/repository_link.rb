@@ -81,6 +81,19 @@ module CollavreGithub
       candidates.order(:id).first
     end
 
+    def self.connect!(link:, creative:, account:, identity:)
+      return creative.github_repository_links.create!(
+        github_account: account, repository_full_name: identity.full_name, repository_id: identity.id
+      ) unless link
+
+      link.with_lock do
+        if link.github_account_id != account.id
+          link.update!(github_account: account, owner_delegation_enabled: false)
+        end
+      end
+      link
+    end
+
     def markdown_sync_branch
       sync_branch.presence || "main"
     end
