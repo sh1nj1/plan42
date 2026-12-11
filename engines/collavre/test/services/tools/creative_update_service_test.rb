@@ -44,6 +44,26 @@ module Collavre
         assert_equal "<p>Updated <em>content</em></p>", @creative.description
       end
 
+      test "update preserves task list checkboxes in an automatically split body" do
+        markdown = <<~MD
+          Example
+          - [x] Finished
+          - [ ] Next
+            - [X] Nested
+          - [ ] Later
+          - [x] Done
+        MD
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        fragment = Nokogiri::HTML.fragment(@creative.reload.children.sole.description)
+        checkboxes = fragment.css('li > input[type="checkbox"][disabled]')
+        assert_equal [ true, false, true, false, true ], checkboxes.map { |input| input.key?("checked") }
+        assert_equal 1, fragment.css("ul ul input[checked]").size
+      end
+
       test "update preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join

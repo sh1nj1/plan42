@@ -3,10 +3,10 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
-    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_indented_code: false)
+    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_blocks: false)
       lines = content.to_s.lines
-      indented_blocks = preserve_indented_code ? indented_code_blocks(content) : {}
-      image_refs = extract_data_image_references!(lines, indented_blocks)
+      blocks = preserve_blocks ? MarkdownImportBlocks.find(content) : {}
+      image_refs = extract_data_image_references!(lines, blocks)
       render_inline = ->(fragment) { render_fragment(fragment, image_refs, reference_definitions) }
       created = []
       # Per-parent sequence counters. closure_tree orders siblings by the
@@ -32,10 +32,9 @@ module Collavre
       while i < lines.size
         line = lines[i]
 
-        if (code = indented_blocks[i])
-          code_html = build_code_block_html(code.string_content)
-          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, progress: progress)
-          i = code.source_position[:end_line]
+        if (block = blocks[i])
+          description, i = render_preserved_block(block, lines, i, &render_inline)
+          created << create_child(user: user, parent: stack.last[1], description: description, seq: seq, progress: progress)
           next
         end
 
@@ -112,25 +111,29 @@ module Collavre
     end
     private_class_method :fenced_code_block
 
-    def self.indented_code_blocks(content)
-      Commonmarker.parse(content, options: { extension: { table: true } }).each_with_object({}) do |node, blocks|
-        blocks[node.source_position[:start_line] - 1] = node if node.type == :code_block && !node.fenced?
+    def self.render_preserved_block(block, lines, index)
+      end_line = block.source_position[:end_line]
+      description = if block.type == :code_block
+        build_code_block_html(block.string_content)
+      else
+        yield lines[index...end_line].join
       end
+      [ description, end_line ]
     end
-    private_class_method :indented_code_blocks
+    private_class_method :render_preserved_block
 
-    def self.extract_data_image_references!(lines, indented_blocks)
+    def self.extract_data_image_references!(lines, blocks)
       image_refs = {}
       # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
       # the bare form `[alt]: data:image/...`, optionally followed by a title
       # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
       # images survive the import path and resolve to attachments downstream
       # (mirrors MarkdownConverter#markdown_to_html).
+      indented_blocks = blocks.select { |_, block| block.type == :code_block }
       code_end = 0
       lines.each_with_index do |ln, index|
         code_end = indented_blocks[index].source_position[:end_line] if indented_blocks.key?(index)
         next if index < code_end
-
 
         if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
           image_refs[$1] = ($2 || $3).strip
@@ -138,7 +141,7 @@ module Collavre
           lines[index] = nil
         end
       end
-      indented_blocks.empty? ? lines.compact! : lines.map! { |line| line || "" }
+      blocks.empty? ? lines.compact! : lines.map! { |line| line || "" }
       image_refs
     end
     private_class_method :extract_data_image_references!

@@ -38,6 +38,27 @@ module Collavre
         assert_equal 0, creative.progress
       end
 
+      test "create preserves multiline inline Markdown in an automatically split body" do
+        markdown = <<~MD
+          Example
+          See [the guide](
+          https://example.com/guide
+          )
+          A *multiline
+          emphasis*.
+        MD
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        child = Creative.find(result[:id]).children.sole
+        fragment = Nokogiri::HTML.fragment(child.description)
+        assert_equal "https://example.com/guide", fragment.at_css("a")["href"]
+        assert_equal "the guide", fragment.at_css("a").text
+        assert_equal "multiline emphasis", fragment.at_css("em").inner_html.gsub(/<br>\s*/, " ")
+      end
+
       test "create preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\n[example]: data:image/png;base64,example\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "    #{line}" }.join
