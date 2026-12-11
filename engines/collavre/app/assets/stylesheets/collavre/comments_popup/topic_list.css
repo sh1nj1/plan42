@@ -217,7 +217,7 @@
     line-height: 1;
     cursor: pointer;
 }
-.entity-list-item-link + .entity-list-item-remove {
+.entity-list-item-remove + .entity-list-item-link {
     margin-left: 0;
 }
 .entity-list-item-remove:hover,

@@ -10,8 +10,10 @@ const ICONS = {
     user: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
 }
 
-// A row holds its option plus optional trailing controls (open link, remove
-// button); with any of them the option is the row's first child, not the row.
+// A row holds its option plus optional trailing controls (remove button, open
+// link); with any of them the option is the row's first child, not the row.
+// The open link comes last: every linked row has one, so it keeps its own
+// column while the remove button, present on only some rows, sits before it.
 const ROW_CONTROL_SELECTOR = '.entity-list-item-link, .entity-list-item-remove'
 
 // Searchable vertical popup over a list of already-built items. The topic bar has
@@ -163,7 +165,7 @@ export default class extends SearchableListController {
         const remove = item.removeLabel
             ? `<button type="button" class="entity-list-item-remove" data-popup-row-control aria-label="${this._escape(item.removeLabel)}" title="${this._escape(item.removeLabel)}"><span aria-hidden="true">&times;</span></button>`
             : ''
-        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>${link}${remove}`
+        return `<span class="entity-list-item${mutedClass}">${avatar}${icon}<span class="entity-list-item-label">${label}</span>${status}${badge}</span>${remove}${link}`
     }
 
     _escape(value) {

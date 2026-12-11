@@ -223,6 +223,18 @@ describe('EntityListController', () => {
         ]
         const removeButtons = () => Array.from(document.querySelectorAll('#entity-list-modal .entity-list-item-remove'))
 
+        test('sits before the open link so the link keeps the last column', () => {
+            controller.openForItems([
+                { id: 1, label: 'Alpha', creativeId: '1', openCreativeLabel: 'Open' },
+                { id: 2, label: 'Beta', creativeId: '2', openCreativeLabel: 'Open', removeLabel: 'Remove' }
+            ], RECT, () => {})
+            const rows = Array.from(document.querySelectorAll('#entity-list-modal li'))
+            const controls = (row) => Array.from(row.children).slice(1).map((el) => el.className)
+
+            expect(controls(rows[0])).toEqual(['entity-list-item-link'])
+            expect(controls(rows[1])).toEqual(['entity-list-item-remove', 'entity-list-item-link'])
+        })
+
         test('renders only for items that carry a remove label', () => {
             controller.openForItems(REMOVABLE, RECT, () => {})
             const [button] = removeButtons()
