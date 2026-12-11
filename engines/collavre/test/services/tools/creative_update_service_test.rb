@@ -149,6 +149,20 @@ module Collavre
         assert_empty creative.children
       end
 
+      test "update preserves a standalone code fence without a closing fence" do
+        code = ("x" * 501) + "\n"
+        markdown = "~~~ruby\n#{code}"
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = @creative.reload
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
       test "update preserves indented code in an automatically split body" do
         code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
         indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join

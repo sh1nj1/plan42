@@ -45,6 +45,10 @@ module Collavre
         assert shape("#{code}\n\nand a trailing remark").oversize?
       end
 
+      test "backticks in an info string invalidate the opening backtick fence" do
+        assert shape("```example `literal`\n#{'line' * 501}").oversize?
+      end
+
       test "a table without outer pipes is recognized like the importer does" do
         rows = (1..6).map { |i| "row #{i} | x" }.join("\n")
         bare = "Name | Value\n--- | ---\n#{rows}"
