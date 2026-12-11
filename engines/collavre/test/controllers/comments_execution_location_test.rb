@@ -23,28 +23,18 @@ class CommentsExecutionLocationTest < ActionDispatch::IntegrationTest
     Collavre::Comment.create!(creative: @creative, user: @agent, task: task, content: content)
   end
 
-  test "agent replies show where their call ran for direct and reverse tunnel gateways" do
+  test "chat messages omit execution locations and do not load gateway usage" do
     direct_reply = agent_reply(@direct, engine: "codex", content: "From the Mac")
     reverse_reply = agent_reply(@reverse, engine: "claude", content: "From the office")
-    human = Collavre::Comment.create!(creative: @creative, user: @user, content: "Hi")
 
-    get creative_comments_path(@creative)
+    queries = count_location_queries { get creative_comments_path(@creative) }
 
     assert_response :success
-    assert_select "##{dom_id(direct_reply)} .execution-location-label", text: "Codex · Build Mac (macOS · arm64)"
-    assert_select "##{dom_id(reverse_reply)} .execution-location-label[title=?]",
-                  "Ran on: Claude 0.61.0 · Office proxy (Linux 6 · x64)", text: "Claude · Office proxy (Linux · x64)"
-    assert_select "##{dom_id(human)} .execution-location-label", count: 0
-  end
-
-  test "the comment list loads execution locations without a query per comment" do
-    agent_reply(@direct, engine: "codex", content: "One")
-    queries = count_location_queries { get creative_comments_path(@creative) }
-    assert_equal 2, queries, "one query for the usages and one for their gateways"
-
-    3.times { |index| agent_reply(@reverse, engine: "claude", content: "More #{index}") }
-    assert_equal queries, count_location_queries { get creative_comments_path(@creative) }
-    assert_select ".execution-location-label", count: 4
+    assert_select "##{dom_id(direct_reply)}", text: /From the Mac/
+    assert_select "##{dom_id(reverse_reply)}", text: /From the office/
+    assert_select ".execution-location-label", count: 0
+    assert_select ".activity-execution-location", count: 0
+    assert_equal 0, queries
   end
 
   test "activity details show the location of each call" do

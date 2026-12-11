@@ -12,7 +12,7 @@
                 <% if index.zero? && execution_time %>
                   <span class="activity-execution-time" role="note" title="<%= t('collavre.comments.activity_logs.duration_hint') %>" aria-label="<%= t('collavre.comments.activity_logs.duration', duration: execution_time) %>"><%= t('collavre.comments.activity_logs.inline_duration', duration: execution_time) %></span>
                 <% end %>
-                <%= render Collavre::ExecutionBadgeComponent.new(location: log.execution_location, classes: "activity-execution-location") %>
+                <%= render Collavre::ExecutionBadgeComponent.new(location: log.execution_location) %>
               </span>
             </summary>
             <div class="activity-log-body">
