@@ -45,16 +45,24 @@ module Collavre
       end
 
       def title_like?
-        title.present? && title.length <= MAX_TITLE_CHARS && !first_line.match?(NOT_A_TITLE)
+        title.present? && title.length <= MAX_TITLE_CHARS && !first_line.match?(NOT_A_TITLE) &&
+          !inline_crosses_title?
       end
 
       def body
-        raw = document_parts.first.lines
-        index = raw.index { |line| line.strip.present? && !line.strip.match?(RULE_LINE) } || 0
-        raw.drop(index + 1).join
+        document_parts.first.lines.drop(title_line_index + 1).join
       end
 
       private
+
+      def title_line_index
+        document_parts.first.lines.index { |line| line.strip.present? && !line.strip.match?(RULE_LINE) } || 0
+      end
+
+      def inline_crosses_title?
+        content = document_parts.join("\n\n")
+        MarkdownImportBlocks.inline_crosses_line?(content, title_line_index + 1)
+      end
 
       # Content that is one indivisible block whatever its length: a slide or
       # other raw HTML, a Ruby tool definition, one code block, one table.

@@ -21,6 +21,18 @@ module Collavre
         ActiveJob::Base.queue_adapter = @original_adapter
       end
 
+      test "create refuses a split across a multiline link in the title" do
+        markdown = "See [the guide](\nhttps://example.com/guide\n)\nMore details\nAnother line\nLast line"
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @parent_creative.id, result[:id]
+      end
+
       test "creates a creative with plain text description" do
         service = CreativeCreateService.new
 

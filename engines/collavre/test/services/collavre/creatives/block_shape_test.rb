@@ -64,6 +64,13 @@ module Collavre
         assert split.title_like?
       end
 
+      test "the title boundary uses physical lines and resolves Markdown references" do
+        prefix = "[guide]: /guide\n\n---\n\n"
+        assert_not shape("#{prefix}Read [the\nguide][guide]\nDetails").title_like?
+        assert_not shape("#{prefix}Read **the\nguide**\nDetails").title_like?
+        assert shape("#{prefix}Read [the guide][guide]\nDetails").title_like?
+      end
+
       test "an empty document has an empty title and body" do
         assert_equal "", shape("").title
         assert_equal "", shape("").body

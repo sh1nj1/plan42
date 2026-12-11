@@ -17,6 +17,20 @@ module Collavre
         Current.user = nil
       end
 
+      test "update refuses a split across a multiline link in the title" do
+        markdown = "See [the guide](\nhttps://example.com/guide\n)\nMore details\nAnother line\nLast line"
+        original = @creative.description
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @creative.id, result[:id]
+        assert_equal original, @creative.reload.description
+      end
+
       test "stale MCP body update preserves a newly committed type" do
         stale = Creative.find(@creative.id)
         Creative.where(id: stale.id).update_all(data: { "kind" => "project", "context_ids" => [ 123 ] })
