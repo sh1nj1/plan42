@@ -13,7 +13,7 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     Collavre::CreativeShare.create!(creative: @creative, user: reader, shared_by: @user, permission: :read)
     sign_in_as reader, password: "password"
     create_usage(input_tokens: 100, output_tokens: 10, owner_id: reader.id)
-    create_usage(input_tokens: 400, output_tokens: 50, requester_ids: [ reader.id ])
+    create_usage(input_tokens: 400, output_tokens: 50, model: "private-model", requester_ids: [ reader.id ])
     create_usage(input_tokens: 900, output_tokens: 90)
     create_usage(input_tokens: 500, output_tokens: 50, topic_id: nil)
 
@@ -65,25 +65,23 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert response.parsed_body["partial"]
   end
 
-  test "token usage resolves the pinned model limit without changing the context estimate" do
+  test "token usage uses the latest conversation model limit when another agent is pinned" do
     agent = Collavre::User.create!(name: "Token agent", email: "token-agent@example.test", password: "password123",
                                  llm_vendor: "openai", llm_model: "gpt-4o")
     @topic.update!(primary_agent: agent)
-    create_usage(input_tokens: 100, output_tokens: 10)
+    create_usage(input_tokens: 100, output_tokens: 10, agent_id: agent.id)
+    create_usage(input_tokens: 200, output_tokens: 20, agent_id: users(:two).id, model: "gpt-4")
 
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success
-    assert_equal 110, response.parsed_body["context_tokens"]
-    assert_equal 128_000, response.parsed_body["context_limit"]
+    assert_equal 220, response.parsed_body["context_tokens"]
+    assert_equal 8192, response.parsed_body["context_limit"]
     refute response.parsed_body["default_context_limit"]
+    assert_equal 300, response.parsed_body["input_tokens"]
   end
 
-  test "token usage falls back to the default when the pinned model has no catalog entry" do
-    agent = Collavre::User.create!(name: "Custom model", email: "custom-model@example.test", password: "password123",
-                                 llm_vendor: "openai", llm_model: "private-model")
-    @topic.update!(primary_agent: agent)
-
+  test "token usage falls back to the default without a conversation measurement" do
     get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
 
     assert_response :success

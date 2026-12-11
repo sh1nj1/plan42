@@ -11,9 +11,10 @@ module Collavre
       end
 
       def call
-        context_limit = model_context_limit
+        measurement, input, output, vendor, model = latest_conversation_usage
+        context_limit = model_context_limit(vendor, model)
         {
-          context_tokens: context_tokens,
+          context_tokens: context_tokens(measurement, input, output),
           context_limit: context_limit || DEFAULT_CONTEXT_LIMIT,
           default_context_limit: context_limit.nil?,
           **totals
@@ -22,14 +23,17 @@ module Collavre
 
       private
 
-      def context_tokens
-        # A moved topic starts a different proxy session because the creative ID
-        # is part of its session key. Its cumulative usage still moves with it.
-        measurement, input, output = conversation_usage.order(occurred_at: :desc, id: :desc)
-          .pick(:measurement, :input_tokens, :output_tokens)
+      def context_tokens(measurement, input, output)
         return unless measurement == "call" && input && output
 
         input + output
+      end
+
+      def latest_conversation_usage
+        # A moved topic starts a different proxy session because the creative ID
+        # is part of its session key. Its cumulative usage still moves with it.
+        conversation_usage.order(occurred_at: :desc, id: :desc)
+          .pick(:measurement, :input_tokens, :output_tokens, :vendor, :model)
       end
 
       def conversation_usage
@@ -51,17 +55,14 @@ module Collavre
         { input_tokens: input, output_tokens: output, partial: input_count < count || output_count < count }
       end
 
-      def model_context_limit
-        agent = @topic.effective_primary_agent
-        return unless agent&.llm_model.present?
-
-        vendor = agent.llm_vendor.to_s.strip.downcase
+      def model_context_limit(vendor, model)
         return if vendor == "cli_proxy" # The local runtime can override the model window.
+
 
         provider = AiClient::VENDOR_TO_PROVIDER[vendor]
         return unless provider
 
-        limit = RubyLLM.models.find(agent.llm_model, provider: provider).context_window
+        limit = RubyLLM.models.find(model, provider: provider).context_window
         limit if limit.to_i.positive?
       rescue RubyLLM::ModelNotFoundError
         nil
