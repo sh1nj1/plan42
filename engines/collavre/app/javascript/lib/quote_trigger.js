@@ -6,6 +6,14 @@ export const TRIGGER_SELECTOR = [
   `${ITEM_SELECTOR} .comment-quoted-block`,
   `${ITEM_SELECTOR} .comment-creative-quote-source`,
 ].join(', ')
+
+// The quote trigger a click landed on. A blockquote written inside an inline
+// thread sits in the message's content without being one of its quotes.
+export function triggerAt(target) {
+  const trigger = target.closest(TRIGGER_SELECTOR)
+  return trigger?.tagName === 'BLOCKQUOTE' && trigger.closest('.inline-thread-ui') ? null : trigger
+}
+
 const COMMENT_BODY_SELECTOR = '.comment-content'
 const QUESTION_MARK = /^\s*❓\s*/u
 

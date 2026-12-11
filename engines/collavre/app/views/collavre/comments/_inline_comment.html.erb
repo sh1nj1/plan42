@@ -3,9 +3,12 @@
     block it is anchored to. %>
 <% proposal = comment.proposed_version %>
 <% timestamp = comment.created_at.in_time_zone %>
-<div class="inline-thread-comment" id="<%= dom_id(comment) %>"
+<%# The passage the user selected to start this message: clicking it keeps the
+    passage highlighted in the message (lib/quote_source_highlight). %>
+<% selection = Array(comment.quote_anchors).first %>
+<div class="<%= class_names('inline-thread-comment', 'comment-has-quote-source': selection) %>" id="<%= dom_id(comment) %>"<% if selection %> data-quote-source="<%= comment.quote_source_payload.to_json %>"<% end %>
      data-inline-threads-target="comment"
-     data-action="inline-thread:reveal->inline-threads#revealLinked"
+     data-action="inline-thread:reveal->inline-threads#revealLinked creative-history:applied->inline-threads#changeDecided"
      data-inline-anchor="<%= comment.inline_anchor %>"
      data-inline-root="<%= comment.inline_root_id %>"
      data-comment-id="<%= comment.id %>"
@@ -27,9 +30,17 @@
             title="<%= t('collavre.comments.inline_thread.delete') %>"
             aria-label="<%= t('collavre.comments.inline_thread.delete') %>">✕</button>
   </div>
+  <% if selection %>
+    <button type="button" class="comment-quoted-block inline-thread-quote"
+            title="<%= t('collavre.comments.inline_thread.show_selection') %>"><%= selection["text"].truncate(200) %></button>
+  <% end %>
   <% if proposal %>
     <%= render "collavre/comments/inline_proposal", proposal: proposal %>
   <% else %>
     <div class="inline-thread-content"><%= comment.content %></div>
+  <% end %>
+  <% unless local_assigns.fetch(:streaming, false) %>
+    <% creative_quote_review = Collavre::Comments::CreativeQuoteReview.for_reply(comment) %>
+    <%= render "collavre/comments/creative_quote_review", review: creative_quote_review if creative_quote_review %>
   <% end %>
 </div>

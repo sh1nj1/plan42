@@ -129,6 +129,7 @@ en:
       inline_thread:
         delete: Delete
         delete_confirm: Delete this thread message?
+        show_selection: Show the selected passage in the message
         ui:
           ask: Ask
           review: Review
@@ -136,6 +137,11 @@ en:
           review_hint: Ask for a revision of this block
           ask_placeholder: Ask about this block…
           review_placeholder: Describe the change you want…
+          ask_message_placeholder: Ask a follow-up…
+          review_message_placeholder: Describe the change you want in the document…
+          selection_label: Selected passage
+          remove_selection: Remove the selected passage
+          start_thread: Thread
           send: Send
           close: Close thread
           thread_label: "Thread (%{count})"

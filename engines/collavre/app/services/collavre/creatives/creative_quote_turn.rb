@@ -59,8 +59,7 @@ module Collavre
           return task ? from_task(task) : Unresolved.new(:task_not_active)
         end
 
-        quote_comment_ids = Comment.where.not(quoted_creative_id: nil).select(:id)
-        return unless active.where(trigger_comment_id: quote_comment_ids).exists?
+        return unless active.where(trigger_comment_id: Comment.creative_quote_turns.select(:id)).exists?
 
         tasks = active.limit(2).to_a
         tasks.one? ? from_task(tasks.first) : Unresolved.new(:task_ambiguous)
@@ -85,7 +84,7 @@ module Collavre
       end
 
       def quoted_creative
-        comment.quoted_creative
+        comment.creative_quote_target
       end
 
       def blocked_result

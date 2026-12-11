@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { renderCommentMarkdown, renderMermaidDiagrams } from '../lib/utils/markdown'
 import { addTableDownloadButtons } from '../lib/utils/table_download'
 import QuoteSelectionPopup, { quoteActionItems } from '../lib/quote_selection_popup'
-import { commentQuoteRanges } from '../lib/creative_quote'
+import { quoteInThread, selectionQuote } from '../lib/quote_thread'
 import csrfFetch from '../lib/api/csrf_fetch'
 import { alertDialog, confirmDialog } from '../lib/utils/dialog'
 
@@ -268,7 +268,7 @@ export default class extends Controller {
 
       // Show the review / ask popup below the selection
       const range = window.getSelection().getRangeAt(0)
-      this._pendingQuoteRanges = commentQuoteRanges(this.element, range)
+      this._pendingQuote = selectionQuote(this.element, range)
       this.showReviewPopup(range.getBoundingClientRect(), selectedText)
     })
   }
@@ -290,9 +290,8 @@ export default class extends Controller {
     const formController = this.findFormController()
     // Clear the message selection before focus so WebKit keeps the typing caret.
     window.getSelection().removeAllRanges()
-    if (formController) {
-      formController.appendReviewQuote(commentId, this._pendingQuoteText, { type, ranges: this._pendingQuoteRanges })
-    }
+    const quote = { type, text: this._pendingQuoteText, ...this._pendingQuote }
+    if (!quoteInThread(this, quote)) formController?.appendReviewQuote(commentId, quote.text, { type, ranges: quote.ranges })
     this.hideReviewPopup()
   }
 
@@ -315,10 +314,11 @@ export default class extends Controller {
       return
     }
     const commentId = this.element.dataset.commentId
-    const ranges = commentQuoteRanges(this.element, window.getSelection().getRangeAt(0))
+    const { ranges, node } = selectionQuote(this.element, window.getSelection().getRangeAt(0))
     const formController = this.findFormController()
     // Clearing ranges after focus removes the textarea's typing caret in WebKit.
     window.getSelection().removeAllRanges()
+    if (quoteInThread(this, { type: 'review', text: selectedText, ranges, node })) return
     if (formController) {
       formController.appendReviewQuote(commentId, selectedText, { ranges })
       const textarea = formController.textareaTarget

@@ -126,6 +126,7 @@ ko:
       inline_thread:
         delete: 삭제
         delete_confirm: 이 스레드 메시지를 삭제할까요?
+        show_selection: 선택한 부분을 메시지에서 보기
         ui:
           ask: 질문
           review: 리뷰
@@ -133,6 +134,11 @@ ko:
           review_hint: 이 블록의 수정을 요청합니다
           ask_placeholder: 이 블록에 대해 질문하세요…
           review_placeholder: 원하는 변경을 설명하세요…
+          ask_message_placeholder: 이어서 질문하기…
+          review_message_placeholder: 문서에서 바꿀 내용을 적어 주세요…
+          selection_label: 선택한 부분
+          remove_selection: 선택한 부분 빼기
+          start_thread: 스레드
           send: 보내기
           close: 스레드 닫기
           thread_label: "스레드 (%{count})"

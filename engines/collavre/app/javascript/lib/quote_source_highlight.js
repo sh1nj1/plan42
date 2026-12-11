@@ -12,7 +12,7 @@
 import { setExpanded } from '../creatives/drag_drop/dom'
 import { compactText, domRangesAt, findTextIn, bodyText } from './quote_text_ranges'
 import { revisedParagraph } from './revised_quote_paragraph'
-import { quotesForTrigger, TRIGGER_SELECTOR } from './quote_trigger'
+import { quotesForTrigger, triggerAt } from './quote_trigger'
 import { requestQuoteHistory } from './quote_history'
 import { storePending, takePending } from './pending_quote_source'
 import { scrollToSource } from './quote_source_scroll'
@@ -328,7 +328,7 @@ function handleTrigger(event, trigger, doc, win) {
 function handleClick(event, doc, win) {
   const target = event.target instanceof win.Element ? event.target : event.target?.parentElement
   if (!target) return
-  const trigger = target.closest(TRIGGER_SELECTOR)
+  const trigger = triggerAt(target)
   if (trigger) {
     handleTrigger(event, trigger, doc, win)
     return

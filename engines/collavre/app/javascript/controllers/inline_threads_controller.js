@@ -2,20 +2,21 @@ import { Controller } from '@hotwired/stimulus'
 import { renderCommentMarkdown } from '../lib/utils/markdown'
 import { installThreadRequests } from '../lib/inline_thread_requests'
 import { installThreadReveal } from '../lib/inline_thread_reveal'
-import { UI_CLASS, byAge, collectBlocks, resolveAnchor, threadAnchors, threadOf } from '../lib/inline_thread_blocks'
+import { installThreadQuotes } from '../lib/inline_thread_quotes'
+import { MESSAGE_KEY, UI_CLASS, byAge, collectBlocks, messageBlock, threadAnchors, threadOf } from '../lib/inline_thread_blocks'
 import {
-  attach, buildBadge, buildDetached, buildPanel, buildToolbar, hostOf, modesFor, placePanel, setPanelCount, setPanelMode,
+  attach, buildDetached, buildPanel, buildToolbar, hostOf, modesFor, placePanel, setPanelCount, setPanelMode,
 } from '../lib/inline_thread_view'
 
 const DOTS = '<span class="streaming-dots"><span>.</span><span>.</span><span>.</span></span>'
 
-// Open panels and drafts per message. A live update replaces the whole
+// Open panels, drafts and pending selections per message. A live update replaces the whole
 // message element, and with it this controller; the thread the user is in
 // must come back the way they left it.
 const STATES = new Map()
 
 function stateFor(id) {
-  if (!STATES.has(id)) STATES.set(id, { open: new Set(), drafts: new Map(), modes: new Map() })
+  if (!STATES.has(id)) STATES.set(id, { open: new Set(), drafts: new Map(), modes: new Map(), selections: new Map() })
   return STATES.get(id)
 }
 
@@ -24,10 +25,12 @@ export function resetInlineThreadStates() {
 }
 
 // Inline threads of one chat message (data-controller="inline-threads" on the
-// .comment-item). Each block of the rendered message offers "ask" / "review";
-// a thread opens right under its block, and its comments — rendered by the
-// server into the hidden store, live ones appended there by Turbo — are filed
-// under the block their anchor resolves to.
+// .comment-item). Each block of the rendered message offers "ask" / "review",
+// as does a passage selected in it; a thread opens right under its block, and
+// its comments — rendered by the server into the hidden store, live ones
+// appended there by Turbo — are filed under the block their anchor resolves
+// to. A message quoting a document (data-thread-host) also carries one thread
+// on the message as a whole, where its answer and the follow-ups go.
 class InlineThreadsController extends Controller {
   static targets = ['store', 'comment']
 
@@ -86,8 +89,10 @@ class InlineThreadsController extends Controller {
 
   // A re-render of the message throws away the panels inside it: the thread
   // comments they were showing go back to the store, then everything is
-  // rebuilt against the new blocks.
+  // rebuilt against the new blocks. Until then (`stale`) a comment is not
+  // filed: the panels known so far are no longer in the message.
   rerendered(records) {
+    this.stale = true
     records.forEach(record => record.removedNodes.forEach((node) => {
       if (node.nodeType !== 1) return
       node.querySelectorAll('.inline-thread-comment').forEach(comment => this.storeTarget.append(comment))
@@ -111,8 +116,9 @@ class InlineThreadsController extends Controller {
     this.unwrap(comment)
     this.prepare(comment)
     this.anchors = null
-    if (!this.blocks) return this.scheduleDecorate()
+    if (!this.blocks || this.stale) return this.scheduleDecorate()
 
+    this.welcome(comment)
     this.mutate(() => this.file(comment))
     this.refreshCounts()
   }
@@ -149,7 +155,7 @@ class InlineThreadsController extends Controller {
 
   // Move a comment waiting in the store into its thread, if that is open.
   file(comment) {
-    if (comment.parentElement !== this.storeTarget) return
+    if (this.stale || comment.parentElement !== this.storeTarget) return
 
     const block = this.blockOf(comment)
     const target = block ? this.panels.get(block.key) : this.detached
@@ -157,7 +163,7 @@ class InlineThreadsController extends Controller {
   }
 
   blockFor(anchor) {
-    if (!this.resolved.has(anchor)) this.resolved.set(anchor, resolveAnchor(anchor, this.blocks))
+    if (!this.resolved.has(anchor)) this.resolved.set(anchor, this.resolve(anchor))
     return this.resolved.get(anchor)
   }
 
@@ -186,7 +192,9 @@ class InlineThreadsController extends Controller {
 
     this.mutate(() => {
       this.clear()
+      this.stale = false
       this.blocks = collectBlocks(this.content)
+      this.whole = messageBlock(this.content)
       this.resolved = new Map()
       this.anchors = null
       this.blocks.forEach((block) => {
@@ -226,7 +234,7 @@ class InlineThreadsController extends Controller {
   // resolves like any other anchor.
   restorePanels() {
     Array.from(this.state.open).forEach((key) => {
-      const block = resolveAnchor(key, this.blocks)
+      const block = this.resolve(key)
       this.state.open.delete(key)
       if (!block) return
 
@@ -237,7 +245,7 @@ class InlineThreadsController extends Controller {
 
   carry(from, to) {
     if (from === to) return
-    for (const map of [this.state.drafts, this.state.modes]) {
+    for (const map of [this.state.drafts, this.state.modes, this.state.selections]) {
       if (map.has(from) && !map.has(to)) map.set(to, map.get(from))
       map.delete(from)
     }
@@ -254,7 +262,7 @@ class InlineThreadsController extends Controller {
 
   refreshCounts() {
     this.mutate(() => {
-      this.blocks.forEach((block) => {
+      [...this.blocks, this.whole].forEach((block) => {
         const comments = this.commentsOf(block)
         const count = comments.length
         this.syncBadge(block, count, comments.some(comment => comment.querySelector('[data-proposal-state="applied"]')))
@@ -262,17 +270,6 @@ class InlineThreadsController extends Controller {
         if (panel) setPanelCount(panel, count, this.i18n)
       })
     })
-  }
-
-  syncBadge(block, count, applied) {
-    this.badges.get(block.key)?.remove()
-    this.badges.delete(block.key)
-    if (count === 0) return
-
-    const badge = buildBadge(this.i18n, count, applied)
-    badge.addEventListener('click', () => this.togglePanel(block))
-    attach(block.element, badge)
-    this.badges.set(block.key, badge)
   }
 
   // ── Hover toolbar ──────────────────────────────────────────────────
@@ -343,16 +340,17 @@ class InlineThreadsController extends Controller {
     })
     this.panels.delete(key)
     this.state.open.delete(key)
+    if (key === MESSAGE_KEY) this.state.dismissed = true
   }
 
   setMode(panel, mode) {
-    const allowed = modesFor(this.reviewable).includes(mode) ? mode : 'ask'
+    const allowed = modesFor(this.reviewableAt(panel.dataset.blockKey)).includes(mode) ? mode : 'ask'
     this.state.modes.set(panel.dataset.blockKey, allowed)
     setPanelMode(panel, allowed, this.i18n)
   }
 
   buildPanel(block) {
-    const panel = buildPanel(this.i18n, block.key, this.reviewable)
+    const panel = buildPanel(this.i18n, block.key, this.reviewableAt(block.key))
     const input = panel.querySelector('.inline-thread-input')
     input.value = this.state.drafts.get(block.key) || ''
     input.addEventListener('input', () => this.state.drafts.set(block.key, input.value))
@@ -368,6 +366,7 @@ class InlineThreadsController extends Controller {
     })
     // Keep the chat's own handlers (message selection, quote popup) out of the thread.
     for (const type of ['click', 'mouseup']) panel.addEventListener(type, event => event.stopPropagation())
+    this.showSelection(panel, block)
     return panel
   }
 
@@ -383,4 +382,4 @@ class InlineThreadsController extends Controller {
   }
 }
 
-export default installThreadRequests(installThreadReveal(InlineThreadsController))
+export default installThreadRequests(installThreadReveal(installThreadQuotes(InlineThreadsController)))

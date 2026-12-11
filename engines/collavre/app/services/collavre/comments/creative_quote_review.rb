@@ -12,13 +12,12 @@ module Collavre
       def self.for_reply(comment)
         return unless comment.task_id && comment.user&.ai_user?
 
-        quote_tasks = Task.where(id: comment.task_id,
-                                 trigger_comment_id: Comment.where.not(quoted_creative_id: nil).select(:id))
+        quote_tasks = Task.where(id: comment.task_id, trigger_comment_id: Comment.creative_quote_turns.select(:id))
         change_set = CreativeChangeSet.where(task_id: quote_tasks.select(:id)).order(id: :desc).first
         return unless change_set
 
         trigger = Comment.find_by(id: change_set.task.trigger_comment_id)
-        new(comment, change_set, trigger) if trigger&.quoted_creative
+        new(comment, change_set, trigger) if trigger&.creative_quote_target
       end
 
       def initialize(comment, change_set, trigger)
@@ -27,7 +26,7 @@ module Collavre
         @trigger = trigger
       end
 
-      def quoted_creative = @trigger.quoted_creative
+      def quoted_creative = @trigger.creative_quote_target
 
       # The creative the history endpoints are scoped through. The chat's own
       # creative normally contains every change; fall back to the quote target.

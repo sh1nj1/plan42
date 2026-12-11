@@ -14,6 +14,9 @@ module Collavre
       extend ActiveSupport::Concern
 
       ANCHOR_FORMAT = %r{\A[a-z0-9]+(/[a-z0-9]+)*:[0-9a-f]{8}\z}
+      # The anchor of a thread on a message as a whole rather than one block:
+      # the conversation a document quote starts (see #inline_reply_attributes).
+      MESSAGE_ANCHOR = "message:00000000"
       MAX_ANCHOR_LENGTH = 120
 
       included do
@@ -66,13 +69,29 @@ module Collavre
         Comment.public_only.where(quoted_comment_id: quoted_comment_id, inline_root_id: inline_root_id)
       end
 
-      # What a reply to this comment inherits so it lands in the same thread.
-      # A reply is never itself a review request, whatever it answers.
-      def inline_reply_attributes
-        return {} unless inline_thread?
+      def message_thread?
+        inline_anchor == MESSAGE_ANCHOR
+      end
 
-        { quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor, inline_root_id: inline_root_id,
-          review_type: :question }
+      # A message quoting a passage of a document opens a thread of its own:
+      # the answer and everything after it stay under that one message.
+      def inline_thread_host?
+        quoted_creative_id.present? && inline_threadable?
+      end
+
+      # What a reply to this comment inherits so it lands in the same thread —
+      # the one it was posted in, or the one a document quote opens on itself
+      # (joined by its anchor once it exists). A reply is never itself a
+      # review request, whatever it answers.
+      def inline_reply_attributes
+        if inline_thread?
+          { quoted_comment_id: quoted_comment_id, inline_anchor: inline_anchor, inline_root_id: inline_root_id,
+            review_type: :question }
+        elsif inline_thread_host?
+          { quoted_comment_id: id, inline_anchor: MESSAGE_ANCHOR, review_type: :question }
+        else
+          {}
+        end
       end
 
       # The version this message shows now, recorded as one if it was not yet

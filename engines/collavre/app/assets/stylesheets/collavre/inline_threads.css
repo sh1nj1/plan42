@@ -153,6 +153,62 @@
   margin-bottom: 0;
 }
 
+/* The passage a thread message was started from: in the message itself (a
+   button that shows it in the block) and in the input, while it is pending. */
+
+.inline-thread-quote,
+.inline-thread-selection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 0.375rem);
+  max-width: 100%;
+  margin: var(--space-1, 0.25rem) 0;
+  padding: var(--space-1, 0.125rem) var(--space-2, 0.5rem);
+  border: 0;
+  border-left: 3px solid var(--inline-thread-accent);
+  border-radius: var(--radius-1, 4px);
+  background: color-mix(in srgb, var(--inline-thread-accent) 10%, transparent);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.inline-thread-quote {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inline-thread-quote:hover,
+.inline-thread-quote.quote-trigger-active {
+  color: var(--text-primary);
+}
+
+.inline-thread-selection-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-thread-selection-remove {
+  padding: 0 var(--space-1, 0.25rem);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+/* The badge of the thread on a whole message sits on a line of its own. */
+.inline-thread-badge--message {
+  display: block;
+  margin: var(--space-2, 0.375rem) 0 0;
+}
+
 .inline-thread-form {
   display: flex;
   align-items: flex-end;

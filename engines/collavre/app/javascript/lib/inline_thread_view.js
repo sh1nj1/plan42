@@ -3,7 +3,7 @@
 // badge, the thread panel and the detached-threads area. Everything built
 // here carries UI_CLASS so block text and quote offsets ignore it.
 
-import { UI_CLASS } from './inline_thread_blocks'
+import { MESSAGE_KEY, UI_CLASS } from './inline_thread_blocks'
 
 export const MODES = ['ask', 'review']
 
@@ -38,6 +38,15 @@ export function attach(block, element) {
   return after ? after.before(element) : host.append(element)
 }
 
+// The badge of the thread on the whole message: at the message's end, ahead
+// of that thread when it is open.
+export function attachToMessage(content, badge) {
+  const panel = Array.from(content.children)
+    .find(child => child.matches('.inline-thread-panel') && child.dataset.blockKey === MESSAGE_KEY)
+  badge.classList.add('inline-thread-badge--message')
+  return panel ? panel.before(badge) : content.append(badge)
+}
+
 export function modesFor(reviewable) {
   return reviewable ? MODES : ['ask']
 }
@@ -53,9 +62,11 @@ export function buildToolbar(i18n, reviewable) {
   return toolbar
 }
 
-// applied: a revision from this thread is now part of the message.
+// applied: a revision from this thread is now part of the message. A thread
+// nobody has written in yet (count 0) is offered by name.
 export function buildBadge(i18n, count, applied = false) {
-  const badge = button(`${UI_CLASS} inline-thread-badge`, applied ? `💬 ${count} · ✓ ${i18n.applied_mark}` : `💬 ${count}`)
+  const label = count === 0 ? i18n.start_thread : count
+  const badge = button(`${UI_CLASS} inline-thread-badge`, applied ? `💬 ${label} · ✓ ${i18n.applied_mark}` : `💬 ${label}`)
   badge.classList.toggle('inline-thread-badge--applied', applied)
   badge.setAttribute('aria-label', interpolate(i18n.open_thread, { count }))
   return badge
@@ -101,7 +112,23 @@ export function setPanelMode(panel, mode, i18n) {
     item.classList.toggle('active', active)
     item.setAttribute('aria-pressed', String(active))
   })
-  panel.querySelector('.inline-thread-input').placeholder = i18n[`${mode}_placeholder`] || ''
+  const scope = panel.dataset.blockKey === MESSAGE_KEY ? '_message' : ''
+  panel.querySelector('.inline-thread-input').placeholder = i18n[`${mode}${scope}_placeholder`] || ''
+}
+
+// The passage selected in the block, sent with the next message of the thread.
+export function setPanelSelection(panel, selection, i18n, onRemove) {
+  panel.querySelector('.inline-thread-selection')?.remove()
+  if (!selection) return
+
+  const chip = h('div', 'inline-thread-selection')
+  const text = h('span', 'inline-thread-selection-text', selection.text)
+  text.title = i18n.selection_label
+  const remove = button('inline-thread-selection-remove', '✕', i18n.remove_selection)
+  remove.setAttribute('aria-label', i18n.remove_selection)
+  remove.addEventListener('click', onRemove)
+  chip.append(text, remove)
+  panel.querySelector('form').before(chip)
 }
 
 export function setPanelCount(panel, count, i18n) {

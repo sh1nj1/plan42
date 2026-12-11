@@ -104,6 +104,22 @@ describe('applied', () => {
     expect(document.activeElement).not.toBe(textarea)
   })
 
+  test('a rejection inside an inline thread focuses the input of that thread', async () => {
+    const controller = await start()
+    const review = controller.element
+    const panel = document.createElement('div')
+    panel.className = 'inline-thread-panel'
+    panel.innerHTML = '<textarea class="inline-thread-input" placeholder="Ask"></textarea>'
+    review.before(panel)
+    panel.prepend(review)
+
+    controller.applied({ detail: { status: 'rejected' } })
+
+    const input = panel.querySelector('.inline-thread-input')
+    expect(input.placeholder).toBe('Tell the agent what to change')
+    expect(document.activeElement).toBe(input)
+  })
+
   test('outside the comments popup, a rejection does nothing', async () => {
     const controller = await start({ inPopup: false })
     expect(() => controller.applied({ detail: { status: 'rejected' } })).not.toThrow()
