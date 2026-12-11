@@ -2106,8 +2106,7 @@ creative-tree-row.is-being-edited .creative-tree {
     white-space: nowrap;
 }
 
-.creative-automation-badge,
-.creative-loop-indicator {
+.creative-automation-badge {
     padding: 0 6px;
     border: 1px solid var(--color-border, currentcolor);
     border-radius: var(--radius-round, 999px);

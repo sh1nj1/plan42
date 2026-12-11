@@ -2,10 +2,11 @@ import { html, nothing } from "lit";
 import { isDocumentView } from "./creative_tree_row_document_view";
 
 // Automation indicators of a tree row: the ⚡ badge (rules linked through the
-// row's own chat contexts) and the `🔄 3/10` loop indicator. The server sends
-// them as the node's `automation` (see Creatives::AutomationIndex); the row
-// keeps the payload in its dataset so a Turbo snapshot restores it. Document
-// view hides both so they do not get in the way of reading.
+// row's own chat contexts) and the loop state icon (`🔄`; progress and agent
+// stay in its tooltip). The server sends them as the node's `automation` (see
+// Creatives::AutomationIndex); the row keeps the payload in its dataset so a
+// Turbo snapshot restores it. Document view hides both so they do not get in
+// the way of reading.
 
 const LABELS_SELECTOR = "[data-automation-labels]";
 const ACTIVE_STATES = new Set(["running", "pending_verification"]);
@@ -67,7 +68,7 @@ function renderLoop(loop, labels) {
   const progress = `${loop.iteration}/${loop.max}`;
   const agent = loop.agent_name ? ` @${loop.agent_name}` : "";
   const title = `${loopStateLabel(labels, loop.state)} · ${progress}${agent}`;
-  return html`<span class="creative-loop-indicator" data-state=${loop.state} title=${title}>${loopIcon(loop.state)} ${progress}${agent}</span>`;
+  return html`<span class="creative-loop-indicator" data-state=${loop.state} role="img" aria-label=${title} title=${title}>${loopIcon(loop.state)}</span>`;
 }
 
 export function renderAutomation(row) {

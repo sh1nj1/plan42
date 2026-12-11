@@ -44,16 +44,17 @@ describe("creative-tree-row automation indicators", () => {
     expect(badge.textContent).toBe("⚡ 2");
     expect(badge.getAttribute("title")).toBe("2 rules here");
     const indicator = el.querySelector(".creative-loop-indicator");
-    expect(indicator.textContent).toBe("🔄 3/10 @Claude");
+    expect(indicator.textContent).toBe("🔄");
     expect(indicator.dataset.state).toBe("running");
     expect(indicator.getAttribute("title")).toBe("Running · 3/10 @Claude");
+    expect(indicator.getAttribute("aria-label")).toBe("Running · 3/10 @Claude");
   });
 
   test("uses the singular badge label and English defaults without labels", async () => {
     const el = await mountRow({ rule_count: 1, loop: { state: "completed", iteration: 4, max: 10 } });
 
     expect(el.querySelector(".creative-automation-badge").getAttribute("title")).toBe("1 automation rule applies here");
-    expect(el.querySelector(".creative-loop-indicator").textContent).toBe("✓ 4/10");
+    expect(el.querySelector(".creative-loop-indicator").textContent).toBe("✓");
     expect(el.querySelector(".creative-loop-indicator").getAttribute("title")).toBe("completed · 4/10");
   });
 
@@ -71,7 +72,7 @@ describe("creative-tree-row automation indicators", () => {
     const el = await mountRow({ rule_count: 0, loop: { state: "paused", iteration: 2, max: 5 } });
 
     expect(el.querySelector(".creative-automation-badge")).toBeNull();
-    expect(el.querySelector(".creative-loop-indicator").textContent).toBe("⏸ 2/5");
+    expect(el.querySelector(".creative-loop-indicator").textContent).toBe("⏸");
   });
 
   test("document view hides both", async () => {
