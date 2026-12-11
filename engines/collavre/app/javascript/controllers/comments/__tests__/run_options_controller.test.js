@@ -165,19 +165,15 @@ describe('comments--run-options', () => {
          data-default-limit="%{tokens} / %{limit} default (%{percent})"
          data-model-limit="%{tokens} / %{limit} (%{percent})"></p>
       <div data-comments--run-options-target="contextBar" hidden></div>
-      <p data-comments--run-options-target="total" data-unavailable="Unavailable"
-         data-counts="Input %{input}, output %{output}" data-partial="Partial"></p>
     `)
     const context = popup.querySelector('[data-comments--run-options-target="context"]')
     const bar = popup.querySelector('[data-comments--run-options-target="contextBar"]')
-    const total = popup.querySelector('[data-comments--run-options-target="total"]')
     const originalFetch = global.fetch
     let resolveFirst
     global.fetch = jest.fn()
       .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
       .mockResolvedValueOnce({ ok: true, json: async () => ({
-        context_tokens: 16000, context_limit: 128000, default_context_limit: true,
-        input_tokens: 20000, output_tokens: 2000, partial: true
+        context_tokens: 16000, context_limit: 128000, default_context_limit: true
       }) })
     try {
       switchTopic(7)
@@ -185,7 +181,6 @@ describe('comments--run-options', () => {
       await tick()
       expect(global.fetch.mock.calls[1][0]).toBe('/creatives/5/topics/8/token_usage')
       expect(context.textContent).toBe('16,000 / 128,000 default (12.5%)')
-      expect(total.textContent).toBe('Input 20,000, output 2,000 · Partial')
       expect(toggle().style.getPropertyValue('--context-progress')).toBe('12.5%')
 
       expect(bar.hidden).toBe(false)

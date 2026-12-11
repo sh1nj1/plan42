@@ -16,8 +16,7 @@ module Collavre
         {
           context_tokens: context_tokens(measurement, input, output),
           context_limit: context_limit || DEFAULT_CONTEXT_LIMIT,
-          default_context_limit: context_limit.nil?,
-          **totals
+          default_context_limit: context_limit.nil?
         }
       end
 
@@ -31,7 +30,7 @@ module Collavre
 
       def latest_conversation_usage
         # A moved topic starts a different proxy session because the creative ID
-        # is part of its session key. Its cumulative usage still moves with it.
+        # is part of its session key.
         conversation_usage.order(occurred_at: :desc, id: :desc)
           .pick(:measurement, :input_tokens, :output_tokens, :vendor, :model)
       end
@@ -48,16 +47,8 @@ module Collavre
         SQL
       end
 
-      def totals
-        count, input_count, output_count, input, output = @usage.pick(
-          Arel.sql("COUNT(*), COUNT(input_tokens), COUNT(output_tokens), SUM(input_tokens), SUM(output_tokens)")
-        )
-        { input_tokens: input, output_tokens: output, partial: input_count < count || output_count < count }
-      end
-
       def model_context_limit(vendor, model)
         return if vendor == "cli_proxy" # The local runtime can override the model window.
-
 
         provider = AiClient::VENDOR_TO_PROVIDER[vendor]
         return unless provider

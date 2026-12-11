@@ -50,7 +50,7 @@ class ChatBarListPopupTest < ApplicationSystemTestCase
       assert_text "Approx. 16,000 / 128,000 tokens (12.5%)"
       bar = find(".agent-run-options-context-bar[style*='--context-progress: 12.5%']")
       assert_includes evaluate_script("getComputedStyle(arguments[0]).backgroundImage", bar), "linear-gradient"
-      assert_text "Input 15,000 · Output 1,000"
+      assert_no_text "Total topic tokens you can view"
 
       summary = I18n.t("collavre.comments.agent_run_options.help_summary")
       help = I18n.t("collavre.comments.agent_run_options.priority_help")

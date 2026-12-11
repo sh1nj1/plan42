@@ -14,14 +14,18 @@ one execution appears in multiple groups or periods.
 ## Topic usage
 
 Open **Thinking effort** in the chat composer to see the current session context
-estimate and the topic's cumulative input and output tokens. The totals include
-usage records visible to the viewer and indicate when a token count is missing.
+estimate. It adds the input and output tokens of the latest visible conversation
+model call. The popup percentage, progress bar and icon ring use the same
+estimate and the window of that call's model, with a labeled 128,000-token
+default when the model window is unknown.
 
-The estimate adds the latest conversation model call's input and output tokens
-when both are available. CLI Proxy run totals contribute to cumulative usage.
-When the latest measurement is a run, the context estimate is unavailable.
-The icon ring uses the topic's effective primary agent's known model window or
-the labeled default of 128,000 tokens.
+The estimate is unavailable when either token count is missing or when the
+latest conversation record only describes an entire CLI run. Cumulative usage
+is available in the profile's Token usage report.
+
+The chat fetches context data separately when a topic is opened or changed
+and when the popup opens. Committed usage records notify the active topic to
+refresh. Loading older messages does not trigger a usage request.
 
 ## Collection
 

@@ -59,9 +59,6 @@ ko:
           unavailable: "확인할 수 없음"
           default_limit: "약 %{tokens} 토큰 · 기본 기준 %{limit}의 %{percent}"
           model_limit: "약 %{tokens} / %{limit} 토큰 (%{percent})"
-          total: "내가 볼 수 있는 토픽 누적 토큰"
-          counts: "입력 %{input} · 출력 %{output}"
-          partial: "일부 집계"
         button_title: CLI Proxy 에이전트 실행 옵션
         help: 이 토픽에서 보내는 메시지로 호출되는 CLI Proxy 에이전트에 적용됩니다. 에이전트 설정 자체는 바뀌지 않습니다.
         agent_default: 에이전트 기본값
