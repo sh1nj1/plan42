@@ -43,6 +43,19 @@ module Collavre
       assert_nil @creative.data["content_type"]
     end
 
+    test "removing the only content keeps the file name; other content is left alone" do
+      blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("file"), filename: "a <b>.txt", content_type: "text/plain")
+      image = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("png"), filename: "p.png", content_type: "image/png")
+      @creative.update!(description: @creative.attachment_node_html(blob) + @creative.attachment_node_html(image))
+
+      assert @creative.remove_attachment!(blob.signed_id)
+      assert_includes @creative.reload.description, image.signed_id
+      refute_includes @creative.description, "a &lt;b&gt;.txt"
+
+      assert @creative.remove_attachment!(image.signed_id)
+      assert_equal "<p>p.png</p>", @creative.reload.description
+    end
+
     test "creative can attach files" do
       @creative.files.attach(
         io: StringIO.new("hello"),

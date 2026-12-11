@@ -116,7 +116,7 @@ module Collavre
             # Demote markdown -> html so the stripped HTML is the persisted source
             # of truth (mirrors embed_attachment_blob!).
             self.content_type_input = "html" if data&.dig("content_type") == "markdown"
-            update!(description: stripped)
+            update!(description: stripped.presence || "<p>#{ERB::Util.html_escape(blob.filename.to_s)}</p>")
           else
             detach_and_maybe_purge(attachment, schedule_during_history: true)
           end

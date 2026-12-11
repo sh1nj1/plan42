@@ -21,6 +21,30 @@ module Collavre
         ActiveJob::Base.queue_adapter = @original_adapter
       end
 
+      test "create rolls back when a split child fails validation" do
+        markdown = "Title\nFirst child\n## \nAlpha\nBeta\nGamma\nDelta"
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.child_save_failed"), result[:error]
+        assert_not_empty result[:details]
+      end
+
+      test "create refuses a split across a multiline link in the title" do
+        markdown = "See [the guide](\nhttps://example.com/guide\n)\nMore details\nAnother line\nLast line"
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @parent_creative.id, result[:id]
+      end
+
       test "creates a creative with plain text description" do
         service = CreativeCreateService.new
 
@@ -36,6 +60,280 @@ module Collavre
         assert_equal "<p>New task item</p>", creative.description
         assert_equal @parent_creative.id, creative.parent_id
         assert_equal 0, creative.progress
+      end
+
+      test "create preserves multiline inline Markdown in an automatically split body" do
+        markdown = <<~MD
+          Example
+          See [the guide](
+          https://example.com/guide
+          )
+          A *multiline
+          emphasis*.
+        MD
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        child = Creative.find(result[:id]).children.sole
+        fragment = Nokogiri::HTML.fragment(child.description)
+        assert_equal "https://example.com/guide", fragment.at_css("a")["href"]
+        assert_equal "the guide", fragment.at_css("a").text
+        assert_equal "multiline emphasis", fragment.at_css("em").inner_html.gsub(/<br>\s*/, " ")
+      end
+
+      test "create preserves an HTML table in an automatically split body" do
+        markdown = <<~MD
+          Example
+
+          <table>
+          <tr>
+          <td><strong>First</strong></td>
+          <td>Second</td>
+          </tr>
+          </table>
+
+          After the table.
+        MD
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = Creative.find(result[:id])
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        table = Nokogiri::HTML.fragment(children.first.description)
+        assert_equal [ "First", "Second" ], table.css("table tr td").map(&:text)
+        assert_equal "First", table.at_css("td strong").text
+        assert_equal "After the table.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "create preserves image definitions inside fenced code in an automatically split body" do
+        code = "[example]: data:image/png;base64,AAAA\n```\n[other]: <data:image/png;base64,BBBB>\n"
+        markdown = "Example\n\n````markdown\n# Reference example\n#{code}````\n\nAfter the code."
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = Creative.find(result[:id]).children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal "# Reference example\n#{code}", Nokogiri::HTML.fragment(children.first.description).at_css("pre > code.language-markdown").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "create preserves a quoted code block in an automatically split body" do
+        code = "if ready\n  first\n  second\nend\n"
+        quote = ("```ruby\n" + code + "```\n").lines.map { |line| "> #{line}" }.join
+        markdown = "Example\n\n#{quote}\nAfter the code."
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = Creative.find(result[:id]).children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("blockquote pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "create preserves a standalone fenced example with shorter inner fences" do
+        code = "```ruby\nif ready\n  first\nend\n```\n"
+        markdown = "````markdown\n#{code}`````\n"
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = Creative.find(result[:id])
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      test "create preserves a standalone code fence without a closing fence" do
+        code = ("  puts '<done>'\n" * 5) + "end\n"
+        markdown = "```ruby\n#{code}"
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = Creative.find(result[:id])
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      test "create preserves indented code in an automatically split body" do
+        code = "if ready\n  first\n\n  second\n  puts '<done>'\n[example]: data:image/png;base64,example\nend\n"
+        indented = code.lines.map { |line| line == "\n" ? line : "    #{line}" }.join
+        markdown = "Example\n\n#{indented}\nAfter the code."
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = Creative.find(result[:id])
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "create preserves a standalone indented code block" do
+        code = "if ready\n  first\n  second\n  third\n  fourth\nend\n"
+        markdown = code.lines.map { |line| "    #{line}" }.join
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = Creative.find(result[:id])
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      LONG_DOC = <<~MD
+        # Gateway beacon design
+
+        Shows whether the gateway is connected.
+
+        ## States
+        - connected
+        - reconnecting
+
+        ## Colors
+        | state | color |
+        | --- | --- |
+        | connected | green |
+
+        ```js
+        beacon.set("green")
+        ```
+      MD
+
+      test "content longer than one block keeps its first line as the title and files the rest as children" do
+        sibling = Creative.create!(description: "<p>Sibling</p>", user: @user, parent: @parent_creative)
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, after_id: sibling.id)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        assert_equal I18n.t("collavre.tools.creative_block_split.note"), result[:note]
+        title = Creative.find(result[:id])
+        assert_equal "<p>Gateway beacon design</p>", title.description
+        assert_equal @parent_creative.id, title.parent_id
+        assert_equal [ sibling.id, title.id ], @parent_creative.children.order(:sequence).pluck(:id)
+        top = title.children.order(:sequence).to_a
+        assert_equal [ "Shows whether the gateway is connected.", "States", "Colors" ],
+                     top.map { |c| Collavre::HtmlText.plain(c.description) }
+        assert_equal 2, top[1].children.count
+        assert_equal 2, top[2].children.count
+        assert_includes top[2].children.order(:sequence).first.description, "<table>"
+        assert_includes top[2].children.order(:sequence).last.description, "<pre>"
+        assert_equal title.self_and_descendants.count - 1, result[:children].size
+        assert_equal top.first.id, result[:children].first[:id]
+        assert_equal title.id, result[:children].first[:parent_id]
+        assert(title.descendants.all? { |c| c.user_id == @user.id })
+      end
+
+      test "split preserves document-wide references in the title, body and table" do
+        markdown = <<~MD
+          # [Guide][docs]
+
+          See [docs].
+          ![Diagram][image]
+
+          | Link |
+          | --- |
+          | [docs][] |
+
+          ```markdown
+          [docs]: https://example.com/code
+          ```
+
+          [docs]: https://example.com/guide
+            "Reference title"
+          [image]:
+            <https://example.com/diagram.png>
+        MD
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: markdown)
+
+        assert result[:split], result.inspect
+        title = Creative.find(result[:id])
+        assert_includes title.description, 'href="https://example.com/guide"'
+        assert_includes title.description, 'title="Reference title"'
+        children = title.children.order(:sequence).pluck(:description)
+        assert_equal 4, children.size, children.inspect
+        assert_includes children[0], 'href="https://example.com/guide"'
+        assert_includes children[1], 'src="https://example.com/diagram.png"'
+        assert_includes children[2], 'href="https://example.com/guide"'
+        assert_includes children[3], '[docs]: https://example.com/code'
+        assert_equal 4, result[:children].size
+      end
+
+      test "split children take the new block's progress" do
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, progress: 1.0)
+
+        title = Creative.find(result[:id])
+        assert_equal 1.0, title.progress
+        assert(title.descendants.all? { |c| c.progress == 1.0 })
+      end
+
+      test "a short block is stored whole" do
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: "Title\n\n- a\n- b")
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty Creative.find(result[:id]).children
+      end
+
+      test "a single long code block is stored whole" do
+        code = "```ruby\n#{(1..12).map { |i| "puts #{i}" }.join("\n")}\n```"
+
+        result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: code)
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty Creative.find(result[:id]).children
+      end
+
+      test "long content whose first line is not a title is refused and creates nothing" do
+        long_first = "#{"word " * 30}\n#{(1..6).map { |i| "line #{i}" }.join("\n")}"
+
+        assert_no_difference -> { Creative.count } do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: long_first)
+
+          assert_nil result[:success]
+          assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+          assert_equal @parent_creative.id, result[:id]
+        end
+      end
+
+      test "a split create that fails to save rolls back" do
+        assert_no_difference -> { Creative.count } do
+          result = CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC, progress: 5)
+
+          assert_equal "Failed to create Creative", result[:error]
+        end
+      end
+
+      test "a long create under review policy is drafted as a whole tree" do
+        task, agent = review_agent_turn(@parent_creative)
+
+        result = Current.set(user: agent, agent_turn: { user: @user, task: task }) do
+          CreativeCreateService.new.call(parent_id: @parent_creative.id, description: LONG_DOC)
+        end
+
+        assert result[:pending_review], result.inspect
+        assert_empty @parent_creative.children
+        assert_operator CreativeChangeSet.find(result[:change_set_id]).creative_changes.where("creative_id < 0").count, :>, 5
       end
 
       test "stores a direct agent create as a draft under review policy" do

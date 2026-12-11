@@ -10,6 +10,7 @@ en:
         deck: Deck
         slide: Slide
         pdd_template: PDD template
+        attachment: Attachment
         search: Search types
         add: 'Add type "%{name}"'
         errors:

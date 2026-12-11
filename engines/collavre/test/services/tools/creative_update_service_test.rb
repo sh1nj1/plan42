@@ -17,6 +17,34 @@ module Collavre
         Current.user = nil
       end
 
+      test "update rolls back when a split child fails validation" do
+        markdown = "Title\nFirst child\n## \nAlpha\nBeta\nGamma\nDelta"
+        original = @creative.description
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.child_save_failed"), result[:error]
+        assert_not_empty result[:details]
+        assert_equal original, @creative.reload.description
+      end
+
+      test "update refuses a split across a multiline link in the title" do
+        markdown = "See [the guide](\nhttps://example.com/guide\n)\nMore details\nAnother line\nLast line"
+        original = @creative.description
+
+        result = nil
+        assert_no_difference("Creative.count") do
+          result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+        end
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @creative.id, result[:id]
+        assert_equal original, @creative.reload.description
+      end
+
       test "stale MCP body update preserves a newly committed type" do
         stale = Creative.find(@creative.id)
         Creative.where(id: stale.id).update_all(data: { "kind" => "project", "context_ids" => [ 123 ] })
@@ -42,6 +70,205 @@ module Collavre
         assert result[:success], "Expected success but got: #{result[:error]}"
         @creative.reload
         assert_equal "<p>Updated <em>content</em></p>", @creative.description
+      end
+
+      test "update preserves task list checkboxes in an automatically split body" do
+        markdown = <<~MD
+          Example
+          - [x] Finished
+          - [ ] Next
+            - [X] Nested
+          - [ ] Later
+          - [x] Done
+        MD
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        fragment = Nokogiri::HTML.fragment(@creative.reload.children.sole.description)
+        checkboxes = fragment.css('li > input[type="checkbox"][disabled]')
+        assert_equal [ true, false, true, false, true ], checkboxes.map { |input| input.key?("checked") }
+        assert_equal 1, fragment.css("ul ul input[checked]").size
+      end
+
+      test "update preserves an HTML table in an automatically split body" do
+        markdown = <<~MD
+          Example
+
+          <table>
+          <tr>
+          <td><strong>First</strong></td>
+          <td>Second</td>
+          </tr>
+          </table>
+
+          After the table.
+        MD
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = @creative.reload
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        table = Nokogiri::HTML.fragment(children.first.description)
+        assert_equal [ "First", "Second" ], table.css("table tr td").map(&:text)
+        assert_equal "First", table.at_css("td strong").text
+        assert_equal "After the table.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "update preserves image definitions inside fenced code in an automatically split body" do
+        code = "[example]: data:image/png;base64,AAAA\n```\n[other]: <data:image/png;base64,BBBB>\n"
+        markdown = "Example\n\n~~~markdown\n# Reference example\n#{code}~~~\n\nAfter the code."
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = @creative.reload.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal "# Reference example\n#{code}", Nokogiri::HTML.fragment(children.first.description).at_css("pre > code.language-markdown").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "update preserves a quoted code block in an automatically split body" do
+        code = "if ready\n  first\n  second\nend\n"
+        quote = ("~~~ruby\n" + code + "~~~\n").lines.map { |line| "> #{line}" }.join
+        markdown = "Example\n\n#{quote}\nAfter the code."
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        children = @creative.reload.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("blockquote pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "update preserves a standalone fenced example with shorter inner fences" do
+        code = "~~~ruby\nif ready\n  first\nend\n~~~\n"
+        markdown = "~~~~markdown\n#{code}~~~~~\n"
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = @creative.reload
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      test "update preserves a standalone code fence without a closing fence" do
+        code = ("x" * 501) + "\n"
+        markdown = "~~~ruby\n#{code}"
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = @creative.reload
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      test "update preserves indented code in an automatically split body" do
+        code = "if ready\n  first\n\n  second\n  puts '<done>'\nend\n"
+        indented = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
+        markdown = "Example\n\n#{indented}\nAfter the code."
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        title = @creative.reload
+        assert_equal "<p>Example</p>", title.description
+        children = title.children.order(:sequence).to_a
+        assert_equal 2, children.size
+        assert_equal code, Nokogiri::HTML.fragment(children.first.description).at_css("pre > code").text
+        assert_equal "After the code.", Collavre::HtmlText.plain(children.last.description)
+      end
+
+      test "update preserves a standalone indented code block" do
+        code = "if ready\n  first\n\n  second\n  third\n  fourth\nend\n"
+        markdown = code.lines.map { |line| line == "\n" ? line : "\t#{line}" }.join
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: markdown)
+
+        assert result[:success], result.inspect
+        assert_not result[:split]
+        creative = @creative.reload
+        assert_equal markdown, creative.data["markdown_source"]
+        assert_equal code, Nokogiri::HTML.fragment(creative.description).at_css("pre > code").text
+        assert_empty creative.children
+      end
+
+      LONG_BODY = "Health check interval\n\n#{(1..6).map { |i| "Fact #{i}" }.join("\n")}"
+
+      test "a long update keeps the first line as the title and adds the rest after existing children" do
+        existing = Creative.create!(description: "<p>Existing</p>", user: @user, parent: @creative, sequence: 4)
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert result[:split]
+        assert_equal "<p>Health check interval</p>", @creative.reload.description
+        children = @creative.children.order(:sequence).to_a
+        assert_equal existing.id, children.first.id
+        assert_equal (1..6).map { |i| "Fact #{i}" }, children.drop(1).map { |c| Collavre::HtmlText.plain(c.description) }
+        assert_equal children.drop(1).map(&:id), result[:children].map { |c| c[:id] }
+      end
+
+      test "a long update of a finished leaf keeps it finished" do
+        @creative.update!(progress: 1.0)
+
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert_equal 1.0, @creative.reload.progress
+        assert_equal 6, @creative.children.count
+        assert(@creative.children.all? { |c| c.progress == 1.0 })
+      end
+
+      test "a long update of a linked creative files the body under its origin" do
+        linked = Creative.create!(origin: @creative, user: @user)
+
+        result = CreativeUpdateService.new.call(id: linked.id, description: LONG_BODY)
+
+        assert result[:success], result.inspect
+        assert_equal "<p>Health check interval</p>", @creative.reload.description
+        assert_equal 6, @creative.children.count
+        assert_empty linked.children
+      end
+
+      test "a long update whose first line is not a title is refused and changes nothing" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: "- a\n- b\n- c\n- d\n- e\n- f")
+
+        assert_equal I18n.t("collavre.tools.creative_block_split.title_required", max: 100), result[:error]
+        assert_equal @creative.id, result[:id]
+        assert_equal "<p>Original</p>", @creative.reload.description
+        assert_empty @creative.children
+      end
+
+      test "a long update that fails rolls back without filing children" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: LONG_BODY, parent_id: 9_999_999)
+
+        assert_equal "New parent Creative not found", result[:error]
+        assert_equal "<p>Original</p>", @creative.reload.description
+        assert_empty @creative.children
+      end
+
+      test "a short update is stored whole" do
+        result = CreativeUpdateService.new.call(id: @creative.id, description: "Title\nwith a note")
+
+        assert result[:success], result.inspect
+        assert_nil result[:split]
+        assert_empty @creative.children
       end
 
       test "stores a direct agent update as a draft under review policy" do

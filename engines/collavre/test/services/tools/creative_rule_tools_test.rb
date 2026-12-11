@@ -47,6 +47,27 @@ module Collavre
         assert_equal "comment_created", Workflow::Rule.from(rule).event_name
       end
 
+      test "a workflow rule's long description is never split into children" do
+        long = "Rule title\n#{(1..6).map { |i| "step #{i}" }.join("\n")}"
+
+        created = CreativeCreateService.new.call(description: long, parent_id: @container.id, creative_type: "workflow_rule")
+        assert created[:success], created.inspect
+        assert_nil created[:split]
+        rule = Creative.find(created[:id])
+        assert_empty rule.children
+
+        updated = CreativeUpdateService.new.call(id: rule.id, description: "#{long}\nstep 7")
+        assert updated[:success], updated.inspect
+        assert_nil updated[:split]
+        assert_empty rule.reload.children
+
+        with_settings = CreativeCreateService.new.call(
+          description: long, parent_id: @container.id, creative_type: "workflow_rule", rule: @payload
+        )
+        assert with_settings[:success], with_settings.inspect
+        assert_nil with_settings[:split]
+      end
+
       test "creates a rule without settings in the template state" do
         result = create(creative_type: "workflow_rule")
 

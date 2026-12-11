@@ -3,22 +3,14 @@ module Collavre
     # Matches horizontal rules: ---, ***, ___ (with optional spaces)
     HORIZONTAL_RULE_REGEX = /^\s*([-*_])\s*\1\s*\1[\s\1]*$/
 
-    def self.import(content, parent:, user:, create_root: false)
+    CODE_FENCE_REGEX = /^(\s*)(`{3,}|~{3,})(.*)$/
+
+    def self.import(content, parent:, user:, create_root: false, progress: nil, reference_definitions: nil, preserve_blocks: false, strict: false)
       lines = content.to_s.lines
-      image_refs = {}
-      # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
-      # the bare form `[alt]: data:image/...`, optionally followed by a title
-      # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
-      # images survive the import path and resolve to attachments downstream
-      # (mirrors MarkdownConverter#markdown_to_html).
-      lines.reject! do |ln|
-        if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
-          image_refs[$1] = ($2 || $3).strip
-          true
-        else
-          false
-        end
-      end
+      blocks = preserve_blocks ? MarkdownImportBlocks.find(content) : {}
+      image_refs = extract_data_image_references!(lines, blocks)
+      render_inline = ->(fragment) { render_fragment(fragment, image_refs, reference_definitions) }
+      child_options = { progress: progress, strict: strict }
       created = []
       # Per-parent sequence counters. closure_tree orders siblings by the
       # `sequence` column (default 0), but plain Creative.create never assigns
@@ -34,7 +26,7 @@ module Collavre
         end
         if i < lines.size && lines[i] !~ /^\s*#/ && lines[i] !~ /^\s*[-*+]/
           page_title = lines[i].strip
-          root = create_child(user: user, parent: parent, description: page_title, seq: seq)
+          root = create_child(user: user, parent: parent, description: page_title, seq: seq, **child_options)
           created << root
           i += 1
         end
@@ -43,6 +35,12 @@ module Collavre
       while i < lines.size
         line = lines[i]
 
+        if (block = blocks[i])
+          description, i = render_preserved_block(block, lines, i, &render_inline)
+          created << create_child(user: user, parent: stack.last[1], description: description, seq: seq, **child_options)
+          next
+        end
+
         # Skip horizontal rules (---, ***, ___)
         if line =~ HORIZONTAL_RULE_REGEX
           i += 1
@@ -50,69 +48,41 @@ module Collavre
         end
 
         # Handle fenced code blocks (``` or ~~~)
-        if (fence_match = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/))
-          fence_indent = fence_match[1]
-          fence_marker = fence_match[2]
-          fence_char = fence_marker[0]
-          fence_length = fence_marker.length
-          fence_info = fence_match[3].strip # language info (e.g., "ruby", "javascript")
-
-          # Collect all lines until closing fence
-          code_lines = []
-          i += 1
-          while i < lines.size
-            close_line = lines[i]
-            # Check for closing fence (same char, at least same length)
-            if (close_match = close_line.match(/^\s*(`{3,}|~{3+})\s*$/))
-              close_marker = close_match[1]
-              if close_marker[0] == fence_char && close_marker.length >= fence_length
-                i += 1
-                break
-              end
-            end
-            code_lines << close_line
-            i += 1
-          end
-
-          # Build code block HTML
-          code_content = code_lines.join
-          code_html = build_code_block_html(code_content, fence_info)
-
-          new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: code_html, seq: seq)
-          created << c
+        if (fence_match = line.match(CODE_FENCE_REGEX))
+          code_html, i = fenced_code_block(lines, i, fence_match)
+          created << create_child(user: user, parent: stack.last[1], description: code_html, seq: seq, **child_options)
           next
         end
 
         if (table_data = parse_markdown_table(lines, i))
-          table_html = build_table_html(table_data, image_refs)
+          table_html = build_table_html(table_data, &render_inline)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: table_html, seq: seq, **child_options)
           created << c
           i = table_data[:next_index]
         elsif line =~ /^(#+)\s+(.*)$/
           level = $1.length
-          desc = ApplicationController.helpers.markdown_links_to_html($2.strip, image_refs)
+          desc = render_inline.call($2.strip)
           stack.pop while stack.any? && stack.last[0] >= level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           stack << [ level, c ]
           i += 1
         elsif line =~ /^([ \t]*)([-*+])\s+(.*)$/
           indent = $1.length
-          desc = ApplicationController.helpers.markdown_links_to_html($3.strip, image_refs)
+          desc = render_inline.call($3.strip)
           bullet_level = 10 + indent / 2
           stack.pop while stack.any? && stack.last[0] >= bullet_level
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           stack << [ bullet_level, c ]
           i += 1
         elsif !line.strip.empty?
-          desc = ApplicationController.helpers.markdown_links_to_html(line.strip, image_refs)
+          desc = render_inline.call(line.strip)
           new_parent = stack.any? ? stack.last[1] : root
-          c = create_child(user: user, parent: new_parent, description: desc, seq: seq)
+          c = create_child(user: user, parent: new_parent, description: desc, seq: seq, **child_options)
           created << c
           i += 1
         else
@@ -127,20 +97,88 @@ module Collavre
       created
     end
 
+    def self.fenced_code_block(lines, index, fence_match)
+      closing_index = code_fence_end(lines, index, fence_match[2])
+      code = lines[(index + 1)...closing_index].join
+      [ build_code_block_html(code, fence_match[3].strip), closing_index + 1 ]
+    end
+    private_class_method :fenced_code_block
+
+    def self.code_fence_end(lines, index, marker)
+      ((index + 1)...lines.size).find do |line_index|
+        closing_marker = lines[line_index][/^\s*(`{3,}|~{3,})\s*$/, 1]
+        closing_marker&.start_with?(marker)
+      end || lines.size
+    end
+    private_class_method :code_fence_end
+
+    def self.render_preserved_block(block, lines, index)
+      end_line = block.source_position[:end_line]
+      description = if block.type == :code_block
+        build_code_block_html(block.string_content)
+      else
+        yield lines[index...end_line].join
+      end
+      [ description, end_line ]
+    end
+    private_class_method :render_preserved_block
+
+    def self.extract_data_image_references!(lines, blocks)
+      image_refs = {}
+      # CommonMark allows both the angle-bracket form `[alt]: <data:...>` and
+      # the bare form `[alt]: data:image/...`, optionally followed by a title
+      # (`"..."`, `'...'`, or `(...)`). Match both so reference-style data-URI
+      # images survive the import path and resolve to attachments downstream
+      # (mirrors MarkdownConverter#markdown_to_html).
+      literal_end = 0
+      lines.each_with_index do |ln, index|
+        next if index < literal_end
+
+        literal_end = literal_block_end(lines, index, blocks[index])
+        next if index < literal_end
+
+        if ln =~ /^\s*\[([^\]]+)\]:\s*(?:<\s*(data:image\/[^>]+?)\s*>|(data:image\/\S+))\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*$/
+          image_refs[$1] = ($2 || $3).strip
+          # Keep source positions stable when parsing identified code blocks.
+          lines[index] = nil
+        end
+      end
+      blocks.empty? ? lines.compact! : lines.map! { |line| line || "" }
+      image_refs
+    end
+    private_class_method :extract_data_image_references!
+
+    def self.literal_block_end(lines, index, block)
+      return block.source_position[:end_line] if %i[code_block html_block].include?(block&.type)
+
+      fence = lines[index].match(CODE_FENCE_REGEX)
+      fence ? code_fence_end(lines, index, fence[2]) + 1 : index
+    end
+    private_class_method :literal_block_end
+
+    def self.render_fragment(fragment, image_refs, reference_definitions)
+      source = [ fragment, reference_definitions.presence ].compact.join("\n\n")
+      ApplicationController.helpers.markdown_links_to_html(source, image_refs)
+    end
+    private_class_method :render_fragment
+
     # Creates a child under `parent` with an explicit `sequence`, tracking the
     # next value per parent in `seq`. The first time a parent is seen the
     # counter is seeded past any pre-existing children so an import into an
     # already-populated parent appends after them instead of colliding at 0.
     # A nil parent means a root-level import (top-level page with no parent_id);
     # closure_tree orders roots by `sequence` too, so seed from Creative.roots.
-    def self.create_child(user:, parent:, description:, seq:)
+    def self.create_child(user:, parent:, description:, seq:, progress:, strict:)
       key = parent&.id
       unless seq.key?(key)
         siblings = parent ? parent.children : Creative.roots
-        max = siblings.maximum(:sequence)
-        seq[key] = max ? max + 1 : 0
+        seq[key] = (siblings.maximum(:sequence) || -1) + 1
       end
-      creative = Creative.create(user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true)
+      attributes = { user: user, parent: parent, description: description, sequence: seq[key], bulk_imported: true }
+      # `progress` lets a caller file content under an existing Creative
+      # without moving that Creative's rolled-up progress.
+      attributes[:progress] = progress unless progress.nil?
+      creative = strict ? Creative.create!(attributes) : Creative.create(attributes)
       seq[key] += 1
       creative
     end
@@ -220,20 +258,19 @@ module Collavre
       end
     end
 
-    def self.build_table_html(table_data, image_refs)
-      helper = ApplicationController.helpers
+    def self.build_table_html(table_data)
       header_cells = table_data[:header]
       alignments = table_data[:alignments]
       rows = table_data[:rows]
 
-      header_html = header_cells.map { |cell| helper.markdown_links_to_html(cell, image_refs) }
+      header_html = header_cells.map { |cell| yield(cell) }
       max_row_length = rows.map(&:length).max || 0
       column_count = [ header_html.length, max_row_length ].max
 
       row_html = rows.map do |row|
         normalized = row.first(column_count)
         normalized.fill("", normalized.length...column_count)
-        normalized.map { |cell| helper.markdown_links_to_html(cell, image_refs) }
+        normalized.map { |cell| yield(cell) }
       end
 
       column_count = [ column_count, alignments.length ].max

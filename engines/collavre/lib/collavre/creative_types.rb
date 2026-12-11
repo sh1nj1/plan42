@@ -102,6 +102,9 @@ module Collavre
     # slide; each creative under it is a slide (see docs/features/pdd.md).
     register :deck, icon: "📽️"
     register :slide, icon: "🖼️"
+    # A file an agent attached, filed under the creative it belongs to. It is
+    # not a unit of work: the parent completes without it.
+    register :attachment, icon: "📎", counts_toward_progress: false
     # The per-user PDD agent guide, linked to decks as a system context.
     register :pdd_template, icon: "📘", protection: :both, counts_toward_progress: false
   end

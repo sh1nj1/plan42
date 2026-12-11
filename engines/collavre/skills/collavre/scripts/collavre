@@ -522,12 +522,18 @@ const commands = {
 
   async create(argv) {
     const { args } = parseArgs(argv);
-    if (!args.desc) {
-      console.error("Usage: collavre create --parent <id> --desc <text>");
+    let description = typeof args.desc === "string" ? args.desc : null;
+    if (description === null && typeof args.file === "string") {
+      description = fs.readFileSync(args.file, "utf8");
+    } else if (description === null && args.stdin) {
+      description = fs.readFileSync(0, "utf8");
+    }
+    if (!description) {
+      console.error("Usage: collavre create --parent <id> --desc <text> | --file <path> | --stdin");
       process.exit(1);
     }
     await withClient(async (client) => {
-      const params = { description: args.desc };
+      const params = { description };
       if (args.parent) params.parent_id = parseInt(args.parent);
       if (args.after) params.after_id = parseInt(args.after);
       if (args.before) params.before_id = parseInt(args.before);
@@ -790,7 +796,7 @@ Commands:
   list     [--level N] [--format json] [--truncate N]  List root creatives
   get      <id> [--level N] [--comments] [--truncate N]  Get creative subtree
   search   <query> [--tags t1,t2]           Search creatives
-  create   --parent <id> --desc <text>     Create creative
+  create   --parent <id> --desc <text>     Create creative (or --file <path> / --stdin)
   update   <id> [--desc] [--progress 1.0]  Update creative
   import   --parent <id> --file <path>     Import markdown
   attach   --creative <id> --file <path>   Upload & embed a file (bearer multipart)

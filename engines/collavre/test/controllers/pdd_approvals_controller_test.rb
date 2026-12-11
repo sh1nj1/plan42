@@ -64,6 +64,24 @@ class PddApprovalsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 2, JSON.parse(response.body)["approved"]
   end
 
+  test "a slide with an attachment can be approved and reopened" do
+    Collavre::Current.set(user: @owner) do
+      Collavre::Creative.create!(description: "screenshot.png", user: @owner, parent: @problem,
+                                 data: { "kind" => Collavre::Creatives::AttachmentChild::TYPE })
+    end
+
+    get pdd_approval_creative_path(@deck), as: :json
+    assert_equal false, JSON.parse(response.body).fetch("slides").fetch(@problem.id.to_s)
+
+    patch creative_path(@problem), params: { creative: { progress: 1 } }, as: :json
+    assert_response :success
+    assert_equal 1.0, @problem.reload.progress
+
+    patch creative_path(@problem), params: { creative: { description: "Revised slide" } }, as: :json
+    assert_response :success
+    assert_equal 0.0, @problem.reload.progress
+  end
+
   test "readers see the state without the approve toggle and cannot approve" do
     reader = users(:two)
     Collavre::CreativeShare.create!(creative: @deck, user: reader, permission: :read, shared_by: @owner)

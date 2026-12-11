@@ -9,6 +9,12 @@ ko:
           rule_type_required: 'rule은 workflow_rule 크리에이티브에만 쓸 수 있습니다. creative_type: "%{type}"을 함께 전달하세요'
           rule_not_editable: '이 규칙은 편집할 수 없습니다. 활성 상태이고 일반 문서 바로 아래에 있어야 합니다.'
           rule_admin_required: 규칙과 상위 크리에이티브에 대한 admin 권한이 없습니다
+      creative_block_split:
+        child_save_failed: 하위 블록을 저장할 수 없어 크리에이티브 저장을 취소했습니다.
+        title_required: 첫 줄은 한 줄 제목이어야 합니다(%{max}자 이하, 일반 텍스트 또는 헤딩). 제목 줄을 먼저 쓰고 그 아래에 본문을 쓰세요.
+        note: 내용이 한 블록보다 길어서 첫 줄은 이 크리에이티브의 제목으로 두고, 나머지는 children에 나열된 하위 크리에이티브로 넣었습니다. 기존 하위 항목은 그대로입니다.
+      creative_attachment_child:
+        note: 파일마다 대상 아래에 새 하위 크리에이티브를 만들어 넣었습니다. 대상의 본문은 바뀌지 않았습니다.
       creative_links:
         link_reference: "연결된 크리에이티브 [%{id}]"
         errors:

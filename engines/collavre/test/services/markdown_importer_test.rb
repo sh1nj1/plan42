@@ -1,6 +1,16 @@
 require "test_helper"
 
 class MarkdownImporterTest < ActiveSupport::TestCase
+  test "gives imported creatives the requested progress, so the parent's rollup stays put" do
+    user = users(:one)
+    parent = Creative.create!(user: user, description: "Parent", progress: 1.0)
+
+    created = MarkdownImporter.import("# Section\nline", parent: parent, user: user, progress: 1.0)
+
+    assert_equal [ 1.0, 1.0 ], created.map { |c| c.reload.progress }
+    assert_equal 1.0, parent.reload.progress
+  end
+
   test "skips horizontal rules" do
     user = users(:one)
     parent = Creative.create!(user: user, description: "Parent")
@@ -148,6 +158,25 @@ class MarkdownImporterTest < ActiveSupport::TestCase
     image_creative = created.find { |c| c.reload.description.match?(%r{<img[^>]+/rails/active_storage/}) }
     assert_not_nil image_creative, "Bare reference-style data URI should resolve to an Active Storage blob image"
     assert_no_match(/data:image\/png;base64/, image_creative.description, "Raw data URI must not survive import")
+  end
+
+  test "an unclosed fence preserves literal image definitions without overriding real references" do
+    user = users(:one)
+    parent = Creative.create!(user: user, description: "Parent")
+    png_b64 = Base64.strict_encode64("\x89PNG\r\n\x1A\n" + "x" * 64)
+    markdown = <<~MD
+      ![pic][p]
+
+      [p]: data:image/png;base64,#{png_b64}
+
+      ~~~markdown
+      [p]: data:image/png;base64,AAAA
+    MD
+
+    image, code = MarkdownImporter.import(markdown, parent: parent, user: user)
+
+    assert_match(%r{<img[^>]+/rails/active_storage/}, image.reload.description)
+    assert_equal "[p]: data:image/png;base64,AAAA\n", Nokogiri::HTML.fragment(code.description).at_css("pre > code").text
   end
 
   test "imports angle-bracket reference-style data-URI image definitions as attachments" do

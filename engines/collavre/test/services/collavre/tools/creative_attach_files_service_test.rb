@@ -15,7 +15,7 @@ module Collavre
         Current.user = nil
       end
 
-      test "attaches inline text content, embeds it, and returns authorized URLs" do
+      test "files each attachment in its own child creative and returns authorized URLs" do
         result = CreativeAttachFilesService.new.call(
           creative_id: @creative.id,
           files: [
@@ -29,11 +29,47 @@ module Collavre
         assert_equal "notes.md", result[:attachments][0][:filename]
         assert_match %r{\A/rails/active_storage/blobs/proxy/[^/]+/notes\.md\z}, result[:attachments][0][:url]
 
+        assert_equal I18n.t("collavre.tools.creative_attachment_child.note"), result[:note]
         @creative.reload
-        result[:attachments].each do |a|
-          assert_includes @creative.description, a[:signed_id]
-          assert_includes @creative.files.map { |f| f.blob.signed_id }, a[:signed_id]
+        assert_equal "<p>x</p>", @creative.description
+        assert_empty @creative.files
+        children = @creative.children.order(:sequence).to_a
+        assert_equal children.map(&:id), result[:attachments].map { |a| a[:creative_id] }
+        result[:attachments].zip(children).each do |a, child|
+          assert_includes child.description, a[:signed_id]
+          assert_equal [ a[:signed_id] ], child.files.map { |f| f.blob.signed_id }
         end
+      end
+
+      test "an attachment is not work: the task still completes and its file can be removed" do
+        result = CreativeAttachFilesService.new.call(
+          creative_id: @creative.id, files: [ { "filename" => "report.pdf", "content" => "pdf" } ]
+        )
+        attachment = result[:attachments].sole
+        child = Creative.find(attachment[:creative_id])
+        assert_equal "attachment", child.creative_type
+        assert_not child.counts_toward_progress?
+
+        done = CreativeUpdateService.new.call(id: @creative.id, progress: 1.0)
+        assert done[:success], done.inspect
+        assert_equal 1.0, @creative.reload.progress
+
+        removed = CreativeRemoveAttachmentService.new.call(creative_id: child.id, signed_id: attachment[:signed_id])
+        assert removed[:success], removed.inspect
+        assert_equal "<p>report.pdf</p>", child.reload.description
+        assert_empty child.files
+        assert_equal 1.0, @creative.reload.progress
+      end
+
+      test "an attachment does not hold back a parent whose work children are done" do
+        work = Creative.create!(description: "<p>step</p>", user: @user, parent: @creative)
+        CreativeAttachFilesService.new.call(
+          creative_id: @creative.id, files: [ { "filename" => "shot.svg", "content" => "<svg/>" } ]
+        )
+
+        work.update!(progress: 1.0)
+
+        assert_equal 1.0, @creative.reload.progress
       end
 
       test "stores a direct agent attachment as a draft under review policy" do
@@ -55,8 +91,10 @@ module Collavre
         applied = Creatives::ChangeSetApplyService.new(source: draft, user: @user, mode: :draft).call
 
         assert_equal :applied, applied.status
-        assert_equal retained_blob.id, @creative.reload.files.blobs.sole.id
-        assert_includes @creative.description, retained_blob.signed_id
+        assert_equal "<p>x</p>", @creative.reload.description
+        child = @creative.children.sole
+        assert_equal retained_blob.id, child.files.blobs.sole.id
+        assert_includes child.description, retained_blob.signed_id
       end
 
       test "rejects when user lacks write permission" do
@@ -83,10 +121,9 @@ module Collavre
         assert_match(/not found/i, result[:error])
       end
 
-      test "attaches to the effective origin when given a linked creative" do
-        # Agents often operate on the visible linked row id. Linked rows cannot
-        # change their own description, so the content must land on the origin
-        # instead of raising during update! and orphaning the blob.
+      test "files the child under the effective origin when given a linked creative" do
+        # Agents often operate on the visible linked row id. A linked row shows
+        # its origin's children, so the child holding the file goes there.
         origin = @creative
         linked = Creative.create!(origin: origin, user: @user)
 
@@ -97,10 +134,12 @@ module Collavre
 
         assert result[:success], result.inspect
         sid = result[:attachments][0][:signed_id]
-        origin.reload
-        assert_includes origin.description, sid
-        assert_includes origin.files.map { |f| f.blob.signed_id }, sid
-        assert_not_includes linked.reload.description.to_s, sid
+        child = origin.children.sole
+        assert_equal child.id, result[:attachments][0][:creative_id]
+        assert_equal "<p>x</p>", origin.reload.description
+        assert_includes child.description, sid
+        assert_includes child.files.map { |f| f.blob.signed_id }, sid
+        assert_empty linked.children
       end
 
       test "returns error when no files provided" do

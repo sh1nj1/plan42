@@ -14,7 +14,8 @@ module Collavre
                        "Tables, fenced code blocks, and inline images are also supported.\n\n" \
                        "Example input:\n" \
                        "```\n# Project Plan\n## Phase 1\n- Setup infrastructure\n- Configure CI\n## Phase 2\n- Build features\n```\n\n" \
-                       "This creates a tree under the specified parent Creative.\n\n" \
+                       "This creates a tree under the specified parent Creative. Use it to put the detail of a one-line " \
+                       "title Creative under that title, so the title stays shaped like its siblings.\n\n" \
                        "A parent with inherited ai_write_policy=review stores a draft in History for approval instead of applying immediately."
 
       def self.requires_approval?
