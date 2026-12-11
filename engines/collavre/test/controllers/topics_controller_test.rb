@@ -58,6 +58,26 @@ class TopicsControllerTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body["context_tokens"]
   end
 
+  test "token usage reads the last call and window a proxy run reported" do
+    create_usage(input_tokens: 100, output_tokens: 10)
+    create_usage(input_tokens: 180_000, output_tokens: 900, vendor: "cli_proxy", measurement: "run",
+                 context_tokens: 35_148, context_window: 475_000)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal({ "context_tokens" => 35_148, "context_limit" => 475_000, "default_context_limit" => false }, response.parsed_body)
+  end
+
+  test "token usage falls back to the default limit when a proxy run reported no window" do
+    create_usage(input_tokens: 180_000, output_tokens: 900, vendor: "cli_proxy", measurement: "run", context_tokens: 35_148)
+
+    get collavre.token_usage_creative_topic_url(@creative, @topic), as: :json
+
+    assert_response :success
+    assert_equal({ "context_tokens" => 35_148, "context_limit" => 128_000, "default_context_limit" => true }, response.parsed_body)
+  end
+
   test "token usage returns unavailable when the latest call has an unreported token count" do
     create_usage(input_tokens: 100, output_tokens: 10)
     create_usage(input_tokens: 500, output_tokens: nil)
