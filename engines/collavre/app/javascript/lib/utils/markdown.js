@@ -153,11 +153,30 @@ export function renderMarkdown(html) {
   return sanitize(marked.parse(html))
 }
 
+// A gateway path is relative to its filesystem. The browser would send it to
+// Collavre as an app route. Keep it readable as text in existing replies too.
+function localFileReference(value) {
+  return /^(?:file:|sandbox:|[a-zA-Z]:[\\/]|~[\\/]|\/(?:Users|home|root|mnt|tmp|private|var|workspace|workspaces|opt)(?:\/|$))/.test(value)
+}
+
 export function renderCommentMarkdown(text) {
   const content = text || ''
   const useBlock = content.includes('\n') || content.includes('```')
   const html = useBlock ? marked.parse(content) : marked.parseInline(content)
-  return sanitize(html.trim())
+  const template = document.createElement('template')
+  template.content.append(DOMPurify.sanitize(html.trim(), { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true }))
+  template.content.querySelectorAll('a[href], img').forEach((element) => {
+    const isImage = element.tagName === 'IMG'
+    const url = element.getAttribute(isImage ? 'src' : 'href')
+    if (url === null || localFileReference(url)) {
+      if (isImage) {
+        element.replaceWith(document.createTextNode(element.alt))
+      } else {
+        element.removeAttribute('href')
+      }
+    }
+  })
+  return template.innerHTML
 }
 
 // Re-tokenize server-rendered creative description code blocks with Prism.

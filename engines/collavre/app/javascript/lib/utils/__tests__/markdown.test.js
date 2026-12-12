@@ -26,6 +26,41 @@ describe("renderCommentMarkdown hard breaks", () => {
   })
 })
 
+describe("renderCommentMarkdown file references", () => {
+  it.each([
+    "/Users/agent/project/app.rb:12",
+    "/home/agent/app.rb",
+    "/mnt/data/report.pdf",
+    "file:///tmp/report.pdf",
+    "sandbox:/mnt/data/report.pdf",
+    "C:/Users/agent/report.pdf",
+    "~/report.pdf",
+  ])("does not render %s as a clickable link", (path) => {
+    const html = renderCommentMarkdown(`[report](${path})`)
+    expect(html).toContain("report")
+    expect(html).not.toContain("href=")
+  })
+
+  it("preserves app, attachment and repository links", () => {
+    const urls = [
+      "/creatives/89647",
+      "/users/42",
+      "/public-assets/blobs/id/report.pdf",
+      "/rails/active_storage/blobs/proxy/id/report.pdf",
+      "https://github.com/org/repo/blob/main/app.rb#L12",
+    ]
+    urls.forEach((url) => {
+      expect(renderCommentMarkdown(`[open](${url})`)).toContain(`href="${url}"`)
+    })
+  })
+
+  it("shows alt text for local images and preserves attachment images", () => {
+    expect(renderCommentMarkdown("![preview](/tmp/preview.png)")).toBe("preview")
+    expect(renderCommentMarkdown("![preview](/public-assets/blobs/id/preview.png)"))
+      .toContain('src="/public-assets/blobs/id/preview.png"')
+  })
+})
+
 // Markdown-mode preview and chat/comment code blocks must use the SAME Prism
 // engine + `lexical-token-*` classes as the editor and rendered creative view —
 // not highlight.js's `hljs-*` — so a fenced block looks identical everywhere it

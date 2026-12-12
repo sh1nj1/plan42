@@ -42,9 +42,14 @@ class CliProxyRuntimePromptTest < ActiveSupport::TestCase
     assert_equal 'Execution environment: gateway="iOS build Mac"; cpus=2', line
   end
 
-  test "is absent without a report, a gateway or a CLI Proxy vendor" do
+  test "reports the gateway name without a runtime manifest" do
     assert_nil Collavre::CliProxy::RuntimePrompt.line(nil)
     @gateway.update_columns(runtime_manifest: {})
+    assert_equal 'Execution environment: gateway="iOS build Mac"', line
+  end
+
+  test "is absent for non CLI Proxy agents and empty gateway details" do
+    @gateway.update_columns(runtime_manifest: {}, name: "\"")
     assert_nil line
 
     @gateway.update_columns(runtime_manifest: RUNTIME)
@@ -76,6 +81,19 @@ class CliProxyRuntimePromptTest < ActiveSupport::TestCase
 
     assert_equal "You help.\n\n#{line}", prompt
     @gateway.update_columns(runtime_manifest: {})
-    assert_equal "You help.", Collavre::AiAgentService.new(task.reload).send(:render_system_prompt, {})
+    assert_equal "You help.\n\n#{line}", Collavre::AiAgentService.new(task.reload).send(:render_system_prompt, {})
+  end
+
+  test "creative replies get browser link instructions alongside gateway information" do
+    task = Collavre::Task.create!(name: "Prompt", agent: @agent, trigger_event_payload: {})
+    service = Collavre::AiAgentService.new(task)
+    service.instance_variable_set(:@creative, Collavre::Creative.new)
+
+    prompt = service.send(:render_system_prompt, {})
+
+    assert_includes prompt, "format local filesystem paths and source line references as inline code"
+    assert_includes prompt, "Use /creatives/<id> with a known Creative ID"
+    assert_includes prompt, "use the download URL returned by Collavre for attachments"
+    assert prompt.end_with?(line)
   end
 end

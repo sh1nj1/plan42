@@ -166,6 +166,10 @@ module Collavre
       rendering_context
     end
 
+    RESPONSE_LINK_INSTRUCTIONS = <<~PROMPT.strip
+      In Collavre replies, format local filesystem paths and source line references as inline code. Use a browser-accessible URL when sharing a file: cite the source repository at the correct revision or attach the file to a Creative when requested. Use /creatives/<id> with a known Creative ID and use the download URL returned by Collavre for attachments. If you lack a usable URL for the intended readers, describe the reference in plain text.
+    PROMPT
+
     def render_system_prompt(rendering_context)
       rendered = AiSystemPromptRenderer.new(
         template: @agent.system_prompt,
@@ -173,7 +177,8 @@ module Collavre
       ).render
 
       # The runtime line is validated structured data only; see CliProxy::RuntimePrompt.
-      [ rendered, build_collaboration_prompt(@creative), CliProxy::RuntimePrompt.line(@agent) ].compact_blank.join("\n\n")
+      [ rendered, build_collaboration_prompt(@creative), (@creative && RESPONSE_LINK_INSTRUCTIONS),
+        CliProxy::RuntimePrompt.line(@agent) ].compact_blank.join("\n\n")
     end
 
     def create_reply_comment_if_needed

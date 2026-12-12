@@ -27,9 +27,8 @@ module Collavre
       end
 
       def line
-        return if @runtime.empty?
-
-        "Execution environment: #{fields.join('; ')}"
+        reported_fields = fields
+        "Execution environment: #{reported_fields.join('; ')}" if reported_fields.any?
       end
 
       private
