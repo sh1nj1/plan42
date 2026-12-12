@@ -9,8 +9,7 @@ module Collavre
     end
 
     def dismiss
-      return dismiss_onboarding if @notice.onboarding_mission?
-      return head(:unprocessable_entity) if @notice.mission?
+      return dismiss_mission if @notice.mission?
 
       record!(:dismissed)
     end
@@ -32,7 +31,7 @@ module Collavre
     # Undo for a snooze or dismissal made moments ago.
     def restore
       state = UserNotice.find_by(user: Current.user, notice_key: @notice.key.to_s)
-      return head(:unprocessable_entity) if @notice.onboarding_mission? && state&.dismissed?
+      return head(:unprocessable_entity) if @notice.mission? && state&.dismissed?
       return head(:unprocessable_entity) unless state&.snoozed? || state&.dismissed?
 
       restored = UserNotice.record!(Current.user, @notice.key, :pending, from: state.status)
@@ -44,7 +43,7 @@ module Collavre
 
     private
 
-    def dismiss_onboarding
+    def dismiss_mission
       return record!(:dismissed) if @notice.optional?
 
       return head(:unprocessable_entity) unless UserNotice.dismiss_after_snooze!(Current.user, @notice.key)

@@ -131,10 +131,6 @@ module Collavre
       validate!
     end
 
-    def onboarding_mission?
-      mission? && group == :onboarding
-    end
-
     def optional?
       @optional
     end

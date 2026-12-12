@@ -163,7 +163,7 @@ module Collavre
       assert state("release_note").dismissed?
     end
 
-    test "rejects dismissing a mission or snoozing a non-mission" do
+    test "rejects dismissing a mission before snoozing or snoozing a non-mission" do
       post "/user_notices/tour_one/dismiss"
       assert_response :unprocessable_entity
       post "/user_notices/release_note/snooze"
@@ -215,9 +215,43 @@ module Collavre
       end
     end
 
-    test "optional onboarding can be stopped on its first appearance" do
-      NoticeRegistry.register(:first, kind: :mission, group: :onboarding, optional: true, done_when: ->(_user) { false })
-      NoticeRegistry.register(:second, kind: :mission, group: :onboarding, done_when: ->(_user) { false })
+    test "the PC agent guide can be stopped after snoozing and restarted independently" do
+      OnboardingNotices.register_local_agent
+      group = OnboardingNotices::LOCAL_AGENT_GROUP
+      Notices::OnboardingReplay.call(@user, group: group)
+      key = "local_agent_connect_proxy"
+      items = -> { response.parsed_body.fetch("items").index_by { |item| item.fetch("key") } }
+
+      freeze_time do
+        get "/user_notices"
+        refute items.call.fetch(key)["can_stop_showing"]
+
+        post "/user_notices/#{key}/snooze"
+        assert_response :no_content
+
+        travel 1.day
+        get "/user_notices"
+        assert items.call.fetch(key)["can_stop_showing"]
+
+        post "/user_notices/#{key}/dismiss"
+        assert_response :no_content
+        post "/user_notices/#{key}/restore"
+        assert_response :unprocessable_entity
+
+        travel 2.days
+        get "/user_notices"
+        assert_empty items.call.keys.grep(/\Alocal_agent_/)
+        assert items.call.key?("tour_one")
+
+        Notices::OnboardingReplay.call(@user, group: group)
+        get "/user_notices"
+        refute items.call.fetch(key)["can_stop_showing"]
+      end
+    end
+
+    test "an optional mission in any group can be stopped on its first appearance" do
+      NoticeRegistry.register(:first, kind: :mission, group: :other_guide, optional: true, done_when: ->(_user) { false })
+      NoticeRegistry.register(:second, kind: :mission, group: :other_guide, done_when: ->(_user) { false })
 
       get "/user_notices"
       assert response.parsed_body.fetch("items").find { |item| item["key"] == "first" }.fetch("can_stop_showing")

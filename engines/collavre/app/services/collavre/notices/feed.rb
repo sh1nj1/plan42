@@ -59,9 +59,8 @@ module Collavre
         return false if state_for(notice)&.hidden?(@now)
         return false unless notice.active?(@now) && visible_to_user?(notice)
         return true unless notice.mission?
-        return false if notice.onboarding_mission? && onboarding_dismissed?
 
-        unlocked?(notice) && head_of_group?(notice) && !backfill_completed?(notice)
+        unlocked?(notice) && !group_dismissed?(notice.group) && head_of_group?(notice) && !backfill_completed?(notice)
       end
 
       # A follow-up group starts once the group it comes after is finished, or
@@ -82,8 +81,8 @@ module Collavre
         end
       end
 
-      def onboarding_dismissed?
-        NoticeRegistry.group(:onboarding).any? { |notice| notice.mission? && state_for(notice)&.dismissed? }
+      def group_dismissed?(group)
+        NoticeRegistry.group(group).any? { |notice| notice.mission? && state_for(notice)&.dismissed? }
       end
 
       # Missions in a group run one at a time, in registration order.
@@ -114,7 +113,7 @@ module Collavre
           target: notice.target,
           tip: translate(notice, :tip),
           done: translate(notice, :done),
-          can_stop_showing: (true if notice.onboarding_mission? && (notice.optional? || state_for(notice)&.snooze_expired?(@now))),
+          can_stop_showing: (true if notice.mission? && (notice.optional? || state_for(notice)&.snooze_expired?(@now))),
           steps: notice.mission? ? steps_for(notice) : nil
         }.compact
       end
