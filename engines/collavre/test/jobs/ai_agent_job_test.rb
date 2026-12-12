@@ -264,7 +264,9 @@ class AiAgentJobTest < ActiveJob::TestCase
       end
     end
 
-    assert_equal "You are helpful for Test Creative", capture_client.captured_system_prompt
+    rendered_prompt, *instructions = capture_client.captured_system_prompt.split("\n\n")
+    assert_equal "You are helpful for Test Creative", rendered_prompt
+    assert_includes instructions, AiAgentService::RESPONSE_LINK_INSTRUCTIONS
   end
 
   class MessageCaptureClient
